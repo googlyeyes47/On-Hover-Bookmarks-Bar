@@ -1,0 +1,28 @@
+{
+  "name": "hover-bar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hover Bar — OnHover Bookmarks Bar: lightweight, zero-breakage auto-hiding bookmarks bar for Chrome & Firefox with Rust/WASM background indexing.",
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:icons": "node scripts/generate-icons.mjs",
+    "build:chrome": "node scripts/build-wasm.mjs && node scripts/generate-icons.mjs && node scripts/build-extension.mjs --target=chrome",
+    "build": "pnpm run build:chrome",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src scripts tests",
+    "test:rust": "cargo test --manifest-path crates/hoverbar-core/Cargo.toml",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "test": "pnpm run test:rust && pnpm run build:chrome && pnpm run test:unit"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "@playwright/test": "^1.52.0",
+    "@types/chrome": "^0.0.312",
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

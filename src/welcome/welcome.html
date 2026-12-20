@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Welcome to Hover Bar — OnHover Bookmarks Bar</title>
+    <link rel="stylesheet" href="welcome.css" />
+  </head>
+  <body>
+    <main>
+      <div class="banner">
+        ↑ Move your mouse to the top edge of this window — or press Alt+B — to try Hover Bar right now!
+      </div>
+      <section class="card">
+        <h1>Welcome to Hover Bar</h1>
+        <p>Your real browser bookmarks bar — hidden until you hover the top edge, with zero page layout shift.</p>
+        <h2>Recommended 1-Second Setup</h2>
+        <ul>
+          <li>Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> (<kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> on macOS) to hide Chrome's built-in bookmarks bar. It will still appear automatically on New Tab pages!</li>
+          <li><strong>Double-click</strong> empty bar space or the bottom grip strip to <strong>Pin</strong> the bar open — double-click again to auto-hide.</li>
+          <li>Press <kbd>/</kbd> while the bar is open for instant Rust/WASM fuzzy search across all bookmarks, or <kbd>Alt</kbd> + <kbd>B</kbd> anytime to toggle.</li>
+          <li>Middle-click or <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+click bookmarks inside folders to open multiple tabs without closing the folder.</li>
+          <li>Drag any link from a webpage up to the top edge to bookmark it instantly.</li>
+        </ul>
+        <div class="actions">
+          <button id="open-settings" class="btn btn-primary" type="button">Customize Settings</button>
+          <a class="btn" href="https://developer.chrome.com/docs/extensions" draggable="true">
+            Drag this sample link to top edge to test
+          </a>
+        </div>
+      </section>
+    </main>
+    <script src="content.js"></script>
+    <script type="module" src="welcome.js"></script>
+  </body>
+</html>

@@ -1,0 +1,240 @@
+import { DEFAULT_SETTINGS, resolveSiteRule, sanitizeSettings } from "../shared/defaults";
+import { HoverIntentController, type PointerSample } from "../shared/intent";
+import type { BgPushEvent, BgRequest, Settings, SettingsWithZoom } from "../shared/types";
+import { HoverBarUI } from "./bar-ui";
+
+declare global {
+  interface Window {
+    __HOVERBAR_INITIALIZED__?: boolean;
+  }
+}
+
+/**
+ * Lazy, zero-footprint content script bootstrap.
+ * - Guards against non-HTML XML/SVG documents (C1).
+ * - Zero DOM nodes created until first deliberate reveal (or micro-handle/pinned).
+ * - Zero heap allocations on pointermove hot-path (reuses scratch PointerSample).
+ * - Propagates disabled/suppressed state to UI so micro-handle hides cleanly in fullscreen/disabled sites.
+ */
+function bootstrap(): void {
+  if (window !== window.top) return;
+  if (window.__HOVERBAR_INITIALIZED__) return;
+  if (document.contentType !== "text/html" && document.contentType !== "application/xhtml+xml") {
+    return;
+  }
+  if (!(document.documentElement instanceof HTMLElement)) return;
+  window.__HOVERBAR_INITIALIZED__ = true;
+
+  const hostname = window.location.hostname.toLowerCase();
+  let settings: Settings = DEFAULT_SETTINGS;
+  let siteRule = resolveSiteRule(hostname, settings.siteRules);
+  let ui: HoverBarUI | null = null;
+  let currentZoom = 1;
+  let syncingFromRemote = false;
+  let pendingFocusFirst = false;
+
+  const isSuppressedNow = (): boolean => {
+    const isFullscreen = settings.suppressInFullscreen && document.fullscreenElement !== null;
+    const isPointerLocked = document.pointerLockElement !== null;
+    return isFullscreen || isPointerLocked;
+  };
+
+  const persistGlobalPinIfNeeded = (pinned: boolean) => {
+    if (syncingFromRemote || settings.pinScope !== "global" || siteRule === "disabled") return;
+    void chrome.runtime
+      .sendMessage({ type: "SET_GLOBAL_PIN", pinned } satisfies BgRequest)
+      .catch(() => {});
+  };
+
+  const ensureUI = (): HoverBarUI => {
+    if (!ui) {
+      ui = new HoverBarUI(settings, {
+        onBarEnter: () => intent.onBarEnter(),
+        onBarLeave: () => intent.onBarLeave(),
+        onLockChange: (reason, active) => intent.setLock(reason, active),
+        onTogglePin: () => {
+          const prev = intent.isPinned();
+          const pinned = intent.togglePin();
+          if (pinned !== prev) persistGlobalPinIfNeeded(pinned);
+        },
+        onMicroHandleHover: () => {
+          intent.forceShow();
+        },
+        onMicroHandlePullDown: () => {
+          const prev = intent.isPinned();
+          intent.setPinned(true);
+          if (intent.isPinned() !== prev) persistGlobalPinIfNeeded(true);
+        },
+        onMicroHandleDoubleClick: () => {
+          const prev = intent.isPinned();
+          const pinned = intent.togglePin();
+          if (pinned !== prev) persistGlobalPinIfNeeded(pinned);
+        },
+        onRequestHide: () => intent.forceHide(),
+      });
+      ui.setZoom(currentZoom, false);
+      ui.setDisabledOrSuppressed(siteRule === "disabled" || isSuppressedNow());
+      ui.setPinned(intent.isPinned(), false);
+    }
+    return ui;
+  };
+
+  const intent = new HoverIntentController(settings, siteRule, {
+    canShow: () => document.querySelector("dialog:modal") === null,
+    onShow: () => {
+      const focusFirst = pendingFocusFirst;
+      pendingFocusFirst = false;
+      const bar = ensureUI();
+      void bar.show(focusFirst);
+    },
+    onHide: () => {
+      pendingFocusFirst = false;
+      ui?.hide();
+    },
+    onPinChange: (pinned) => {
+      ui?.setPinned(pinned, !syncingFromRemote);
+    },
+  });
+
+  const syncSuppression = () => {
+    const suppressed = isSuppressedNow();
+    intent.setSuppressed(suppressed);
+    ui?.setDisabledOrSuppressed(siteRule === "disabled" || suppressed);
+  };
+
+  const ptrScratch: PointerSample = {
+    clientY: 0,
+    buttons: 0,
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    timestamp: 0,
+  };
+
+  window.addEventListener(
+    "pointermove",
+    (e: PointerEvent) => {
+      ptrScratch.clientY = e.clientY;
+      ptrScratch.buttons = e.buttons;
+      ptrScratch.altKey = e.altKey;
+      ptrScratch.ctrlKey = e.ctrlKey;
+      ptrScratch.shiftKey = e.shiftKey;
+      ptrScratch.metaKey = e.metaKey;
+      ptrScratch.timestamp = e.timeStamp || performance.now();
+      intent.onPointerMove(ptrScratch);
+    },
+    { passive: true },
+  );
+
+  document.documentElement.addEventListener(
+    "mouseout",
+    (e: MouseEvent) => {
+      const topExitThreshold = Math.max(settings.triggerZonePx + 4, 12);
+      if (e.relatedTarget === null && e.clientY <= topExitThreshold) {
+        intent.onViewportExitTop();
+      }
+    },
+    { passive: true },
+  );
+
+  window.addEventListener(
+    "dragover",
+    (e: DragEvent) => {
+      const types = e.dataTransfer?.types;
+      if (types && !types.includes("text/uri-list")) return;
+      intent.onPageLinkDragNearTop(e.clientY);
+    },
+    { passive: true },
+  );
+
+  document.addEventListener("fullscreenchange", syncSuppression, { passive: true });
+  document.addEventListener("pointerlockchange", syncSuppression, { passive: true });
+
+  chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
+    if (sender.id !== chrome.runtime.id || !msg || typeof msg !== "object") return;
+    const push = msg as BgPushEvent;
+    switch (push.type) {
+      case "BOOKMARKS_UPDATED":
+        ui?.markBookmarksDirty(push.revision);
+        break;
+      case "SETTINGS_UPDATED":
+        syncingFromRemote = true;
+        try {
+          settings = sanitizeSettings(push.settings);
+          siteRule = resolveSiteRule(hostname, settings.siteRules);
+          // Sync suppression BEFORE updateConfig so pinned bars never briefly flash in fullscreen
+          syncSuppression();
+          intent.updateConfig(settings, siteRule);
+          if (ui) {
+            ui.setDisabledOrSuppressed(siteRule === "disabled" || isSuppressedNow());
+            ui.applySettings(settings);
+          } else if (
+            siteRule !== "disabled" &&
+            !isSuppressedNow() &&
+            (settings.triggerMode === "micro-handle" || settings.showMicroHandle)
+          ) {
+            ensureUI();
+          }
+        } finally {
+          syncingFromRemote = false;
+        }
+        break;
+      case "ZOOM_CHANGED":
+        currentZoom = push.zoom || 1;
+        intent.setZoom(currentZoom);
+        ui?.setZoom(currentZoom, true);
+        break;
+      case "COMMAND_TOGGLE_BAR":
+        if (intent.isVisible()) {
+          const wasPinned = intent.isPinned();
+          intent.toggleVisibility();
+          if (wasPinned) persistGlobalPinIfNeeded(false);
+        } else {
+          // Respect disabled, suppressed, and host dialog:modal via intent.forceShow() — single show() call!
+          pendingFocusFirst = true;
+          if (!intent.forceShow()) {
+            pendingFocusFirst = false;
+          }
+        }
+        break;
+      case "COMMAND_TOGGLE_PIN": {
+        const prev = intent.isPinned();
+        const pinned = intent.togglePin();
+        if (pinned !== prev) persistGlobalPinIfNeeded(pinned);
+        break;
+      }
+    }
+  });
+
+  chrome.runtime
+    .sendMessage({ type: "GET_SETTINGS" } satisfies BgRequest)
+    .then((res: { ok?: boolean; data?: SettingsWithZoom } | undefined) => {
+      if (!res?.ok || !res.data) return;
+      syncingFromRemote = true;
+      try {
+        settings = sanitizeSettings(res.data.settings);
+        currentZoom = res.data.zoom || 1;
+        siteRule = resolveSiteRule(hostname, settings.siteRules);
+        intent.setZoom(currentZoom);
+        // Sync suppression BEFORE updateConfig so pinned bars never flash in fullscreen
+        syncSuppression();
+        intent.updateConfig(settings, siteRule);
+        if (
+          !ui &&
+          siteRule !== "disabled" &&
+          !isSuppressedNow() &&
+          (settings.triggerMode === "micro-handle" || settings.showMicroHandle)
+        ) {
+          ensureUI();
+        }
+      } finally {
+        syncingFromRemote = false;
+      }
+    })
+    .catch(() => {
+      // Extension context may be invalidated during dev reload
+    });
+}
+
+bootstrap();

@@ -1,0 +1,798 @@
+import type { RawBookmarkNode } from "../platform/adapter";
+import { ChromePlatformAdapter } from "../platform/chrome";
+import {
+  extractHostname,
+  firstGrapheme,
+  isSafeHttpUrl,
+  normalizeHostnameInput,
+  sanitizeSettings,
+} from "../shared/defaults";
+import type {
+  BgPushEvent,
+  BgRequest,
+  BookmarkNode,
+  FolderSummary,
+  InitStatePayload,
+  OpenDisposition,
+  SearchResultItem,
+  Settings,
+  SettingsWithZoom,
+  SiteRuleMode,
+  UndoBookmarkNode,
+  UndoSnapshot,
+} from "../shared/types";
+import { HoverBarWasmEngine, type IndexableBookmark } from "../shared/wasm-client";
+
+const adapter = new ChromePlatformAdapter();
+const wasm = new HoverBarWasmEngine();
+
+const PROTECTED_ROOT_IDS = new Set(["0", "1", "2", "3"]);
+const ALLOWED_DISPOSITIONS = new Set<OpenDisposition>([
+  "current",
+  "background",
+  "foreground",
+  "window",
+  "incognito",
+]);
+const ALLOWED_SITE_MODES = new Set<SiteRuleMode>([
+  "default",
+  "pinned",
+  "modifier-only",
+  "disabled",
+]);
+const MAX_UNDO_SNAPSHOTS = 10;
+const UNDO_TTL_MS = 20_000;
+
+let initPromise: Promise<void> | null = null;
+let cachedSettings: Settings | null = null;
+let cachedTree: RawBookmarkNode[] | null = null;
+let rebuildPromise: Promise<RawBookmarkNode[]> | null = null;
+let rebuildGeneration = 0;
+let indexDirty = true;
+let hasIndexed = false;
+let bookmarkRevision = 1;
+let isImporting = false;
+
+interface FlatBookmarkMeta {
+  id: string;
+  parentId: string;
+  title: string;
+  url: string;
+  folderPath: string;
+  hue: number;
+  monogram: string;
+}
+
+const flatById = new Map<string, FlatBookmarkMeta>();
+const flatByNormUrl = new Map<string, FlatBookmarkMeta>();
+const folderSummaries = new Map<string, FolderSummary>();
+
+function getMonogram(url: string, title: string): string {
+  const host = extractHostname(url).replace(/^www\./, "");
+  if (host) return firstGrapheme(host);
+  return firstGrapheme(title);
+}
+
+async function ensureReady(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await wasm.initFromUrl(adapter.getWasmUrl());
+      const rawSettings = await adapter.loadSettings();
+      cachedSettings = sanitizeSettings(rawSettings);
+    })().catch((err) => {
+      // Never poison initPromise permanently on transient failure
+      initPromise = null;
+      throw err;
+    });
+  }
+  await initPromise;
+}
+
+async function getSettings(): Promise<Settings> {
+  await ensureReady();
+  if (!cachedSettings) {
+    cachedSettings = sanitizeSettings(await adapter.loadSettings());
+  }
+  return cachedSettings;
+}
+
+async function enrichNodeWithFavicons(raw: RawBookmarkNode, parentId = "0"): Promise<BookmarkNode> {
+  const isSeparator = raw.type === "separator";
+  const isFolder = !isSeparator && raw.url === undefined;
+  const cachedMeta = flatById.get(raw.id);
+  const host = raw.url ? extractHostname(raw.url) : "";
+  const hue = cachedMeta?.hue ?? (host ? wasm.hostnameHue(host) : 215);
+  const monogram = cachedMeta?.monogram ?? (raw.url ? getMonogram(raw.url, raw.title) : "");
+  const faviconData = raw.url ? await adapter.getFaviconBase64(raw.url, 32) : undefined;
+
+  let children: BookmarkNode[] | undefined;
+  if (isFolder && raw.children) {
+    children = await Promise.all(raw.children.map((c) => enrichNodeWithFavicons(c, raw.id)));
+  }
+
+  return {
+    id: raw.id,
+    parentId: raw.parentId ?? parentId,
+    index: raw.index ?? 0,
+    title: raw.title || (raw.url ? host || raw.url : "Untitled"),
+    rawTitle: raw.title,
+    url: raw.url,
+    type: isSeparator ? "separator" : isFolder ? "folder" : "bookmark",
+    faviconData,
+    hue,
+    monogram,
+    children,
+  };
+}
+
+function toUndoNode(raw: RawBookmarkNode): UndoBookmarkNode {
+  const isSeparator = raw.type === "separator";
+  const isFolder = !isSeparator && raw.url === undefined;
+  return {
+    title: raw.title, // Preserve exact raw title (including "" for untitled icon-only bookmarks!)
+    url: raw.url,
+    type: isSeparator ? "separator" : isFolder ? "folder" : "bookmark",
+    children: isFolder && raw.children ? raw.children.map(toUndoNode) : undefined,
+  };
+}
+
+async function rebuildIndexIfNeeded(): Promise<RawBookmarkNode[]> {
+  await ensureReady();
+  if (!indexDirty && hasIndexed && cachedTree) {
+    return cachedTree;
+  }
+  if (rebuildPromise) {
+    return rebuildPromise;
+  }
+
+  const startGen = rebuildGeneration;
+  rebuildPromise = (async () => {
+    try {
+      const tree = await adapter.getBookmarkTree();
+      const nextById = new Map<string, FlatBookmarkMeta>();
+      const nextByNormUrl = new Map<string, FlatBookmarkMeta>();
+      const nextFolders = new Map<string, FolderSummary>();
+      const indexable: IndexableBookmark[] = [];
+
+      const walk = (nodes: RawBookmarkNode[], pathParts: string[]) => {
+        for (const node of nodes) {
+          if (node.type === "separator") continue;
+          if (node.url) {
+            const host = extractHostname(node.url);
+            const hue = wasm.hostnameHue(host || node.title);
+            const monogram = getMonogram(node.url, node.title);
+            const folderPath = pathParts.join(" / ");
+            const meta: FlatBookmarkMeta = {
+              id: node.id,
+              parentId: node.parentId ?? "0",
+              title: node.title || host || node.url,
+              url: node.url,
+              folderPath,
+              hue,
+              monogram,
+            };
+            nextById.set(node.id, meta);
+            const norm = wasm.normalizeUrl(node.url);
+            if (norm && !nextByNormUrl.has(norm)) {
+              nextByNormUrl.set(norm, meta);
+            }
+            indexable.push({
+              id: meta.id,
+              title: meta.title,
+              url: meta.url,
+              folderPath,
+            });
+          } else {
+            const nextPath = node.title ? [...pathParts, node.title] : pathParts;
+            if (node.id !== "0") {
+              nextFolders.set(node.id, {
+                id: node.id,
+                title: node.title || "Bookmarks",
+                path: nextPath.join(" / ") || "Bookmarks",
+                childCount: node.children?.length ?? 0,
+              });
+            }
+            if (node.children) {
+              walk(node.children, nextPath);
+            }
+          }
+        }
+      };
+
+      walk(tree, []);
+
+      flatById.clear();
+      for (const [k, v] of nextById) flatById.set(k, v);
+      flatByNormUrl.clear();
+      for (const [k, v] of nextByNormUrl) flatByNormUrl.set(k, v);
+      folderSummaries.clear();
+      for (const [k, v] of nextFolders) folderSummaries.set(k, v);
+
+      wasm.indexBookmarks(indexable);
+      cachedTree = tree;
+      hasIndexed = true;
+      // Only mark clean if no mutation arrived while awaiting getBookmarkTree()
+      if (rebuildGeneration === startGen) {
+        indexDirty = false;
+      }
+      return tree;
+    } finally {
+      rebuildPromise = null;
+    }
+  })();
+
+  return rebuildPromise;
+}
+
+function findNodeInTree(nodes: RawBookmarkNode[], id: string): RawBookmarkNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    if (node.children) {
+      const found = findNodeInTree(node.children, id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function containsNodeId(node: RawBookmarkNode, targetId: string): boolean {
+  if (node.id === targetId) return true;
+  if (!node.children) return false;
+  for (const child of node.children) {
+    if (containsNodeId(child, targetId)) return true;
+  }
+  return false;
+}
+
+function collectUrls(node: RawBookmarkNode, out: string[]): void {
+  if (node.url) {
+    out.push(node.url);
+  }
+  if (node.children) {
+    for (const child of node.children) {
+      collectUrls(child, out);
+    }
+  }
+}
+
+async function restoreSubtree(
+  node: UndoBookmarkNode,
+  parentId: string,
+  requestedIndex?: number,
+): Promise<void> {
+  let clampedIndex = requestedIndex;
+  if (typeof clampedIndex === "number") {
+    try {
+      const siblings = await adapter.getBookmarkChildren(parentId);
+      clampedIndex = Math.max(0, Math.min(clampedIndex, siblings.length));
+    } catch {
+      clampedIndex = undefined;
+    }
+  }
+
+  if (node.type === "folder") {
+    const created = await adapter.createBookmark({
+      parentId,
+      index: clampedIndex,
+      title: node.title,
+    });
+    if (node.children) {
+      for (let i = 0; i < node.children.length; i++) {
+        const child = node.children[i];
+        if (child) {
+          await restoreSubtree(child, created.id, i);
+        }
+      }
+    }
+  } else if (node.url && isSafeHttpUrl(node.url)) {
+    await adapter.createBookmark({
+      parentId,
+      index: clampedIndex,
+      title: node.title,
+      url: node.url,
+    });
+  }
+}
+
+async function persistUndoSnapshot(snap: UndoSnapshot): Promise<void> {
+  const now = Date.now();
+  const existing = (await adapter.loadUndoSnapshots()).filter((s) => s.expiresAt > now);
+  existing.push(snap);
+  while (existing.length > MAX_UNDO_SNAPSHOTS) {
+    existing.shift();
+  }
+  await adapter.saveUndoSnapshots(existing);
+}
+
+async function consumeUndoSnapshot(token: string): Promise<UndoSnapshot | null> {
+  const now = Date.now();
+  const existing = (await adapter.loadUndoSnapshots()).filter((s) => s.expiresAt > now);
+  const idx = existing.findIndex((s) => s.token === token);
+  if (idx < 0) {
+    await adapter.saveUndoSnapshots(existing);
+    return null;
+  }
+  const found = existing[idx] ?? null;
+  existing.splice(idx, 1);
+  await adapter.saveUndoSnapshots(existing);
+  return found;
+}
+
+async function buildInitState(
+  pageUrl: string,
+  requestedFolderId?: string,
+  tabId?: number,
+): Promise<InitStatePayload> {
+  const settings = await getSettings();
+  const tree = await rebuildIndexIfNeeded();
+  const defaultBarId = adapter.getDefaultBookmarksBarId(tree);
+  const configuredRootId = settings.rootFolderId || defaultBarId;
+  const candidateId = requestedFolderId || configuredRootId;
+
+  const activeNode =
+    findNodeInTree(tree, candidateId) ??
+    findNodeInTree(tree, defaultBarId) ??
+    tree[0]?.children?.[0];
+
+  const activeFolderId = activeNode?.id ?? defaultBarId;
+  const activeFolderTitle = activeNode?.title || "Bookmarks Bar";
+  const items = activeNode?.children
+    ? await Promise.all(activeNode.children.map((c) => enrichNodeWithFavicons(c, activeFolderId)))
+    : [];
+
+  const workspaceIds = Array.from(
+    new Set([activeFolderId, configuredRootId, ...settings.workspaceFolderIds]),
+  );
+  const workspaces: FolderSummary[] = [];
+  for (const wid of workspaceIds) {
+    const summary = folderSummaries.get(wid);
+    if (summary) workspaces.push(summary);
+  }
+  if (workspaces.length === 0) {
+    workspaces.push({
+      id: activeFolderId,
+      title: activeFolderTitle,
+      path: activeFolderTitle,
+      childCount: items.length,
+    });
+  }
+
+  let currentPageBookmark: InitStatePayload["currentPageBookmark"] = null;
+  if (pageUrl) {
+    const norm = wasm.normalizeUrl(pageUrl);
+    const hit = norm ? flatByNormUrl.get(norm) : undefined;
+    if (hit) {
+      currentPageBookmark = {
+        id: hit.id,
+        title: hit.title,
+        url: hit.url,
+        parentId: hit.parentId,
+      };
+    }
+  }
+
+  const zoom = typeof tabId === "number" ? await adapter.getTabZoom(tabId) : 1;
+
+  return {
+    revision: bookmarkRevision,
+    settings,
+    activeFolderId,
+    activeFolderTitle,
+    items,
+    workspaces,
+    currentPageBookmark,
+    zoom,
+    wasmActive: wasm.isWasmActive(),
+  };
+}
+
+let broadcastDebounce: ReturnType<typeof setTimeout> | null = null;
+let lastBroadcastedSettingsJson = "";
+
+async function saveAndBroadcastSettings(next: Settings): Promise<void> {
+  cachedSettings = next;
+  lastBroadcastedSettingsJson = JSON.stringify(next);
+  await adapter.saveSettings(next);
+  const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
+  await adapter.broadcastToTabs(push);
+}
+
+function markBookmarksDirty(): void {
+  indexDirty = true;
+  rebuildGeneration++;
+  bookmarkRevision++;
+}
+
+function scheduleBookmarkBroadcast(): void {
+  markBookmarksDirty();
+  if (isImporting) return;
+  if (broadcastDebounce !== null) clearTimeout(broadcastDebounce);
+  broadcastDebounce = setTimeout(() => {
+    broadcastDebounce = null;
+    const msg: BgPushEvent = { type: "BOOKMARKS_UPDATED", revision: bookmarkRevision };
+    void adapter.broadcastToTabs(msg);
+  }, 80);
+}
+
+// Subscribe to Chrome bookmark mutation events (pausing broadcasts during bulk import)
+chrome.bookmarks.onCreated.addListener(scheduleBookmarkBroadcast);
+chrome.bookmarks.onRemoved.addListener(scheduleBookmarkBroadcast);
+chrome.bookmarks.onChanged.addListener(scheduleBookmarkBroadcast);
+chrome.bookmarks.onMoved.addListener(scheduleBookmarkBroadcast);
+chrome.bookmarks.onChildrenReordered.addListener(scheduleBookmarkBroadcast);
+chrome.bookmarks.onImportBegan.addListener(() => {
+  isImporting = true;
+});
+chrome.bookmarks.onImportEnded.addListener(() => {
+  isImporting = false;
+  scheduleBookmarkBroadcast();
+});
+
+// Keep cachedSettings in sync for external cross-device chrome.storage.sync changes (without 3x echo!)
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "sync" && areaName !== "local") return;
+  const changed = changes.hoverbar_settings_v1;
+  if (!changed?.newValue) return;
+  const next = sanitizeSettings(changed.newValue);
+  const serialized = JSON.stringify(next);
+  if (serialized === lastBroadcastedSettingsJson) return;
+  lastBroadcastedSettingsJson = serialized;
+  cachedSettings = next;
+  const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
+  void adapter.broadcastToTabs(push);
+});
+
+// Live zoom counter-scaling push
+chrome.tabs.onZoomChange.addListener((info) => {
+  const msg: BgPushEvent = { type: "ZOOM_CHANGED", zoom: info.newZoomFactor || 1 };
+  void adapter.sendToTab(info.tabId, msg);
+});
+
+// Keyboard shortcuts (Alt+B toggle bar OR openPopup fallback on restricted pages; Alt+Shift+P pin)
+chrome.commands.onCommand.addListener(async (command) => {
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!activeTab?.id) {
+      if (command === "toggle-bar") await adapter.openActionPopupFallback();
+      return;
+    }
+    if (command === "toggle-bar") {
+      const delivered = await adapter.sendToTab(activeTab.id, {
+        type: "COMMAND_TOGGLE_BAR",
+      } satisfies BgPushEvent);
+      if (!delivered) {
+        await adapter.openActionPopupFallback();
+      }
+    } else if (command === "toggle-pin") {
+      await adapter.sendToTab(activeTab.id, { type: "COMMAND_TOGGLE_PIN" } satisfies BgPushEvent);
+    }
+  } catch {
+    // Ignore transient tab query errors
+  }
+});
+
+// First-run onboarding + zero-reload injection into already-open tabs
+chrome.runtime.onInstalled.addListener(async (details) => {
+  try {
+    await ensureReady();
+    await adapter.injectIntoOpenTabs();
+    if (details.reason === "install") {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
+    }
+  } catch {
+    // Never crash onInstalled listener
+  }
+});
+
+function isExtensionPageSender(sender: chrome.runtime.MessageSender): boolean {
+  const extOrigin = chrome.runtime.getURL("");
+  return typeof sender.url === "string" && sender.url.startsWith(extOrigin);
+}
+
+function assertString(value: unknown, field: string, maxLen: number, allowEmpty = false): string {
+  if (typeof value !== "string") throw new Error(`Invalid ${field}`);
+  if (!allowEmpty && value.trim().length === 0) throw new Error(`Missing ${field}`);
+  if (value.length > maxLen) throw new Error(`${field} exceeds max length`);
+  return value;
+}
+
+async function handleRequest(
+  request: BgRequest,
+  sender: chrome.runtime.MessageSender,
+): Promise<unknown> {
+  await ensureReady();
+  const isExtPage = isExtensionPageSender(sender);
+
+  switch (request.type) {
+    case "GET_INIT_STATE": {
+      const folderId =
+        typeof request.folderId === "string" && request.folderId.length <= 64
+          ? request.folderId
+          : undefined;
+      const rawPageUrl =
+        sender.tab?.url ??
+        (typeof request.pageUrl === "string" ? request.pageUrl.slice(0, 4096) : "");
+      return buildInitState(rawPageUrl, folderId, sender.tab?.id);
+    }
+
+    case "GET_SETTINGS": {
+      const settings = await getSettings();
+      const zoom = typeof sender.tab?.id === "number" ? await adapter.getTabZoom(sender.tab.id) : 1;
+      return { settings, zoom } satisfies SettingsWithZoom;
+    }
+
+    case "SET_GLOBAL_PIN": {
+      if (typeof request.pinned !== "boolean") throw new Error("Invalid pinned flag");
+      const current = await getSettings();
+      // Content scripts cannot mutate globalPinned unless global pin scope is active
+      if (current.pinScope !== "global") return current;
+      const merged = sanitizeSettings({ ...current, globalPinned: request.pinned });
+      await saveAndBroadcastSettings(merged);
+      return merged;
+    }
+
+    case "UPDATE_SETTINGS": {
+      if (!isExtPage) {
+        throw new Error("UPDATE_SETTINGS is restricted to extension pages");
+      }
+      if (!request.patch || typeof request.patch !== "object") {
+        throw new Error("Invalid settings patch");
+      }
+      const current = await getSettings();
+      const merged = sanitizeSettings({ ...current, ...request.patch });
+      await saveAndBroadcastSettings(merged);
+      return merged;
+    }
+
+    case "SET_SITE_RULE": {
+      if (!isExtPage) {
+        throw new Error("SET_SITE_RULE is restricted to extension pages");
+      }
+      if (!ALLOWED_SITE_MODES.has(request.mode)) {
+        throw new Error("Invalid site rule mode");
+      }
+      const current = await getSettings();
+      const host = normalizeHostnameInput(String(request.hostname ?? ""));
+      if (!host) throw new Error("Invalid hostname");
+      const nextRules = { ...current.siteRules };
+      if (request.mode === "default") {
+        delete nextRules[host];
+      } else {
+        nextRules[host] = request.mode;
+      }
+      const merged = sanitizeSettings({ ...current, siteRules: nextRules });
+      await saveAndBroadcastSettings(merged);
+      return merged;
+    }
+
+    case "GET_ALL_FOLDERS": {
+      if (!isExtPage) {
+        throw new Error("GET_ALL_FOLDERS is restricted to extension pages");
+      }
+      await rebuildIndexIfNeeded();
+      return Array.from(folderSummaries.values());
+    }
+
+    case "SEARCH_BOOKMARKS": {
+      const query = assertString(request.query, "query", 512, true);
+      const limit =
+        typeof request.limit === "number" && Number.isFinite(request.limit)
+          ? Math.max(1, Math.min(100, Math.floor(request.limit)))
+          : 20;
+      await rebuildIndexIfNeeded();
+      let hits = wasm.searchBookmarks(query, limit);
+      if (wasm.consumeNeedsFallbackReindex()) {
+        indexDirty = true;
+        await rebuildIndexIfNeeded();
+        hits = wasm.searchBookmarks(query, limit);
+      }
+      const results = await Promise.all(
+        hits.map(async (hit): Promise<SearchResultItem | null> => {
+          const meta = flatById.get(hit.id);
+          if (!meta) return null;
+          const faviconData = await adapter.getFaviconBase64(meta.url, 32);
+          return {
+            id: meta.id,
+            parentId: meta.parentId,
+            title: meta.title,
+            url: meta.url,
+            folderPath: meta.folderPath,
+            score: hit.score,
+            faviconData,
+            hue: meta.hue,
+            monogram: meta.monogram,
+          };
+        }),
+      );
+      return results.filter((r): r is SearchResultItem => r !== null);
+    }
+
+    case "OPEN_URL": {
+      const url = assertString(request.url, "url", 16_384);
+      if (!ALLOWED_DISPOSITIONS.has(request.disposition)) {
+        throw new Error("Invalid open disposition");
+      }
+      const tabId =
+        typeof sender.tab?.id === "number"
+          ? sender.tab.id
+          : typeof request.tabId === "number"
+            ? request.tabId
+            : undefined;
+      await adapter.openUrl(url, request.disposition, tabId);
+      return { ok: true };
+    }
+
+    case "OPEN_ALL": {
+      const folderId = assertString(request.folderId, "folderId", 64);
+      if (folderId === "0") {
+        throw new Error("Cannot open entire bookmark root");
+      }
+      const sub = await adapter.getBookmarkSubTree(folderId);
+      const urls: string[] = [];
+      if (sub[0]) collectUrls(sub[0], urls);
+      const res = await adapter.openUrls(urls, Boolean(request.inNewWindow));
+      return { ok: true, count: res.openedCount, truncated: res.truncated };
+    }
+
+    case "CREATE_BOOKMARK": {
+      const title = assertString(request.title, "title", 512, request.url !== undefined);
+      const url = request.url !== undefined ? assertString(request.url, "url", 16_384) : undefined;
+      if (url !== undefined && !isSafeHttpUrl(url)) {
+        throw new Error("Only http:// and https:// bookmark URLs are allowed");
+      }
+      if (request.parentId === "0") {
+        throw new Error("Cannot create bookmark directly under browser root");
+      }
+      const tree = await rebuildIndexIfNeeded();
+      const settings = await getSettings();
+      const parentId =
+        (typeof request.parentId === "string" && request.parentId.length <= 64
+          ? request.parentId
+          : "") ||
+        settings.rootFolderId ||
+        adapter.getDefaultBookmarksBarId(tree);
+      if (parentId === "0") {
+        throw new Error("Cannot create bookmark directly under browser root");
+      }
+      let safeIndex =
+        typeof request.index === "number" && Number.isFinite(request.index)
+          ? Math.max(0, Math.floor(request.index))
+          : undefined;
+      if (safeIndex !== undefined) {
+        const siblings = await adapter.getBookmarkChildren(parentId);
+        safeIndex = Math.min(safeIndex, siblings.length);
+      }
+      const created = await adapter.createBookmark({
+        parentId,
+        index: safeIndex,
+        title,
+        url,
+      });
+      markBookmarksDirty();
+      return enrichNodeWithFavicons(created, parentId);
+    }
+
+    case "UPDATE_BOOKMARK": {
+      const id = assertString(request.id, "id", 64);
+      if (PROTECTED_ROOT_IDS.has(id)) {
+        throw new Error("Cannot modify browser root bookmark folder");
+      }
+      const changes: { title?: string; url?: string } = {};
+      if (request.title !== undefined) {
+        changes.title = assertString(request.title, "title", 512, true);
+      }
+      if (request.url !== undefined) {
+        const cleanUrl = assertString(request.url, "url", 16_384);
+        if (!isSafeHttpUrl(cleanUrl)) {
+          throw new Error("Only http:// and https:// bookmark URLs are allowed");
+        }
+        changes.url = cleanUrl;
+      }
+      const updated = await adapter.updateBookmark(id, changes);
+      markBookmarksDirty();
+      return enrichNodeWithFavicons(updated);
+    }
+
+    case "MOVE_BOOKMARK": {
+      const id = assertString(request.id, "id", 64);
+      if (PROTECTED_ROOT_IDS.has(id)) {
+        throw new Error("Cannot move browser root bookmark folder");
+      }
+      const source = await adapter.getBookmarkNode(id);
+      if (!source) throw new Error("Bookmark not found");
+
+      const destParentId =
+        typeof request.parentId === "string" && request.parentId.length <= 64
+          ? request.parentId
+          : source.parentId;
+      if (!destParentId || destParentId === "0") {
+        throw new Error("Invalid destination folder");
+      }
+
+      // Guard against moving a folder into itself or one of its own descendants
+      if (source.url === undefined) {
+        const sourceSub = await adapter.getBookmarkSubTree(id);
+        if (sourceSub[0] && containsNodeId(sourceSub[0], destParentId)) {
+          throw new Error("Cannot move a folder into itself");
+        }
+      }
+
+      let destIndex: number | undefined;
+      if (typeof request.index === "number" && Number.isFinite(request.index)) {
+        const siblings = await adapter.getBookmarkChildren(destParentId);
+        // Chromium chrome.bookmarks.move expects the pre-removal insertion slot in [0, siblings.length]
+        destIndex = Math.max(0, Math.min(Math.floor(request.index), siblings.length));
+      }
+
+      const moved = await adapter.moveBookmark(id, {
+        parentId: destParentId,
+        ...(destIndex !== undefined ? { index: destIndex } : {}),
+      });
+      markBookmarksDirty();
+      return enrichNodeWithFavicons(moved);
+    }
+
+    case "DELETE_BOOKMARK": {
+      const id = assertString(request.id, "id", 64);
+      if (PROTECTED_ROOT_IDS.has(id)) {
+        throw new Error("Cannot delete browser root bookmark folder");
+      }
+      const sub = await adapter.getBookmarkSubTree(id);
+      const target = sub[0];
+      if (!target) return { ok: false };
+      const undoNode = toUndoNode(target);
+      const label =
+        target.title || (target.url ? extractHostname(target.url) || target.url : "Untitled");
+      const token = crypto.randomUUID();
+      const snap: UndoSnapshot = {
+        token,
+        label,
+        parentId: target.parentId ?? "1",
+        index: target.index ?? 0,
+        node: undoNode,
+        expiresAt: Date.now() + UNDO_TTL_MS,
+      };
+      await persistUndoSnapshot(snap);
+      await adapter.removeBookmarkTree(id);
+      markBookmarksDirty();
+      return { ok: true, undoToken: token, label };
+    }
+
+    case "UNDO_DELETE": {
+      const token = assertString(request.token, "token", 128);
+      const snap = await consumeUndoSnapshot(token);
+      if (!snap) return { ok: false };
+      await restoreSubtree(snap.node, snap.parentId, snap.index);
+      markBookmarksDirty();
+      return { ok: true };
+    }
+
+    case "OPEN_OPTIONS":
+      await chrome.runtime.openOptionsPage();
+      return { ok: true };
+
+    case "OPEN_WELCOME":
+      if (!isExtPage) {
+        throw new Error("OPEN_WELCOME is restricted to extension pages");
+      }
+      await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
+      return { ok: true };
+
+    default:
+      throw new Error("Unknown Hover Bar request type");
+  }
+}
+
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  // Strictly accept IPC only from our own extension runtime and non-null plain objects
+  if (sender.id !== chrome.runtime.id || !message || typeof message !== "object") {
+    return false;
+  }
+  handleRequest(message as BgRequest, sender)
+    .then((data) => sendResponse({ ok: true, data }))
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      sendResponse({ ok: false, error: msg });
+    });
+  return true;
+});

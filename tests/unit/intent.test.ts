@@ -1,0 +1,205 @@
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../../src/shared/defaults";
+import { HoverIntentController, type PointerSample } from "../../src/shared/intent";
+
+function sample(overrides: Partial<PointerSample> = {}): PointerSample {
+  return {
+    clientY: 2,
+    buttons: 0,
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    timestamp: 1000,
+    ...overrides,
+  };
+}
+
+describe("HoverIntentController", () => {
+  it("reveals after smart-dwell delay and cancels on upward exit to tabs", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", { onShow, onHide });
+
+    ctrl.onPointerMove(sample({ clientY: 2, timestamp: 100 }));
+    expect(ctrl.getState()).toBe("arming");
+    expect(onShow).not.toHaveBeenCalled();
+
+    ctrl.onViewportExitTop();
+    expect(ctrl.getState()).toBe("hidden");
+    vi.advanceTimersByTime(400);
+    expect(onShow).not.toHaveBeenCalled();
+
+    ctrl.onPointerMove(sample({ clientY: 2, timestamp: 600 }));
+    vi.advanceTimersByTime(179);
+    expect(onShow).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    expect(ctrl.getState()).toBe("visible");
+
+    vi.useRealTimers();
+  });
+
+  it("suppresses hover during mouse drag and suppresses even pinned bars in fullscreen", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", { onShow, onHide });
+
+    // Dragging mouse button suppresses reveal
+    ctrl.onPointerMove(sample({ clientY: 1, buttons: 1 }));
+    vi.advanceTimersByTime(500);
+    expect(onShow).not.toHaveBeenCalled();
+
+    // Pin bar open, then enter fullscreen -> MUST hide, then restore on exit
+    ctrl.setPinned(true);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    ctrl.setSuppressed(true);
+    expect(onHide).toHaveBeenCalledTimes(1);
+    expect(ctrl.isVisible()).toBe(false);
+
+    ctrl.setSuppressed(false);
+    expect(onShow).toHaveBeenCalledTimes(2);
+    expect(ctrl.isVisible()).toBe(true);
+
+    vi.useRealTimers();
+  });
+
+  it("closes cleanly when a menu/modal lock is released after pointer already left the bar", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", { onShow, onHide });
+
+    ctrl.forceShow();
+    ctrl.onBarEnter();
+    ctrl.setLock("menu", true);
+    ctrl.onBarLeave(); // Pointer leaves while menu is open
+    vi.advanceTimersByTime(500);
+    expect(onHide).not.toHaveBeenCalled();
+
+    // Releasing menu lock now schedules close because pointer is outside
+    ctrl.setLock("menu", false);
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs);
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
+
+  it("scales trigger zone by zoom and unpins when siteRule leaves pinned", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(
+      { ...DEFAULT_SETTINGS, triggerMode: "edge-bump", triggerZonePx: 4 },
+      "default",
+      { onShow, onHide },
+    );
+
+    // At 200% zoom, effective CSS trigger zone is 4 / 2 = 2px -> y=3 must NOT trigger
+    ctrl.setZoom(2);
+    ctrl.onPointerMove(sample({ clientY: 3 }));
+    expect(onShow).not.toHaveBeenCalled();
+    ctrl.onPointerMove(sample({ clientY: 2 }));
+    expect(onShow).toHaveBeenCalledTimes(1);
+
+    // Transitioning siteRule pinned -> default must unpin
+    ctrl.updateConfig(DEFAULT_SETTINGS, "pinned");
+    expect(ctrl.isPinned()).toBe(true);
+    ctrl.updateConfig(DEFAULT_SETTINGS, "default");
+    expect(ctrl.isPinned()).toBe(false);
+
+    vi.useRealTimers();
+  });
+
+  it("supports edge-bump, modifier-hover, drag-link reveal, and double-click pinning", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const onPinChange = vi.fn();
+
+    const edge = new HoverIntentController(
+      { ...DEFAULT_SETTINGS, triggerMode: "edge-bump" },
+      "default",
+      { onShow, onHide, onPinChange },
+    );
+    edge.onPointerMove(sample({ clientY: 1 }));
+    expect(onShow).toHaveBeenCalledTimes(1);
+
+    edge.togglePin();
+    expect(edge.isPinned()).toBe(true);
+    expect(onPinChange).toHaveBeenCalledWith(true);
+    edge.onBarLeave();
+    vi.advanceTimersByTime(1000);
+    expect(onHide).not.toHaveBeenCalled();
+
+    edge.togglePin();
+    expect(edge.isPinned()).toBe(false);
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    const modShow = vi.fn();
+    const mod = new HoverIntentController(
+      { ...DEFAULT_SETTINGS, triggerMode: "modifier-hover", modifierKey: "alt" },
+      "default",
+      { onShow: modShow, onHide: vi.fn() },
+    );
+    mod.onPointerMove(sample({ clientY: 2, altKey: false }));
+    vi.advanceTimersByTime(500);
+    expect(modShow).not.toHaveBeenCalled();
+
+    mod.onPointerMove(sample({ clientY: 2, altKey: true }));
+    vi.advanceTimersByTime(200);
+    expect(modShow).toHaveBeenCalledTimes(1);
+
+    const dragShow = vi.fn();
+    const dragCtrl = new HoverIntentController(DEFAULT_SETTINGS, "default", {
+      onShow: dragShow,
+      onHide: vi.fn(),
+    });
+    dragCtrl.onPageLinkDragNearTop(12);
+    expect(dragShow).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
+
+  it("never wedges state when canShow returns false and rejects pinning on disabled sites", () => {
+    vi.useFakeTimers();
+    let modalOpen = true;
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", {
+      onShow,
+      onHide,
+      canShow: () => !modalOpen,
+    });
+
+    // While host modal is open, hover dwell must not wedge state into "visible"
+    ctrl.onPointerMove(sample({ clientY: 2, timestamp: 100 }));
+    vi.advanceTimersByTime(300);
+    expect(onShow).not.toHaveBeenCalled();
+    expect(ctrl.getState()).toBe("hidden");
+    expect(ctrl.forceShow()).toBe(false);
+    expect(ctrl.getState()).toBe("hidden");
+
+    // Once host modal closes, hovering reveals normally!
+    modalOpen = false;
+    ctrl.onPointerMove(sample({ clientY: 2, timestamp: 500 }));
+    vi.advanceTimersByTime(300);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    expect(ctrl.getState()).toBe("visible");
+
+    // Disabled site must reject setPinned(true) and togglePin()
+    const disabledCtrl = new HoverIntentController(DEFAULT_SETTINGS, "disabled", {
+      onShow: vi.fn(),
+      onHide: vi.fn(),
+    });
+    disabledCtrl.setPinned(true);
+    expect(disabledCtrl.isPinned()).toBe(false);
+    expect(disabledCtrl.isVisible()).toBe(false);
+    disabledCtrl.togglePin();
+    expect(disabledCtrl.isPinned()).toBe(false);
+
+    vi.useRealTimers();
+  });
+});

@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Generated extension & build outputs
+dist/
+public/wasm/
+public/icons/
+*.zip
+*.crx
+
+# Rust build artifacts
+target/
+crates/hoverbar-core/target/
+
+# Test & coverage outputs
+playwright-report/
+test-results/
+coverage/
+
+# Environment & OS files
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
