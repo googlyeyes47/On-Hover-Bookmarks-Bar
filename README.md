@@ -121,7 +121,6 @@ flowchart TB
 ### Repository Structure
 ```text
 .
-├── .github/workflows/ci.yml  # CI: Biome, TypeScript, Rust Clippy, Cargo, Vitest & Chrome E2E
 ├── crates/hoverbar-core/     # Zero-dependency Rust/WASM search, URL normalization & hue hashing crate
 │   ├── Cargo.toml
 │   ├── Cargo.lock
