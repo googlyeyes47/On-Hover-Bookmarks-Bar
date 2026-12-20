@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 googlyeyes47 (https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar)
+
 import type { RawBookmarkNode } from "../platform/adapter";
 import { ChromePlatformAdapter } from "../platform/chrome";
 import {

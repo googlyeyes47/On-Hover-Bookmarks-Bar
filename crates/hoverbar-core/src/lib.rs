@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 googlyeyes47 (https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar)
+
 use std::alloc::{alloc as std_alloc, dealloc as std_dealloc, Layout};
 use std::cell::UnsafeCell;
 use std::cmp::Ordering;

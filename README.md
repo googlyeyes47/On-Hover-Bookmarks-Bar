@@ -121,6 +121,7 @@ flowchart TB
 ### Repository Structure
 ```text
 .
+├── .github/workflows/ci.yml  # CI: Biome, TypeScript, Rust Clippy, Cargo, Vitest & Chrome E2E
 ├── crates/hoverbar-core/     # Zero-dependency Rust/WASM search, URL normalization & hue hashing crate
 │   ├── Cargo.toml
 │   ├── Cargo.lock
@@ -142,9 +143,14 @@ flowchart TB
 │   ├── popup/                # Toolbar popup & restricted-page fallback
 │   ├── shared/               # Types, sanitization/security validators, intent FSM, WASM client, DOM helpers
 │   └── welcome/              # Interactive first-run playground
-└── tests/
-    ├── unit/                 # Vitest unit tests (intent FSM, settings/WCAG/security, WASM bridge)
-    └── e2e/                  # Playwright live Chromium MV3 strict-CSP & Trusted Types torture tests
+├── tests/
+│   ├── unit/                 # Vitest unit tests (intent FSM, settings/WCAG/security, WASM bridge)
+│   └── e2e/                  # Playwright live Chromium MV3 strict-CSP & Trusted Types torture tests
+├── LICENSE                   # Verbatim PolyForm Noncommercial License 1.0.0
+├── NOTICE                    # Mandatory attribution notices & Trademark/Icon reservation
+├── COMMERCIAL_LICENSE.md     # Plain-English allowed/prohibited uses & commercial licensing policy
+├── CONTRIBUTING.md           # Contribution workflow & Contributor Dual-Licensing Grant
+└── SECURITY.md               # Privacy guarantees & defense-in-depth security posture
 ```
 
 ---
@@ -208,3 +214,15 @@ pnpm run test:e2e
 
 - [x] **Phase 1 — Chrome / Chromium MV3:** Full v1 feature set, Rust/WASM search engine, strict-CSP/Trusted Types E2E verification, 50/50 QA & Release Security audit.
 - [ ] **Phase 2 — Firefox MV3 WebExtension:** Dedicated Firefox platform adapter (`src/platform/firefox.ts`), Firefox manifest, Mozilla Add-ons (AMO) packaging, and Firefox E2E verification.
+
+---
+
+## License & Commercial Use
+
+Copyright (c) 2026 **googlyeyes47**.
+
+- **License:** [PolyForm Noncommercial License 1.0.0](./LICENSE) (`PolyForm-Noncommercial-1.0.0`).
+- **Required Notices & Trademarks:** See [`NOTICE`](./NOTICE). All copies and noncommercial derivatives must retain the license and `Required Notice:` lines and use a distinct name and icon.
+- **No Commercial Use or Resale:** You may use, inspect, and modify Hover Bar for personal, educational, research, and other noncommercial purposes. **You may NOT alter and sell Hover Bar, republish monetized/clone store listings, or incorporate any portion of this codebase into a paid or commercial product** without a separate written commercial license — see [`COMMERCIAL_LICENSE.md`](./COMMERCIAL_LICENSE.md).
+- **Contributions:** Pull requests are subject to the Contributor Dual-Licensing Grant in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+

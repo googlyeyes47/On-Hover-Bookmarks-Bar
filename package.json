@@ -2,6 +2,7 @@
   "name": "hover-bar",
   "version": "1.0.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "description": "Hover Bar — OnHover Bookmarks Bar: lightweight, zero-breakage auto-hiding bookmarks bar for Chrome & Firefox with Rust/WASM background indexing.",
   "scripts": {
