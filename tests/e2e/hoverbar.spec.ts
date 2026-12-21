@@ -480,6 +480,313 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     await expect(welcomePage.locator("h1")).toContainText("Welcome to Hover Bar");
     await expect(welcomePage.locator(".try-pill")).toHaveCount(6);
     expect(welcomeErrors).toEqual([]);
+
+    // 7. v1.5.0 Right-Side Bar Icons: individual toggles, Live Preview parity, exclusive right-click bar context menu,
+    //    hidden Search + safe Escape focus, hidden Pin toggle, 0px .hb-actions collapse + width reclaim, item right-click & Shift+F10
+    await optionsPage.bringToFront();
+    await optionsPage.getByRole("tab", { name: /Bookmarks & Actions/i }).click();
+    await optionsPage.getByRole("switch", { name: /Search \(\/\)/i }).click();
+    await optionsPage.getByRole("switch", { name: /^Pin\b/i }).click();
+    await optionsPage.waitForTimeout(180);
+
+    // Verify Sticky Live Preview hides Search & Pin immediately, keeps Quick-Bookmark & Settings, and exposes Preview Right-Click pill
+    const previewPartial = await optionsPage.evaluate(() => {
+      const host = document.querySelector(".preview-shadow-host") as HTMLElement | null;
+      const sr = host?.shadowRoot;
+      const actions = sr?.querySelector(".hb-actions") as HTMLElement | null;
+      const btns = Array.from(sr?.querySelectorAll(".hb-actions .hb-icon-btn") ?? []).map((b) => ({
+        label: b.getAttribute("aria-label") ?? "",
+        hidden: (b as HTMLElement).hidden,
+      }));
+      const ctxBtn = document.querySelector(".preview-ctx-btn") as HTMLButtonElement | null;
+      return {
+        actionsHidden: Boolean(actions?.hidden),
+        btns,
+        ctxBtnHidden: Boolean(ctxBtn?.hidden),
+      };
+    });
+    expect(previewPartial.actionsHidden).toBe(false);
+    expect(previewPartial.ctxBtnHidden).toBe(false);
+    expect(previewPartial.btns.find((b) => /search/i.test(b.label))?.hidden).toBe(true);
+    expect(previewPartial.btns.find((b) => /pin/i.test(b.label))?.hidden).toBe(true);
+    expect(previewPartial.btns.find((b) => /bookmark/i.test(b.label))?.hidden).toBe(false);
+    expect(previewPartial.btns.find((b) => /settings/i.test(b.label))?.hidden).toBe(false);
+
+    // Reload Options to verify persistence
+    await optionsPage.reload({ waitUntil: "networkidle" });
+    const persistedPartial = await optionsPage.evaluate(async () => {
+      const res = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+      return res.data?.settings;
+    });
+    expect(persistedPartial?.showSearchButton).toBe(false);
+    expect(persistedPartial?.showPinButton).toBe(false);
+    expect(persistedPartial?.showQuickBookmarkButton).toBe(true);
+    expect(persistedPartial?.showSettingsButton).toBe(true);
+
+    // Live strict-CSP content page verification via CDP closed Shadow DOM inspection
+    const v15Page = await context.newPage();
+    const v15PageErrors: string[] = [];
+    v15Page.on("pageerror", (err) => v15PageErrors.push(err.message));
+    await v15Page.setViewportSize({ width: 1280, height: 720 });
+    await v15Page.goto(`${baseUrl}/strict-csp`, { waitUntil: "networkidle" });
+    await v15Page.mouse.move(320, 2);
+    await v15Page.waitForTimeout(380);
+
+    // Closed shadow DOM invariant still holds
+    const v15ShadowClosed = await v15Page.evaluate(() => {
+      const host = document.querySelector("hoverbar-root");
+      return Boolean(host) && host?.shadowRoot === null;
+    });
+    expect(v15ShadowClosed).toBe(true);
+
+    const cdp = await context.newCDPSession(v15Page);
+    const readClosedBar = async () => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let shadowBackendId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          shadowBackendId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!shadowBackendId) throw new Error("hoverbar-root closed shadowRoot not found");
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: shadowBackendId });
+      const evalRes = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const sr = this;
+          const bar = sr.querySelector(".hb-bar");
+          const items = sr.querySelector(".hb-items");
+          const actions = sr.querySelector(".hb-actions");
+          const searchWrap = sr.querySelector(".hb-search-wrap");
+          const searchInput = sr.querySelector(".hb-search-input");
+          const iconBtns = Array.from(sr.querySelectorAll(".hb-actions .hb-icon-btn")).map((b) => ({
+            label: b.getAttribute("aria-label") || "",
+            hidden: b.hidden,
+            width: Math.round(b.getBoundingClientRect().width),
+          }));
+          const itemEls = Array.from(sr.querySelectorAll(".hb-items .hb-item:not([hidden])"));
+          const firstItem = itemEls[0];
+          const lastItem = itemEls[itemEls.length - 1];
+          const itemsRect = items ? items.getBoundingClientRect() : null;
+          const lastRect = lastItem ? lastItem.getBoundingClientRect() : null;
+          const firstRect = firstItem ? firstItem.getBoundingClientRect() : null;
+          const actionsRect = actions ? actions.getBoundingClientRect() : null;
+          const ctxMenu = sr.querySelector('.hb-menu[data-context="true"]');
+          const ctxItems = Array.from(ctxMenu ? ctxMenu.querySelectorAll(".hb-menu-item") : []).map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              text: (el.textContent || "").trim(),
+              disabled: el.disabled,
+              cx: Math.round(r.left + r.width / 2),
+              cy: Math.round(r.top + r.height / 2),
+            };
+          });
+          const searchMenu = sr.querySelector("#hb-search-listbox");
+          const searchResults = Array.from(searchMenu ? searchMenu.querySelectorAll(".hb-menu-item") : []).map((el) => (el.textContent || "").trim());
+          const ae = sr.activeElement;
+          return {
+            barOpen: bar?.dataset.open === "true",
+            barPinned: bar?.dataset.pinned === "true",
+            itemsWidth: itemsRect ? Math.round(itemsRect.width) : 0,
+            actionsHidden: Boolean(actions?.hidden),
+            actionsDisplay: actions ? getComputedStyle(actions).display : "",
+            actionsWidth: actionsRect ? Math.round(actionsRect.width) : 0,
+            searchOpen: Boolean(searchWrap && !searchWrap.hidden),
+            searchInputFocused: ae === searchInput,
+            activeHidden: Boolean(ae && (ae.hidden || ae.closest?.("[hidden]"))),
+            iconBtns,
+            ctxItems,
+            searchResults,
+            firstItemCenter: firstRect ? { x: Math.round(firstRect.left + firstRect.width / 2), y: Math.round(firstRect.top + firstRect.height / 2) } : null,
+            emptyBarPoint: itemsRect && lastRect ? { x: Math.round(Math.min(itemsRect.right - 16, lastRect.right + 40)), y: Math.round(itemsRect.top + itemsRect.height / 2) } : null,
+          };
+        }`,
+      });
+      return evalRes.result.value as {
+        barOpen: boolean;
+        barPinned: boolean;
+        itemsWidth: number;
+        actionsHidden: boolean;
+        actionsDisplay: string;
+        actionsWidth: number;
+        searchOpen: boolean;
+        searchInputFocused: boolean;
+        activeHidden: boolean;
+        iconBtns: Array<{ label: string; hidden: boolean; width: number }>;
+        ctxItems: Array<{ text: string; disabled: boolean; cx: number; cy: number }>;
+        searchResults: string[];
+        firstItemCenter: { x: number; y: number } | null;
+        emptyBarPoint: { x: number; y: number } | null;
+      };
+    };
+
+    const partialBar = await readClosedBar();
+    expect(partialBar.barOpen).toBe(true);
+    expect(partialBar.actionsHidden).toBe(false);
+    expect(partialBar.iconBtns.find((b) => /search/i.test(b.label))?.hidden).toBe(true);
+    expect(partialBar.iconBtns.find((b) => /pin/i.test(b.label))?.hidden).toBe(true);
+    expect(
+      partialBar.iconBtns.find((b) =>
+        /(Bookmark this page|Edit bookmark|Quick bookmark)/i.test(b.label),
+      )?.hidden,
+    ).toBe(false);
+    expect(partialBar.iconBtns.find((b) => /settings/i.test(b.label))?.hidden).toBe(false);
+    const baselineItemsWidth = partialBar.itemsWidth;
+    expect(partialBar.emptyBarPoint).not.toBeNull();
+
+    // Right-click empty bar space: ONLY hidden Search & Pin appear (Quick-Bookmark & Settings are NOT in context menu!)
+    if (!partialBar.emptyBarPoint) throw new Error("emptyBarPoint missing");
+    await v15Page.mouse.click(partialBar.emptyBarPoint.x, partialBar.emptyBarPoint.y, {
+      button: "right",
+    });
+    await v15Page.waitForTimeout(120);
+    const partialCtx = await readClosedBar();
+    expect(partialCtx.ctxItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
+    expect(partialCtx.ctxItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
+    expect(partialCtx.ctxItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(false);
+    expect(partialCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(false);
+
+    // Click hidden Search from context menu -> search opens, finds "GitHub Pull Requests", Escape never focuses hidden searchBtn
+    const searchCtxItem = partialCtx.ctxItems.find((i) => /Search bookmarks/i.test(i.text));
+    if (!searchCtxItem) throw new Error("Search context menu item missing");
+    await v15Page.mouse.click(searchCtxItem.cx, searchCtxItem.cy);
+    await v15Page.waitForTimeout(140);
+    const searchOpened = await readClosedBar();
+    expect(searchOpened.searchOpen).toBe(true);
+    expect(searchOpened.searchInputFocused).toBe(true);
+    await v15Page.keyboard.type("ghpr");
+    await v15Page.waitForTimeout(220);
+    const searchQueried = await readClosedBar();
+    expect(searchQueried.searchResults.some((t) => /GitHub Pull Requests/i.test(t))).toBe(true);
+    await v15Page.keyboard.press("Escape");
+    await v15Page.waitForTimeout(120);
+    const afterSearchEsc = await readClosedBar();
+    expect(afterSearchEsc.searchOpen).toBe(false);
+    expect(afterSearchEsc.activeHidden).toBe(false);
+
+    // Right-click empty bar space -> click hidden Pin -> bar stays open when mouse leaves -> context menu flips to Unpin bar
+    await v15Page.mouse.click(partialBar.emptyBarPoint.x, partialBar.emptyBarPoint.y, {
+      button: "right",
+    });
+    await v15Page.waitForTimeout(120);
+    const pinCtxItem = (await readClosedBar()).ctxItems.find((i) => /Pin bar open/i.test(i.text));
+    if (!pinCtxItem) throw new Error("Pin context menu item missing");
+    await v15Page.mouse.click(pinCtxItem.cx, pinCtxItem.cy);
+    await v15Page.waitForTimeout(120);
+    await v15Page.mouse.move(400, 320);
+    await v15Page.waitForTimeout(450);
+    const pinnedBar = await readClosedBar();
+    expect(pinnedBar.barPinned).toBe(true);
+    expect(pinnedBar.barOpen).toBe(true);
+
+    // Right-click again -> verify label updated to Unpin bar and click it to unpin
+    await v15Page.mouse.click(partialBar.emptyBarPoint.x, partialBar.emptyBarPoint.y, {
+      button: "right",
+    });
+    await v15Page.waitForTimeout(120);
+    const unpinCtxItem = (await readClosedBar()).ctxItems.find((i) => /Unpin bar/i.test(i.text));
+    expect(unpinCtxItem).toBeDefined();
+    if (unpinCtxItem) {
+      await v15Page.mouse.click(unpinCtxItem.cx, unpinCtxItem.cy);
+      await v15Page.waitForTimeout(120);
+    }
+    expect((await readClosedBar()).barPinned).toBe(false);
+
+    // Hide ALL 4 right icons via Options "Hide All" button -> verify Live Preview collapses .hb-actions to 0px
+    await optionsPage.bringToFront();
+    await optionsPage.getByRole("tab", { name: /Bookmarks & Actions/i }).click();
+    await optionsPage.getByRole("button", { name: "Hide All" }).click();
+    await optionsPage.waitForTimeout(180);
+    const previewAllHidden = await optionsPage.evaluate(() => {
+      const sr = (document.querySelector(".preview-shadow-host") as HTMLElement | null)?.shadowRoot;
+      const actions = sr?.querySelector(".hb-actions") as HTMLElement | null;
+      return {
+        actionsHidden: Boolean(actions?.hidden),
+        actionsWidth: Math.round(actions?.getBoundingClientRect().width ?? -1),
+      };
+    });
+    expect(previewAllHidden.actionsHidden).toBe(true);
+    expect(previewAllHidden.actionsWidth).toBe(0);
+
+    // Return to live strict-CSP content page: .hb-actions collapses to 0px, .hb-items reclaims width,
+    // empty bar right-click, bookmark item right-click, AND Shift+F10 keyboard trigger all expose all 4 hidden actions!
+    await v15Page.bringToFront();
+    await v15Page.mouse.move(320, 2);
+    await v15Page.waitForTimeout(380);
+    const allHiddenBar = await readClosedBar();
+    expect(allHiddenBar.actionsHidden).toBe(true);
+    expect(allHiddenBar.actionsDisplay).toBe("none");
+    expect(allHiddenBar.actionsWidth).toBe(0);
+    expect(allHiddenBar.itemsWidth).toBeGreaterThan(baselineItemsWidth);
+
+    // Empty-space right-click exposes all 4 hidden actions
+    if (!allHiddenBar.emptyBarPoint || !allHiddenBar.firstItemCenter) {
+      throw new Error("Missing bar anchor points");
+    }
+    await v15Page.mouse.click(allHiddenBar.emptyBarPoint.x, allHiddenBar.emptyBarPoint.y, {
+      button: "right",
+    });
+    await v15Page.waitForTimeout(120);
+    const allHiddenBgCtx = await readClosedBar();
+    expect(allHiddenBgCtx.ctxItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
+    expect(allHiddenBgCtx.ctxItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(true);
+    expect(allHiddenBgCtx.ctxItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
+    expect(allHiddenBgCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
+
+    // Trigger Search from all-4-hidden state -> .hb-actions unhides cleanly, Escape re-collapses .hb-actions to 0px
+    const hiddenSearchItem = allHiddenBgCtx.ctxItems.find((i) => /Search bookmarks/i.test(i.text));
+    if (!hiddenSearchItem) throw new Error("Hidden search item missing");
+    await v15Page.mouse.click(hiddenSearchItem.cx, hiddenSearchItem.cy);
+    await v15Page.waitForTimeout(120);
+    const allHiddenSearching = await readClosedBar();
+    expect(allHiddenSearching.searchOpen).toBe(true);
+    expect(allHiddenSearching.actionsHidden).toBe(false);
+    await v15Page.keyboard.press("Escape");
+    await v15Page.waitForTimeout(140);
+    const allHiddenAfterEsc = await readClosedBar();
+    expect(allHiddenAfterEsc.searchOpen).toBe(false);
+    expect(allHiddenAfterEsc.actionsHidden).toBe(true);
+    expect(allHiddenAfterEsc.actionsWidth).toBe(0);
+    expect(allHiddenAfterEsc.activeHidden).toBe(false);
+
+    // Right-click directly on a bookmark item (packed-bar anti-lockout) exposes all 4 hidden actions
+    await v15Page.mouse.click(allHiddenBar.firstItemCenter.x, allHiddenBar.firstItemCenter.y, {
+      button: "right",
+    });
+    await v15Page.waitForTimeout(120);
+    const itemCtx = await readClosedBar();
+    expect(itemCtx.ctxItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
+    expect(itemCtx.ctxItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(true);
+    expect(itemCtx.ctxItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
+    expect(itemCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
+    await v15Page.keyboard.press("Escape");
+    await v15Page.waitForTimeout(100);
+
+    // Keyboard Shift+F10 recovery check (WCAG 2.1.1): opens context menu with all 4 hidden actions
+    await v15Page.keyboard.press("Shift+F10");
+    await v15Page.waitForTimeout(120);
+    const kbdCtx = await readClosedBar();
+    expect(kbdCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
+    await v15Page.keyboard.press("Escape");
+
+    // Zero CSP violations & zero page errors on strict-CSP page & Options
+    const v15CspViolations = await v15Page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(v15CspViolations).toEqual([]);
+    expect(v15PageErrors).toEqual([]);
+    expect(optionsErrors).toEqual([]);
   } finally {
     await context.close();
     server.close();

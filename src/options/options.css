@@ -498,10 +498,15 @@ body {
   border-radius: 8px;
 }
 
-.preview-menu-btn[aria-pressed="true"] {
+.preview-menu-btn[aria-pressed="true"],
+.preview-ctx-btn[aria-pressed="true"] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-text);
+}
+
+.preview-ctx-btn[hidden] {
+  display: none;
 }
 
 .preview-stage-wrap {
@@ -593,6 +598,10 @@ body {
 
 .preview-card[data-menu-open="true"] .preview-viewport {
   min-height: 214px;
+}
+
+.preview-card[data-menu-kind="context"] .preview-viewport {
+  min-height: 248px;
 }
 
 /* Rich Faux Webpage Backdrop underneath the live Hover Bar (4 CSS-only options, zero purple) */
@@ -1250,6 +1259,30 @@ mark.hb-match {
   cursor: pointer;
 }
 
+.row-icon-well {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.row-toggle:has(input.switch:checked) .row-icon-well {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
 .row[data-dimmed="true"] {
   opacity: 0.48;
 }
@@ -1275,6 +1308,30 @@ mark.hb-match {
   font-size: 12px;
   color: var(--muted);
   display: block;
+}
+
+.right-icons-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.right-icons-toolbar .row-desc {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.right-icons-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 /* Section Group Dividers inside Dense Cards */
@@ -2313,6 +2370,10 @@ kbd {
     gap: 10px;
   }
 
+  .row-toggle {
+    flex-wrap: nowrap;
+  }
+
   .seg-track {
     overflow-x: auto;
     scrollbar-width: none;
@@ -2370,6 +2431,7 @@ kbd {
   .tab-panel,
   .preview-viewport,
   .preview-menu-btn,
+  .preview-ctx-btn,
   .backdrop-btn,
   .seg-option,
   .preset-card,
@@ -2380,6 +2442,7 @@ kbd {
   .size-preset-chip,
   .accent-swatch,
   .accent-swatch svg,
+  .row-icon-well,
   input.switch,
   input.switch::after,
   .chip-toggle,
@@ -2458,6 +2521,7 @@ kbd {
   .size-preset-chip,
   .color-well,
   .rule-item,
+  .right-icons-toolbar,
   .shortcut-row,
   .check-chip,
   .btn,
@@ -2470,6 +2534,11 @@ kbd {
   input[type="number"],
   kbd {
     border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .row-icon-well {
+    border: 1px dashed CanvasText;
     box-shadow: none;
   }
 
@@ -2487,6 +2556,8 @@ kbd {
   .theme-chip[aria-checked="true"],
   .size-preset-chip[aria-checked="true"],
   .preview-menu-btn[aria-pressed="true"],
+  .preview-ctx-btn[aria-pressed="true"],
+  .row-toggle:has(input.switch:checked) .row-icon-well,
   .backdrop-btn[aria-checked="true"],
   .chip-toggle[aria-pressed="true"],
   .check-chip:has(input:checked),

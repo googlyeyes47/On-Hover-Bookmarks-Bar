@@ -451,4 +451,105 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       expect(css).not.toMatch(/\burl\(/i);
     }
   });
+
+  it("enforces v1.5 right-icon visibility defaults, strict boolean sanitization, v1.4 migration, and preset non-clobbering", () => {
+    const rightIconKeys = [
+      "showSearchButton",
+      "showQuickBookmarkButton",
+      "showPinButton",
+      "showSettingsButton",
+    ] as const;
+
+    // 1. Defaults: all 4 right-side bar icons default to true
+    for (const key of rightIconKeys) {
+      expect(DEFAULT_SETTINGS[key]).toBe(true);
+    }
+    const fromEmpty = sanitizeSettings({});
+    for (const key of rightIconKeys) {
+      expect(fromEmpty[key]).toBe(true);
+    }
+
+    // 2. Explicit false values round-trip cleanly
+    const allHidden = sanitizeSettings({
+      showSearchButton: false,
+      showQuickBookmarkButton: false,
+      showPinButton: false,
+      showSettingsButton: false,
+    });
+    for (const key of rightIconKeys) {
+      expect(allHidden[key]).toBe(false);
+    }
+
+    // 3. Strict boolean validation: non-boolean values never coerce via truthiness -> default true
+    const malformed: readonly unknown[] = [
+      "false",
+      "true",
+      "",
+      0,
+      1,
+      Number.NaN,
+      null,
+      undefined,
+      {},
+      [],
+    ];
+    for (const bad of malformed) {
+      const clean = sanitizeSettings({
+        showSearchButton: bad,
+        showQuickBookmarkButton: bad,
+        showPinButton: bad,
+        showSettingsButton: bad,
+      });
+      for (const key of rightIconKeys) {
+        expect(clean[key]).toBe(true);
+      }
+    }
+
+    // 4. Prototype-chain injection cannot override missing own keys
+    const protoInjected = Object.create({
+      showSearchButton: false,
+      showQuickBookmarkButton: false,
+      showPinButton: false,
+      showSettingsButton: false,
+    });
+    const cleanProto = sanitizeSettings(protoInjected);
+    for (const key of rightIconKeys) {
+      expect(cleanProto[key]).toBe(true);
+    }
+
+    // 5. v1.4 payload without showSettingsButton migrates cleanly while preserving existing choices
+    const migrated = sanitizeSettings({
+      barLayout: "floating",
+      themeSurfaceMode: "preset",
+      themePresetId: "brushed-chrome",
+      showSearchButton: false,
+      showQuickBookmarkButton: false,
+    });
+    expect(migrated.showSearchButton).toBe(false);
+    expect(migrated.showQuickBookmarkButton).toBe(false);
+    expect(migrated.showPinButton).toBe(true);
+    expect(migrated.showSettingsButton).toBe(true);
+
+    // 6. CURATED_VISUAL_PRESETS and SIZE_PRESETS never clobber right-icon visibility flags
+    for (const preset of CURATED_VISUAL_PRESETS) {
+      const patchObj = preset.patch as Record<string, unknown>;
+      for (const key of rightIconKeys) {
+        expect(Object.hasOwn(patchObj, key)).toBe(false);
+      }
+      const merged = sanitizeSettings({ ...allHidden, ...preset.patch });
+      for (const key of rightIconKeys) {
+        expect(merged[key]).toBe(false);
+      }
+    }
+    for (const preset of SIZE_PRESETS) {
+      const patchObj = preset.patch as Record<string, unknown>;
+      for (const key of rightIconKeys) {
+        expect(Object.hasOwn(patchObj, key)).toBe(false);
+      }
+      const merged = sanitizeSettings({ ...allHidden, ...preset.patch });
+      for (const key of rightIconKeys) {
+        expect(merged[key]).toBe(false);
+      }
+    }
+  });
 });

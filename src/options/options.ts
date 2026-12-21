@@ -251,7 +251,10 @@ const PREVIEW_LAYOUT_CSS = `
   visibility: visible;
   transform: none;
 }
-.hb-root[data-preview="true"] .hb-folder-badge[hidden] {
+.hb-root[data-preview="true"] .hb-folder-badge[hidden],
+.hb-root[data-preview="true"] .hb-actions[hidden],
+.hb-root[data-preview="true"] .hb-icon-btn[hidden],
+.hb-root[data-preview="true"] .hb-workspace-btn[hidden] {
   display: none;
 }
 .hb-root[data-preview="true"] .hb-menu {
@@ -271,6 +274,42 @@ const PREVIEW_LAYOUT_CSS = `
 }
 .hb-root[data-preview="true"] .hb-menu[hidden] {
   display: none;
+}
+.hb-root[data-preview="true"] .hb-preview-ctx-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hb-menu-text-muted);
+}
+.hb-root[data-preview="true"] .hb-menu-item:is(:hover, :focus-visible) .hb-preview-ctx-icon {
+  color: var(--hb-menu-text);
+}
+.hb-root[data-preview="true"] .hb-preview-ctx-kbd {
+  margin-left: auto;
+  padding-left: 12px;
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: max(10px, calc(var(--hb-font-size) - 2px));
+  color: var(--hb-menu-text-muted);
+}
+.hb-root[data-preview="true"] .hb-menu-item:disabled {
+  cursor: default;
+  color: var(--hb-menu-text-muted);
+  opacity: 0.78;
+}
+.hb-root[data-preview="true"] .hb-menu-item:disabled:hover,
+.hb-root[data-preview="true"] .hb-menu-item:disabled:active {
+  background: transparent;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .hb-root[data-preview="true"] .hb-menu-item:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
 }
 `;
 
@@ -342,7 +381,7 @@ function createPreviewFavicon(node: BookmarkNode): HTMLElement {
   return wrap;
 }
 
-function makeFolderSvg(): SVGSVGElement {
+function makeFolderSvg(size = 15): SVGSVGElement {
   return svgIcon(
     [
       {
@@ -353,7 +392,81 @@ function makeFolderSvg(): SVGSVGElement {
         },
       },
     ],
-    15,
+    size,
+  );
+}
+
+function makeBookmarkSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
+        },
+      },
+    ],
+    size,
+  );
+}
+
+function makeSearchSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
+      { tag: "line", attrs: { x1: "20", y1: "20", x2: "16.65", y2: "16.65" } },
+    ],
+    size,
+  );
+}
+
+function makePlusSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "line", attrs: { x1: "12", y1: "5", x2: "12", y2: "19" } },
+      { tag: "line", attrs: { x1: "5", y1: "12", x2: "19", y2: "12" } },
+    ],
+    size,
+  );
+}
+
+function makePinOutlineSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
+        },
+      },
+    ],
+    size,
+  );
+}
+
+function makePinFilledSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
+          fill: "currentColor",
+        },
+      },
+    ],
+    size,
+  );
+}
+
+function makeSettingsSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+      {
+        attrs: {
+          d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+        },
+      },
+    ],
+    size,
   );
 }
 
@@ -447,8 +560,12 @@ function createLivePreview(
   let collapsed = false;
   let previewPinned = false;
   let menuPinned = false;
+  let ctxPinned = false;
+  let openMenuKind: "none" | "folder" | "context" = "none";
   let openFolderId: string | null = null;
   let openFolderAnchor: HTMLButtonElement | null = null;
+  let contextMenuX: number | null = null;
+  let contextMenuAnchorRight = false;
   let revealRaf1: number | null = null;
   let revealRaf2: number | null = null;
   let activePillItem: HTMLElement | null = null;
@@ -591,13 +708,7 @@ function createLivePreview(
       title: "Search bookmarks (/)",
       attrs: { "aria-label": "Preview inline search" },
     },
-    svgIcon(
-      [
-        { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
-        { tag: "line", attrs: { x1: "20", y1: "20", x2: "16.65", y2: "16.65" } },
-      ],
-      14,
-    ),
+    makeSearchSvg(14),
   );
 
   const quickBookmarkBtn = el(
@@ -608,36 +719,11 @@ function createLivePreview(
       title: "Quick bookmark (+)",
       attrs: { "aria-label": "Preview quick bookmark" },
     },
-    svgIcon(
-      [
-        { tag: "line", attrs: { x1: "12", y1: "5", x2: "12", y2: "19" } },
-        { tag: "line", attrs: { x1: "5", y1: "12", x2: "19", y2: "12" } },
-      ],
-      14,
-    ),
+    makePlusSvg(14),
   );
 
-  const pinOutlineSvg = svgIcon(
-    [
-      {
-        attrs: {
-          d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
-        },
-      },
-    ],
-    14,
-  );
-  const pinFilledSvg = svgIcon(
-    [
-      {
-        attrs: {
-          d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
-          fill: "currentColor",
-        },
-      },
-    ],
-    14,
-  );
+  const pinOutlineSvg = makePinOutlineSvg(14);
+  const pinFilledSvg = makePinFilledSvg(14);
 
   const pinBtn = el(
     "button",
@@ -650,12 +736,24 @@ function createLivePreview(
     pinOutlineSvg,
   );
 
+  const settingsBtn = el(
+    "button",
+    {
+      className: "hb-icon-btn",
+      type: "button",
+      title: "Hover Bar Settings",
+      attrs: { "aria-label": "Preview settings button" },
+    },
+    makeSettingsSvg(14),
+  );
+
   const actionsCluster = el(
     "div",
     { className: "hb-actions" },
     searchBtn,
     quickBookmarkBtn,
     pinBtn,
+    settingsBtn,
   );
   const barSheen = el("span", {
     className: "hb-bar-sheen",
@@ -823,29 +921,46 @@ function createLivePreview(
   let defaultMenuFolder: BookmarkNode | null = null;
   let defaultMenuAnchor: HTMLButtonElement | null = null;
   let syncMenuToggleBtn = () => {};
+  let syncCtxToggleBtn = (_s?: Settings) => {};
   let syncPreviewMenuOpenAttr = () => {};
+
+  const countHiddenRightIcons = (s: Settings): number =>
+    Number(!s.showSearchButton) +
+    Number(!s.showQuickBookmarkButton) +
+    Number(!s.showPinButton) +
+    Number(!s.showSettingsButton);
+
+  const positionPreviewMenuAtX = (targetX: number) => {
+    const menuWidth = Math.max(dropdownMenu.offsetWidth || 210, 196);
+    const maxLeft = Math.max(8, clipWrap.clientWidth - menuWidth - 8);
+    const left = Math.max(8, Math.min(Math.round(targetX), maxLeft));
+    dropdownMenu.style.setProperty("--hb-preview-menu-left", `${left}px`);
+  };
 
   const positionPreviewMenu = (anchorBtn: HTMLButtonElement) => {
     const clipRect = clipWrap.getBoundingClientRect();
     const anchorRect = anchorBtn.getBoundingClientRect();
-    const menuWidth = Math.max(dropdownMenu.offsetWidth || 210, 196);
-    const maxLeft = Math.max(8, clipWrap.clientWidth - menuWidth - 8);
-    const left = Math.max(8, Math.min(Math.round(anchorRect.left - clipRect.left), maxLeft));
-    dropdownMenu.style.setProperty("--hb-preview-menu-left", `${left}px`);
+    positionPreviewMenuAtX(anchorRect.left - clipRect.left);
   };
 
-  const closePreviewFolder = (resetPin = true) => {
+  const closePreviewMenu = (resetPin = true) => {
+    openMenuKind = "none";
     openFolderId = null;
     openFolderAnchor = null;
+    contextMenuX = null;
+    contextMenuAnchorRight = false;
     dropdownMenu.hidden = true;
+    delete dropdownMenu.dataset.context;
     for (const btn of folderButtons.values()) {
       btn.dataset.menuOpen = "false";
       btn.setAttribute("aria-expanded", "false");
     }
     if (resetPin) {
       menuPinned = false;
+      ctxPinned = false;
       syncMenuToggleBtn();
     }
+    syncCtxToggleBtn(getCurrentSettings());
     syncPreviewMenuOpenAttr();
   };
 
@@ -854,13 +969,17 @@ function createLivePreview(
     anchorBtn: HTMLButtonElement,
     keepIfOpen = false,
   ) => {
-    if (openFolderId === folder.id && !keepIfOpen) {
-      closePreviewFolder(true);
+    if (openMenuKind === "folder" && openFolderId === folder.id && !keepIfOpen) {
+      closePreviewMenu(true);
       return;
     }
-    closePreviewFolder(false);
+    closePreviewMenu(false);
+    ctxPinned = false;
+    openMenuKind = "folder";
     openFolderId = folder.id;
     openFolderAnchor = anchorBtn;
+    dropdownMenu.setAttribute("aria-label", "Preview folder menu");
+    delete dropdownMenu.dataset.context;
     anchorBtn.dataset.menuOpen = "true";
     anchorBtn.setAttribute("aria-expanded", "true");
 
@@ -895,7 +1014,7 @@ function createLivePreview(
           className: "hb-menu-item",
           type: "button",
           attrs: { role: "menuitem" },
-          on: { click: () => closePreviewFolder(true) },
+          on: { click: () => closePreviewMenu(true) },
         },
         iconWrap,
         el(
@@ -910,8 +1029,127 @@ function createLivePreview(
 
     // Position dropdown accurately under the clicked folder button in both Edge & Floating layouts
     dropdownMenu.hidden = false;
+    syncCtxToggleBtn(getCurrentSettings());
     syncPreviewMenuOpenAttr();
     positionPreviewMenu(anchorBtn);
+  };
+
+  let syncPinUi = () => {};
+
+  const renderPreviewContextMenuItems = (s: Settings) => {
+    clearNode(dropdownMenu);
+
+    const makeCtxRow = (
+      icon: SVGSVGElement,
+      label: string,
+      hint: string | null,
+      onClick: () => void,
+    ) =>
+      el(
+        "button",
+        {
+          className: "hb-menu-item",
+          type: "button",
+          attrs: { role: "menuitem" },
+          on: { click: onClick },
+        },
+        el("span", { className: "hb-preview-ctx-icon", attrs: { "aria-hidden": "true" } }, icon),
+        el("span", { className: "hb-menu-item-text", text: label }),
+        hint ? el("span", { className: "hb-preview-ctx-kbd", text: hint }) : null,
+      );
+
+    const dismissIfUnpinned = () => {
+      if (!ctxPinned) closePreviewMenu(true);
+    };
+
+    dropdownMenu.appendChild(
+      makeCtxRow(makeBookmarkSvg(13), "New bookmark…", null, dismissIfUnpinned),
+    );
+    dropdownMenu.appendChild(makeCtxRow(makeFolderSvg(13), "New folder…", null, dismissIfUnpinned));
+    dropdownMenu.appendChild(el("div", { className: "hb-menu-sep", attrs: { role: "separator" } }));
+
+    let hiddenAdded = 0;
+
+    if (!s.showSearchButton) {
+      hiddenAdded++;
+      dropdownMenu.appendChild(
+        makeCtxRow(makeSearchSvg(13), "Search Bookmarks", "/", dismissIfUnpinned),
+      );
+    }
+
+    if (!s.showQuickBookmarkButton) {
+      hiddenAdded++;
+      dropdownMenu.appendChild(
+        makeCtxRow(makePlusSvg(13), "Quick-Bookmark Page", "+", dismissIfUnpinned),
+      );
+    }
+
+    if (!s.showPinButton) {
+      hiddenAdded++;
+      dropdownMenu.appendChild(
+        makeCtxRow(
+          previewPinned ? makePinFilledSvg(13) : makePinOutlineSvg(13),
+          previewPinned ? "Unpin Bar" : "Pin Bar",
+          "2× click",
+          () => {
+            previewPinned = !previewPinned;
+            syncPinUi();
+            if (ctxPinned) {
+              renderPreviewContextMenuItems(getCurrentSettings());
+            } else {
+              closePreviewMenu(true);
+            }
+          },
+        ),
+      );
+    }
+
+    if (!s.showSettingsButton) {
+      hiddenAdded++;
+      dropdownMenu.appendChild(
+        makeCtxRow(makeSettingsSvg(13), "Hover Bar Settings…", null, dismissIfUnpinned),
+      );
+    }
+
+    if (hiddenAdded === 0) {
+      dropdownMenu.appendChild(
+        el(
+          "button",
+          {
+            className: "hb-menu-item",
+            type: "button",
+            attrs: { role: "menuitem", disabled: "" },
+          },
+          el("span", {
+            className: "hb-menu-item-text",
+            text: "Hidden bar icons appear here",
+          }),
+        ),
+      );
+    }
+  };
+
+  const openPreviewContextMenu = (clickX: number | null, pin = false) => {
+    closePreviewMenu(false);
+    menuPinned = false;
+    ctxPinned = pin;
+    openMenuKind = "context";
+    contextMenuAnchorRight = clickX === null;
+    contextMenuX = clickX;
+    dropdownMenu.setAttribute("aria-label", "Preview right-click bar menu");
+    dropdownMenu.dataset.context = "true";
+
+    renderPreviewContextMenuItems(getCurrentSettings());
+    dropdownMenu.hidden = false;
+    syncMenuToggleBtn();
+    syncCtxToggleBtn(getCurrentSettings());
+    syncPreviewMenuOpenAttr();
+    requestAnimationFrame(() => {
+      if (openMenuKind !== "context" || dropdownMenu.hidden) return;
+      positionPreviewMenuAtX(
+        contextMenuAnchorRight || contextMenuX === null ? clipWrap.clientWidth : contextMenuX,
+      );
+    });
   };
 
   for (const node of previewNodes) {
@@ -940,8 +1178,8 @@ function createLivePreview(
         badge,
       );
       folderBtn.addEventListener("click", () => {
-        if (openFolderId === node.id) {
-          closePreviewFolder(true);
+        if (openMenuKind === "folder" && openFolderId === node.id) {
+          closePreviewMenu(true);
         } else {
           openPreviewFolder(node, folderBtn, false);
         }
@@ -966,7 +1204,7 @@ function createLivePreview(
           title: node.url ? `${node.title}\n${node.url}` : node.title,
           on: {
             click: () => {
-              if (!menuPinned) closePreviewFolder(true);
+              if (!menuPinned && !ctxPinned) closePreviewMenu(true);
             },
           },
         },
@@ -977,7 +1215,7 @@ function createLivePreview(
     }
   }
 
-  const syncPinUi = () => {
+  syncPinUi = () => {
     barEl.dataset.pinned = previewPinned ? "true" : "false";
     pinBtn.dataset.active = previewPinned ? "true" : "false";
     pinBtn.setAttribute("aria-pressed", previewPinned ? "true" : "false");
@@ -988,21 +1226,56 @@ function createLivePreview(
   pinBtn.addEventListener("click", () => {
     previewPinned = !previewPinned;
     syncPinUi();
+    if (openMenuKind === "context" && !dropdownMenu.hidden) {
+      renderPreviewContextMenuItems(getCurrentSettings());
+    }
   });
 
   barEl.addEventListener("dblclick", (ev) => {
     if (ev.target === barEl || ev.target === itemsTrack || ev.target === gripStrip) {
       previewPinned = !previewPinned;
       syncPinUi();
+      if (openMenuKind === "context" && !dropdownMenu.hidden) {
+        renderPreviewContextMenuItems(getCurrentSettings());
+      }
     }
   });
 
-  // Close preview dropdown when clicking outside preview host (unless Menu toggle is pinned open)
-  document.addEventListener("pointerdown", (ev) => {
-    if (!openFolderId || menuPinned) return;
-    if (!ev.composedPath().includes(shadowHost)) {
-      closePreviewFolder(true);
+  // Right-clicking anywhere on the preview bar opens the live Right-Click Context Menu preview
+  barEl.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    const clipRect = clipWrap.getBoundingClientRect();
+    openPreviewContextMenu(ev.clientX - clipRect.left, false);
+  });
+
+  // Dismiss an unpinned right-click preview menu when left-clicking elsewhere inside the stage
+  shadowHost.addEventListener("pointerdown", (ev) => {
+    if (openMenuKind !== "context" || ctxPinned || ev.button === 2) return;
+    if (!ev.composedPath().includes(dropdownMenu)) {
+      closePreviewMenu(true);
     }
+  });
+
+  // Close preview dropdown when clicking outside preview host (unless pinned open by toolbar toggle)
+  document.addEventListener("pointerdown", (ev) => {
+    if (openMenuKind === "none") return;
+    if (openMenuKind === "folder" && menuPinned) return;
+    if (openMenuKind === "context" && ctxPinned) return;
+    const path = ev.composedPath();
+    if (path.includes(shadowHost) || path.includes(menuToggleBtn) || path.includes(ctxToggleBtn)) {
+      return;
+    }
+    closePreviewMenu(true);
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || openMenuKind === "none") return;
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.classList.contains("sidebar-search")) {
+      return;
+    }
+    ev.preventDefault();
+    closePreviewMenu(true);
   });
 
   // Backdrop Switcher radiogroup (4 CSS-only options, zero purple)
@@ -1074,7 +1347,7 @@ function createLivePreview(
       collapseBtn.setAttribute("aria-expanded", "true");
       collapseBtn.textContent = "Collapse";
     }
-    closePreviewFolder(true);
+    closePreviewMenu(true);
     if (revealRaf1 !== null) {
       cancelAnimationFrame(revealRaf1);
       revealRaf1 = null;
@@ -1110,8 +1383,8 @@ function createLivePreview(
       on: {
         click: () => {
           if (!defaultMenuFolder || !defaultMenuAnchor) return;
-          if (menuPinned) {
-            closePreviewFolder(true);
+          if (openMenuKind === "folder" && menuPinned) {
+            closePreviewMenu(true);
             return;
           }
           if (collapsed) {
@@ -1138,7 +1411,53 @@ function createLivePreview(
     "Menu",
   );
   syncMenuToggleBtn = () => {
-    menuToggleBtn.setAttribute("aria-pressed", menuPinned ? "true" : "false");
+    menuToggleBtn.setAttribute(
+      "aria-pressed",
+      openMenuKind === "folder" && menuPinned ? "true" : "false",
+    );
+  };
+
+  const ctxToggleBtn = el(
+    "button",
+    {
+      className: "btn btn-sm preview-ctx-btn",
+      type: "button",
+      title: "Preview hidden bar icons inside the bar's right-click menu",
+      attrs: { "aria-pressed": "false", hidden: "" },
+      on: {
+        click: () => {
+          if (openMenuKind === "context" && ctxPinned) {
+            closePreviewMenu(true);
+            return;
+          }
+          if (collapsed) {
+            collapsed = false;
+            stageWrap.hidden = false;
+            previewCard.dataset.collapsed = "false";
+            collapseBtn.setAttribute("aria-expanded", "true");
+            collapseBtn.textContent = "Collapse";
+          }
+          openPreviewContextMenu(null, true);
+        },
+      },
+    },
+    svgIcon(
+      [
+        { tag: "rect", attrs: { x: "6", y: "3", width: "12", height: "18", rx: "6" } },
+        { tag: "line", attrs: { x1: "12", y1: "3", x2: "12", y2: "10" } },
+        { tag: "line", attrs: { x1: "6", y1: "10", x2: "18", y2: "10" } },
+      ],
+      12,
+    ),
+    "Right-Click",
+  );
+  syncCtxToggleBtn = (s = getCurrentSettings()) => {
+    const hiddenCount = countHiddenRightIcons(s);
+    ctxToggleBtn.hidden = hiddenCount === 0 && openMenuKind !== "context";
+    ctxToggleBtn.setAttribute(
+      "aria-pressed",
+      openMenuKind === "context" && ctxPinned ? "true" : "false",
+    );
   };
 
   const testRevealBtn = el(
@@ -1164,7 +1483,7 @@ function createLivePreview(
         previewCard.dataset.collapsed = collapsed ? "true" : "false";
         collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
         collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
-        if (collapsed) closePreviewFolder(true);
+        if (collapsed) closePreviewMenu(true);
       },
     },
   });
@@ -1173,7 +1492,7 @@ function createLivePreview(
     "section",
     {
       className: "preview-card",
-      dataset: { collapsed: "false", menuOpen: "false" },
+      dataset: { collapsed: "false", menuOpen: "false", menuKind: "none" },
       attrs: { "aria-label": "Live interactive Hover Bar preview" },
     },
     el(
@@ -1190,6 +1509,7 @@ function createLivePreview(
         { className: "preview-controls" },
         backdropGroup,
         menuToggleBtn,
+        ctxToggleBtn,
         testRevealBtn,
         collapseBtn,
       ),
@@ -1197,7 +1517,9 @@ function createLivePreview(
     stageWrap,
   );
   syncPreviewMenuOpenAttr = () => {
-    previewCard.dataset.menuOpen = openFolderId !== null && !dropdownMenu.hidden ? "true" : "false";
+    const isOpen = openMenuKind !== "none" && !dropdownMenu.hidden;
+    previewCard.dataset.menuOpen = isOpen ? "true" : "false";
+    previewCard.dataset.menuKind = isOpen ? openMenuKind : "none";
   };
 
   const update = (s: Settings) => {
@@ -1302,6 +1624,13 @@ function createLivePreview(
     searchBtn.hidden = !s.showSearchButton;
     quickBookmarkBtn.hidden = !s.showQuickBookmarkButton;
     pinBtn.hidden = !s.showPinButton;
+    settingsBtn.hidden = !s.showSettingsButton;
+    actionsCluster.hidden =
+      !s.showSearchButton &&
+      !s.showQuickBookmarkButton &&
+      !s.showPinButton &&
+      !s.showSettingsButton;
+    syncCtxToggleBtn(s);
 
     for (const badge of folderBadges) {
       badge.hidden = !s.showFolderBadges;
@@ -1316,10 +1645,19 @@ function createLivePreview(
       });
     }
 
-    if (openFolderAnchor && !dropdownMenu.hidden) {
+    if (openMenuKind === "context" && !dropdownMenu.hidden) {
+      renderPreviewContextMenuItems(s);
+      requestAnimationFrame(() => {
+        if (openMenuKind === "context" && !dropdownMenu.hidden) {
+          positionPreviewMenuAtX(
+            contextMenuAnchorRight || contextMenuX === null ? clipWrap.clientWidth : contextMenuX,
+          );
+        }
+      });
+    } else if (openMenuKind === "folder" && openFolderAnchor && !dropdownMenu.hidden) {
       const anchor = openFolderAnchor;
       requestAnimationFrame(() => {
-        if (openFolderAnchor === anchor && !dropdownMenu.hidden) {
+        if (openMenuKind === "folder" && openFolderAnchor === anchor && !dropdownMenu.hidden) {
           positionPreviewMenu(anchor);
         }
       });
@@ -1930,6 +2268,7 @@ async function initOptions(): Promise<void> {
       keywords?: string;
       isDimmed?: (s: Settings) => boolean;
       dynamicDesc?: (s: Settings) => string;
+      icon?: SVGSVGElement;
     },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
@@ -1947,9 +2286,13 @@ async function initOptions(): Promise<void> {
     const labelEl = el("span", { className: "row-label", text: label });
     const initialDesc = opts?.dynamicDesc ? opts.dynamicDesc(settings) : desc;
     const descEl = el("span", { className: "row-desc", text: initialDesc });
+    const iconWell = opts?.icon
+      ? el("span", { className: "row-icon-well", attrs: { "aria-hidden": "true" } }, opts.icon)
+      : null;
     const rowEl = el(
       "label",
       { className: "row row-toggle", attrs: { for: id } },
+      iconWell,
       el("div", { className: "row-info" }, labelEl, descEl),
       checkbox,
     );
@@ -3879,69 +4222,197 @@ async function initOptions(): Promise<void> {
   );
   bookmarksPanel.appendChild(clicksCard);
 
-  const barControlsCard = el(
+  const rightIconsStatusEl = el("span", {
+    className: "row-desc",
+    attrs: { "aria-live": "polite" },
+  });
+
+  const showAllIconsBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Show All",
+    on: {
+      click: () => {
+        void patch(
+          {
+            showSearchButton: true,
+            showQuickBookmarkButton: true,
+            showPinButton: true,
+            showSettingsButton: true,
+          },
+          "Showing all right-side bar icons",
+        );
+      },
+    },
+  }) as HTMLButtonElement;
+
+  const hideAllIconsBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Hide All",
+    on: {
+      click: () => {
+        void patch(
+          {
+            showSearchButton: false,
+            showQuickBookmarkButton: false,
+            showPinButton: false,
+            showSettingsButton: false,
+          },
+          "Moved all right-side icons to right-click menu",
+        );
+      },
+    },
+  }) as HTMLButtonElement;
+
+  const rightIconsCard = el(
     "section",
     { className: "card" },
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Bar Buttons & Indicators" }),
-      el("span", { className: "card-sub", text: "Show or hide chrome elements on the bar" }),
+      el("h2", { text: "Right-Side Bar Icons" }),
+      el("span", {
+        className: "card-sub",
+        text: "Hidden icons automatically move into the bar's right-click menu",
+      }),
+    ),
+    el(
+      "div",
+      { className: "right-icons-toolbar" },
+      rightIconsStatusEl,
+      el("div", { className: "right-icons-actions" }, showAllIconsBtn, hideAllIconsBtn),
     ),
   );
-  registerCard("bookmarks", barControlsCard);
+  registerCard(
+    "bookmarks",
+    rightIconsCard,
+    "right side bar icons hide show all context menu right click search plus pin settings",
+  );
 
-  barControlsCard.appendChild(
+  syncControlFns.push((s) => {
+    const visibleCount =
+      Number(s.showSearchButton) +
+      Number(s.showQuickBookmarkButton) +
+      Number(s.showPinButton) +
+      Number(s.showSettingsButton);
+    rightIconsStatusEl.textContent =
+      visibleCount === 4
+        ? "4 of 4 visible on bar"
+        : visibleCount === 0
+          ? "All 4 icons hidden — available via right-click menu"
+          : `${visibleCount} of 4 visible · ${4 - visibleCount} in right-click menu`;
+    showAllIconsBtn.disabled = visibleCount === 4;
+    hideAllIconsBtn.disabled = visibleCount === 0;
+  });
+
+  rightIconsCard.appendChild(
     makeToggleRow(
       "bookmarks",
-      barControlsCard,
+      rightIconsCard,
+      "Search (/)",
+      "Search across all bookmarks via the Rust/WASM fuzzy engine.",
+      "showSearchButton",
+      {
+        icon: makeSearchSvg(14),
+        dynamicDesc: (s) =>
+          s.showSearchButton
+            ? "Search across all bookmarks via the Rust/WASM fuzzy engine."
+            : "Hidden on the bar — access via right-click menu or press / while the bar is open.",
+        keywords:
+          "hide show right side bar icons toolbar buttons actions context menu right click search inline slash fuzzy find magnifying glass",
+      },
+    ),
+  );
+  rightIconsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      rightIconsCard,
+      "Quick-Bookmark (+ / ★)",
+      "Bookmark or edit the current page in one click.",
+      "showQuickBookmarkButton",
+      {
+        icon: makePlusSvg(14),
+        dynamicDesc: (s) =>
+          s.showQuickBookmarkButton
+            ? "Bookmark or edit the current page in one click."
+            : "Hidden on the bar — access anytime by right-clicking the bar.",
+        keywords:
+          "hide show right side bar icons toolbar buttons actions context menu right click quick bookmark add plus star save page",
+      },
+    ),
+  );
+  rightIconsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      rightIconsCard,
+      "Pin",
+      "Lock the bookmarks bar open on this tab or globally.",
+      "showPinButton",
+      {
+        icon: makePinOutlineSvg(14),
+        dynamicDesc: (s) =>
+          s.showPinButton
+            ? "Lock the bookmarks bar open on this tab or globally."
+            : "Hidden on the bar — access via right-click menu or double-clicking empty bar space.",
+        keywords:
+          "hide show right side bar icons toolbar buttons actions context menu right click pin unpin lock tack sticky",
+      },
+    ),
+  );
+  rightIconsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      rightIconsCard,
+      "Settings (⚙)",
+      "Open Hover Bar Settings directly from the bar.",
+      "showSettingsButton",
+      {
+        icon: makeSettingsSvg(14),
+        dynamicDesc: (s) =>
+          s.showSettingsButton
+            ? "Open Hover Bar Settings directly from the bar."
+            : "Hidden on the bar — open Settings via right-click menu or the extension toolbar popup.",
+        keywords:
+          "hide show right side bar icons toolbar buttons actions context menu right click settings gear cog options preferences studio",
+      },
+    ),
+  );
+  bookmarksPanel.appendChild(rightIconsCard);
+
+  const indicatorsCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Bar Indicators & Switcher" }),
+      el("span", { className: "card-sub", text: "Folder badges & workspace switcher pill" }),
+    ),
+  );
+  registerCard("bookmarks", indicatorsCard);
+
+  indicatorsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      indicatorsCard,
       "Show Folder Item-Count Badges",
       "Display a compact numeric pill next to folders showing how many items are inside.",
       "showFolderBadges",
       { keywords: "folder badges count indicator" },
     ),
   );
-  barControlsCard.appendChild(
+  indicatorsCard.appendChild(
     makeToggleRow(
       "bookmarks",
-      barControlsCard,
+      indicatorsCard,
       "Show Workspace Switcher Pill",
       "Switch between selected workspace folders right on the left side of the bar.",
       "showWorkspaceSwitcher",
       { keywords: "workspace switcher pill folders" },
     ),
   );
-  barControlsCard.appendChild(
-    makeToggleRow(
-      "bookmarks",
-      barControlsCard,
-      "Show Inline Search Button (/)",
-      "Search across all bookmarks via the Rust/WASM fuzzy engine.",
-      "showSearchButton",
-      { keywords: "inline search button slash fuzzy" },
-    ),
-  );
-  barControlsCard.appendChild(
-    makeToggleRow(
-      "bookmarks",
-      barControlsCard,
-      "Show Quick Bookmark Button (+ / ★)",
-      "Bookmark or edit the current page in one click.",
-      "showQuickBookmarkButton",
-      { keywords: "quick bookmark button plus star" },
-    ),
-  );
-  barControlsCard.appendChild(
-    makeToggleRow(
-      "bookmarks",
-      barControlsCard,
-      "Show Pin Button",
-      "Quick pin/unpin button on the right side of the bar.",
-      "showPinButton",
-      { keywords: "pin button lock" },
-    ),
-  );
-  bookmarksPanel.appendChild(barControlsCard);
+  bookmarksPanel.appendChild(indicatorsCard);
 
   // ============================================================================
   // 6. Tab Panel 4: Workspaces & Folders

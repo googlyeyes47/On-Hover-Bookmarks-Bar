@@ -120,6 +120,7 @@ export interface Settings {
   showSearchButton: boolean;
   showPinButton: boolean;
   showQuickBookmarkButton: boolean;
+  showSettingsButton: boolean;
   showFolderBadges: boolean;
 
   // Clicks, Tooltips & Search Behavior

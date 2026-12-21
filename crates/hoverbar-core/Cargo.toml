@@ -1,6 +1,6 @@
 [package]
 name = "hoverbar-core"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 license-file = "../../LICENSE"
 description = "Ultra-compact Rust/WASM bookmark search, URL normalization, and monogram hashing engine for Hover Bar."

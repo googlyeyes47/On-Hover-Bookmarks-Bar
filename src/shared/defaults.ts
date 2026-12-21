@@ -81,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showSearchButton: true,
   showPinButton: true,
   showQuickBookmarkButton: true,
+  showSettingsButton: true,
   showFolderBadges: false,
 
   // Clicks, Tooltips & Search Behavior
@@ -1001,17 +1002,22 @@ export function sanitizeSettings(raw: unknown): Settings {
         ? input.showWorkspaceSwitcher
         : DEFAULT_SETTINGS.showWorkspaceSwitcher,
     showSearchButton:
-      typeof input.showSearchButton === "boolean"
+      Object.hasOwn(input, "showSearchButton") && typeof input.showSearchButton === "boolean"
         ? input.showSearchButton
         : DEFAULT_SETTINGS.showSearchButton,
     showPinButton:
-      typeof input.showPinButton === "boolean"
+      Object.hasOwn(input, "showPinButton") && typeof input.showPinButton === "boolean"
         ? input.showPinButton
         : DEFAULT_SETTINGS.showPinButton,
     showQuickBookmarkButton:
+      Object.hasOwn(input, "showQuickBookmarkButton") &&
       typeof input.showQuickBookmarkButton === "boolean"
         ? input.showQuickBookmarkButton
         : DEFAULT_SETTINGS.showQuickBookmarkButton,
+    showSettingsButton:
+      Object.hasOwn(input, "showSettingsButton") && typeof input.showSettingsButton === "boolean"
+        ? input.showSettingsButton
+        : DEFAULT_SETTINGS.showSettingsButton,
     showFolderBadges:
       typeof input.showFolderBadges === "boolean"
         ? input.showFolderBadges

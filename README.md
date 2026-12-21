@@ -13,7 +13,7 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Zero pre-hover DOM & RAM:** On page load, the content script attaches only passive window listeners — **zero DOM nodes** are mounted until you actually trigger the bar.
 - **Single shared Rust/WASM engine:** One compact Rust/WASM binary (`crates/hoverbar-core`, **54.6 KB raw / 22.9 KB gzipped**) runs **once** in the background Service Worker for sub-millisecond bookmark tree indexing, multi-token Unicode/CJK fuzzy search with UTF-16 highlight spans, incremental local frecency boosts, URL normalization, and deterministic monogram hashing — never duplicated per tab.
 - **Zero website breakage:** Closed Shadow DOM, constructable `CSSStyleSheet` (`adoptedStyleSheets`), `px`-only CSS, zero `innerHTML`/`eval`, Top-Layer `popover="manual"`, and background origin-only favicon proxying rendered to Retina `<canvas>` (immune to `img-src 'none'` and `style-src 'none'` CSPs and Trusted Types).
-- **Tiny footprint:** The entire built Chrome MV3 extension (content script + background worker + Rust WASM + 6-tab Settings Studio with live Shadow DOM preview & dropdown sync + upgraded popup + interactive welcome playground + icons) is **581.8 KB raw / 161.0 KB gzipped** (`content.js` is just **39.4 KB gzipped**).
+- **Tiny footprint:** The entire built Chrome MV3 extension (content script + background worker + Rust WASM + 6-tab Settings Studio with live Shadow DOM preview & dropdown/context-menu sync + upgraded popup + interactive welcome playground + icons) is **602.5 KB raw / 164.9 KB gzipped** (`content.js` is just **41.0 KB gzipped**).
 
 ---
 
@@ -26,6 +26,11 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Modifier + Hover:** Reveal only while holding `Alt`, `Ctrl`, `Shift`, or `Cmd/Super` at the top edge.
 - **Double-Click Bar / Grip Strip to Pin & Hide:** Double-click empty space on the bar or its bottom grip strip to lock it open or tuck it away (configurable **Current Tab** or **Global All Tabs** pin scope), or toggle Pin directly from the Toolbar Popup.
 - **Smart Suppression & Live Sync:** Automatically hides during fullscreen video/presentations (even when pinned), pointer-lock games, active mouse drags, and active host `<dialog>.showModal()` overlays; syncs `+ / ★` bookmark status live across SPA route changes (GitHub, YouTube, Gmail).
+
+### Individual Right-Side Bar Icons & Right-Click Bar Menu (v1.5.0)
+- **Hide Any Right-Side Icon Individually:** Independently show or hide **Search (`/`)**, **Quick-Bookmark (`+` / `★`)**, **Pin**, and **Settings (`⚙`)** from **Settings → Bookmarks & Actions → Right-Side Bar Icons** (with miniature icon-well toggles, live visibility counter, and 1-click **Show All / Hide All**).
+- **Exclusive Right-Click Context Menu Exposure:** Any icon you hide from the bar automatically moves into the bookmark bar's right-click context menu — with its live icon, active state (*Edit page bookmark…* / *Unpin bar*), and shortcut hint (`/` or `Alt+Shift+P`). Still-visible icons never clutter or duplicate the context menu.
+- **Zero-Pixel Reclamation & Anti-Lockout:** Hiding all 4 right-side icons collapses `.hb-actions` to `0 px` so bookmarks immediately reclaim 100% of horizontal bar space with exact center/space-between symmetry. Even on a 100%-full bar, right-clicking either empty bar space/grip strip OR any bookmark/folder on the bar (or pressing `Shift+F10` / `ContextMenu`) exposes all hidden actions cleanly — plus live **Right-Click Menu** preview right inside Settings Studio.
 
 ### Browser Theme Matching, Materials & Custom Sizing (v1.4.0)
 - **4-Layer Browser Theme Matching (Zero Extra Permissions):**
@@ -182,19 +187,19 @@ flowchart TB
 
 ---
 
-## Built Footprint (`dist/chrome` — v1.4.0)
+## Built Footprint (`dist/chrome` — v1.5.0)
 
 | Artifact | Raw Size | Gzipped (level 9) |
 | :--- | ---: | ---: |
-| `content.js` *(includes minified shadow CSS + procedural materials)* | 170.20 KB | 39.38 KB |
-| `options.js` *(6-tab Studio + Theme Matching + Sizing + Live Preview)* | 163.40 KB | 41.12 KB |
-| `wasm/hoverbar_core.wasm` | 54.62 KB | 22.86 KB |
-| `background.js` | 40.64 KB | 13.04 KB |
-| `popup.js` | 28.56 KB | 10.29 KB |
-| `welcome.js` *(interactive Try-It playground)* | 25.60 KB | 8.22 KB |
-| `options.css` + `popup.css` + `welcome.css` *(minified)* | 79.63 KB | 14.69 KB |
-| Icons + HTML + `manifest.json` | 19.20 KB | 11.35 KB |
-| **Total Extension** | **581.84 KB** | **160.95 KB** |
+| `content.js` *(includes minified shadow CSS + materials + dynamic context menus)* | 178.83 KB | 41.02 KB |
+| `options.js` *(6-tab Studio + Theme Matching + Sizing + Right-Icon Studio & Live Preview)* | 173.73 KB | 43.27 KB |
+| `wasm/hoverbar_core.wasm` | 54.62 KB | 22.89 KB |
+| `background.js` | 40.91 KB | 13.05 KB |
+| `popup.js` | 28.56 KB | 10.19 KB |
+| `welcome.js` *(interactive Try-It playground)* | 25.87 KB | 8.23 KB |
+| `options.css` + `popup.css` + `welcome.css` *(minified)* | 80.81 KB | 14.89 KB |
+| Icons + HTML + `manifest.json` | 19.20 KB | 11.40 KB |
+| **Total Extension** | **602.53 KB** | **164.94 KB** |
 
 ---
 
@@ -210,7 +215,7 @@ Hover Bar is **100% local with zero telemetry, zero analytics, and zero external
   - `host_permissions` (`http://*/*`, `https://*/*`) — Allow Hover Bar to appear on web pages you browse (also powers *Bookmark All Open Tabs* with zero extra permissions).
 - **Zero `web_accessible_resources`:** Prevents extension fingerprinting by websites.
 - **Strict Extension CSP:** `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';`.
-- **XSS & Injection Defense:** Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval`, or `new Function`; zero `setAttribute("style", ...)`; zero `data:image/svg+xml` or `url()` in stylesheets; hardened 256 KB Chrome Theme `manifest.json` parser; strict `http:` / `https:` URL scheme allowlist; `sender.id === chrome.runtime.id` verification on every RPC; prototype-pollution-safe `Object.create(null)` maps; bubble-phase Shadow DOM event firewall.
+- **XSS & Injection Defense:** Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval`, or `new Function`; zero `setAttribute("style", ...)`; zero `data:image/svg+xml` or `url()` in stylesheets; hardened 256 KB Chrome Theme `manifest.json` parser; strict `http:` / `https:` URL scheme allowlist; `sender.id === chrome.runtime.id` verification on every RPC; prototype-pollution-safe `Object.create(null)` maps & `Object.hasOwn` boolean sanitization; bubble-phase Shadow DOM event firewall.
 - **Incognito Privacy Defense-in-Depth:** Frecency recording fails closed in both the Popup and background Service Worker whenever an Incognito tab or window is active.
 - **Sound Rust/WASM Memory Model:** Disjoint `WasmScratchCell` (zero `&mut` aliasing UB), hard allocation caps, checked `try_reserve` OOM guards, finite boost clamping, and automatic JS fallback re-indexing if a WASM trap ever occurs.
 
@@ -232,7 +237,7 @@ cargo clippy --manifest-path crates/hoverbar-core/Cargo.toml --target wasm32-unk
 # Rust unit tests + Chrome build + Vitest unit & WASM bridge tests
 pnpm run test
 
-# Live Chromium MV3 Playwright E2E torture suite (strict style-src-attr 'none' + img-src 'none' CSP, Trusted Types, Brushed Metal dropdown sync, EyeDropper, sizing, reduced-motion, RTL, SVG, RPC security)
+# Live Chromium MV3 Playwright E2E torture suite (strict style-src-attr 'none' + img-src 'none' CSP, Trusted Types, right-icon hiding & exclusive right-click menu, Shift+F10, Brushed Metal dropdown sync, EyeDropper, sizing, reduced-motion, RTL, SVG, RPC security)
 pnpm exec playwright install chromium   # first time only
 pnpm run test:e2e
 ```
@@ -241,7 +246,7 @@ pnpm run test:e2e
 
 ## Roadmap
 
-- [x] **Phase 1 — Chrome / Chromium MV3 (v1.4.0):** 4-layer Browser Theme Matching (1-click Chrome Toolbar `EyeDropper`, hardened Chrome Theme `manifest.json` importer, 10 curated swatches, automatic `browser.theme` hook), pure-CSS procedural surface materials (**Brushed Chrome Metal**, **Anodized**, **Carbon**, **Linen**) synchronized across the bar & all dropdown boxes/dialogs, complete Bar Size / Bookmark Size / Spacing customization + 4 Quick Size Presets, Spatial 3D depth (`Flat | Subtle | Sculpted`), calibrated motion feel (`Spring | Smooth | Crisp | Off`), sliding hover highlight pill, 6-preset Settings Studio with pinnable live dropdown preview, smooth `0fr -> 1fr` Popup drawers, interactive Welcome Try-It playground, WCAG surface/accent contrast solver, Rust/WASM UTF-16 `<mark>` fuzzy search, and verified **50/50** QA & Release Security sign-off.
+- [x] **Phase 1 — Chrome / Chromium MV3 (v1.5.0):** Individual hiding for all 4 right-side bar icons (Search, Quick-Bookmark, Pin, Settings) with automatic exclusive right-click bar context menu exposure, `0 px` width reclamation, packed-bar item right-click & `Shift+F10` keyboard access, 4-layer Browser Theme Matching (Chrome Toolbar `EyeDropper`, hardened `manifest.json` importer, 10 swatches, `browser.theme` hook), pure-CSS procedural materials (**Brushed Chrome Metal**, **Anodized**, **Carbon**, **Linen**) synced across dropdowns, full Bar/Bookmark/Spacing sizing + 4 Size Presets, Spatial 3D depth (`Flat | Subtle | Sculpted`), calibrated motion (`Spring | Smooth | Crisp | Off`), 6-preset Settings Studio with pinnable live Dropdown & Right-Click Menu preview, Rust/WASM UTF-16 `<mark>` fuzzy search, and verified **50/50** QA & Release Security sign-off.
 - [ ] **Phase 2 — Firefox MV3 WebExtension:** Dedicated Firefox platform adapter (`src/platform/firefox.ts`), Firefox manifest, Mozilla Add-ons (AMO) packaging, and Firefox E2E verification.
 
 ---

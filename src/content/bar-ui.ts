@@ -264,6 +264,18 @@ interface OpenMenuEntry {
   anchorEl: HTMLElement;
 }
 
+interface ContextMenuAction {
+  label: string;
+  icon?: keyof typeof ICON_TEMPLATES;
+  iconActive?: boolean;
+  shortcut?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  title?: string;
+  sep?: boolean;
+  run?: () => void;
+}
+
 /**
  * Full-featured, closed Shadow DOM + Top-Layer (popover="manual") Hover Bar UI.
  * Zero innerHTML, zero web_accessible_resources, px-only CSS, batched reflow-free layout,
@@ -282,6 +294,7 @@ export class HoverBarUI {
   private itemsEl: HTMLElement;
   private hoverPillEl: HTMLElement;
   private dropLineEl: HTMLElement;
+  private actionsEl: HTMLElement;
   private overflowBtn: HTMLButtonElement;
   private searchWrap: HTMLElement;
   private searchInput: HTMLInputElement;
@@ -404,7 +417,6 @@ export class HoverBarUI {
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
-        this.settings.showSearchButton &&
         this.searchWrap.hidden &&
         !this.dialogEl.open
       ) {
@@ -558,7 +570,7 @@ export class HoverBarUI {
     this.quickBookmarkBtn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      void this.openQuickBookmarkFolderPicker(false);
+      void this.openQuickBookmarkFolderPicker(false, undefined, false);
     });
 
     this.pinBtn = el(
@@ -591,7 +603,7 @@ export class HoverBarUI {
       void sendBg({ type: "OPEN_OPTIONS" }).catch(() => {});
     });
 
-    const actionsEl = el(
+    this.actionsEl = el(
       "div",
       { className: "hb-actions" },
       this.overflowBtn,
@@ -622,12 +634,17 @@ export class HoverBarUI {
       "div",
       {
         className: "hb-bar",
-        attrs: { role: "toolbar", "aria-label": "Hover Bar Bookmarks", "data-open": "false" },
+        attrs: {
+          role: "toolbar",
+          "aria-label": "Hover Bar Bookmarks",
+          "data-open": "false",
+          tabindex: "-1",
+        },
       },
       this.barSheenEl,
       this.workspaceBtn,
       this.itemsEl,
-      actionsEl,
+      this.actionsEl,
       gripStrip,
     );
 
@@ -643,12 +660,21 @@ export class HoverBarUI {
     });
 
     this.bar.addEventListener("contextmenu", (e) => {
-      const target = e.target as HTMLElement | null;
-      if (target === this.bar || target === this.itemsEl) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.openBarBackgroundContextMenu(e.clientX, e.clientY);
+      const target = e.target instanceof Element ? e.target : null;
+      // Preserve native Cut/Copy/Paste context menu inside the search box
+      if (target?.closest(".hb-search-wrap")) return;
+      // Bookmark/folder items handle their own contextmenu via itemsEl delegation
+      if (target?.closest(".hb-item")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      let x = e.clientX;
+      let y = e.clientY;
+      if (x === 0 && y === 0) {
+        const rect = (target ?? this.bar).getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom + 4;
       }
+      this.openBarBackgroundContextMenu(x, y);
     });
 
     this.bar.addEventListener("pointerenter", (e) => {
@@ -1011,6 +1037,33 @@ export class HoverBarUI {
     return out;
   }
 
+  private isFocusableTarget(el: unknown): el is HTMLElement {
+    return (
+      el instanceof HTMLElement &&
+      el.isConnected &&
+      el !== this.host &&
+      el !== document.body &&
+      el !== document.documentElement &&
+      !el.hidden &&
+      !el.closest("[hidden]") &&
+      !(el as HTMLButtonElement).disabled
+    );
+  }
+
+  private focusBarFallback(): void {
+    const activeItem = this.itemsEl.querySelector<HTMLElement>('.hb-item[tabindex="0"]');
+    if (this.isFocusableTarget(activeItem)) {
+      activeItem.focus({ preventScroll: true });
+      return;
+    }
+    const firstFocusable = this.getBarFocusables()[0];
+    if (this.isFocusableTarget(firstFocusable)) {
+      firstFocusable.focus({ preventScroll: true });
+      return;
+    }
+    this.bar.focus({ preventScroll: true });
+  }
+
   private captureCurrentFocus(): void {
     this.prevFocusEl = this.shadow.activeElement ?? document.activeElement;
   }
@@ -1018,7 +1071,15 @@ export class HoverBarUI {
   private restorePreviousFocus(): void {
     const prev = this.prevFocusEl;
     this.prevFocusEl = null;
-    if (prev instanceof HTMLElement && prev.isConnected && prev !== this.host) {
+    if (this.isOpen) {
+      if (this.isFocusableTarget(prev) && this.shadow.contains(prev)) {
+        prev.focus({ preventScroll: true });
+        return;
+      }
+      this.focusBarFallback();
+      return;
+    }
+    if (this.isFocusableTarget(prev)) {
       prev.focus({ preventScroll: true });
     }
   }
@@ -1190,14 +1251,26 @@ export class HoverBarUI {
   }
 
   applySettings(settings: Settings): void {
-    const prevRoot = this.settings.rootFolderId;
-    const prevWorkspaces = this.settings.workspaceFolderIds.join(",");
+    const prevActive = this.shadow.activeElement;
+    const hadShadowFocus = prevActive instanceof HTMLElement;
+    const prevItemId =
+      prevActive instanceof HTMLElement
+        ? (prevActive.closest<HTMLElement>(".hb-item")?.dataset.id ?? null)
+        : null;
+
+    const prev = this.settings;
+    const prevWorkspaces = prev.workspaceFolderIds.join(",");
     const nextWorkspaces = settings.workspaceFolderIds.join(",");
     const folderConfigChanged =
-      prevRoot !== settings.rootFolderId || prevWorkspaces !== nextWorkspaces;
+      prev.rootFolderId !== settings.rootFolderId || prevWorkspaces !== nextWorkspaces;
+    const needsItemRebuild =
+      prev.showWorkspaceSwitcher !== settings.showWorkspaceSwitcher ||
+      prev.showFolderBadges !== settings.showFolderBadges ||
+      prev.tooltipMode !== settings.tooltipMode ||
+      prev.density !== settings.density;
 
     this.settings = settings;
-    if (prevRoot !== settings.rootFolderId) {
+    if (prev.rootFolderId !== settings.rootFolderId) {
       this.activeFolderId = settings.rootFolderId;
     }
 
@@ -1212,7 +1285,41 @@ export class HoverBarUI {
       return;
     }
     if (this.isOpen && this.state) {
-      this.renderBarContents();
+      if (needsItemRebuild) {
+        this.renderBarContents();
+      } else {
+        this.closeContextMenu();
+        if (
+          (this.quickBookmarkBtn.hidden ||
+            prev.showQuickBookmarkButton !== settings.showQuickBookmarkButton) &&
+          this.openMenus.some((m) => m.folderId === "__quick_folder_picker__")
+        ) {
+          this.closeMenusFromLevel(0);
+        }
+        if (prev.quickBookmarkMode !== settings.quickBookmarkMode) {
+          this.syncCurrentPageIndicators(window.location.href);
+        }
+        this.scheduleLayout(true);
+      }
+      if (hadShadowFocus && !this.isFocusableTarget(this.shadow.activeElement)) {
+        if (prevItemId) {
+          let rebuilt: HTMLElement | null = null;
+          for (const item of this.itemsEl.querySelectorAll<HTMLElement>(".hb-item")) {
+            if (item.dataset.id === prevItemId) {
+              rebuilt = item;
+              break;
+            }
+          }
+          if (this.isFocusableTarget(rebuilt)) {
+            for (const item of this.itemsEl.querySelectorAll<HTMLElement>(".hb-item")) {
+              item.tabIndex = item === rebuilt ? 0 : -1;
+            }
+            rebuilt.focus({ preventScroll: true });
+            return;
+          }
+        }
+        this.focusBarFallback();
+      }
     }
   }
 
@@ -1247,7 +1354,7 @@ export class HoverBarUI {
 
   private triggerPinAnim(anim: "lock" | "unlock"): void {
     this.clearPinAnim();
-    if (this.isMotionDisabled()) return;
+    if (this.isMotionDisabled() || this.pinBtn.hidden) return;
     this.pinBtn.dataset.pinAnim = anim;
     const onEnd = (e: AnimationEvent) => {
       if (e.animationName !== "hb-pin-lock" && e.animationName !== "hb-pin-unlock") return;
@@ -1308,7 +1415,13 @@ export class HoverBarUI {
 
   private triggerStarPop(): void {
     this.clearStarPop();
-    if (this.isMotionDisabled() || this.settings.visualStyle === "high-contrast") return;
+    if (
+      this.isMotionDisabled() ||
+      this.settings.visualStyle === "high-contrast" ||
+      this.quickBookmarkBtn.hidden
+    ) {
+      return;
+    }
     this.quickBookmarkBtn.dataset.pop = "star";
     const onEnd = (e: AnimationEvent) => {
       if (e.animationName !== "hb-star-ring") return;
@@ -1451,8 +1564,26 @@ export class HoverBarUI {
     this.searchBtn.hidden = !this.settings.showSearchButton || !this.searchWrap.hidden;
     this.pinBtn.hidden = !this.settings.showPinButton;
     this.quickBookmarkBtn.hidden = !this.settings.showQuickBookmarkButton;
+    this.settingsBtn.hidden = !this.settings.showSettingsButton;
+    if (this.pinBtn.hidden) this.clearPinAnim();
+    if (this.quickBookmarkBtn.hidden) this.clearStarPop();
+    this.syncActionsVisibility();
 
     this.syncMotionSensitiveState();
+  }
+
+  private hasAnyVisibleNonOverflowAction(): boolean {
+    return (
+      !this.searchWrap.hidden ||
+      !this.searchBtn.hidden ||
+      !this.quickBookmarkBtn.hidden ||
+      !this.pinBtn.hidden ||
+      !this.settingsBtn.hidden
+    );
+  }
+
+  private syncActionsVisibility(): void {
+    this.actionsEl.hidden = this.overflowBtn.hidden && !this.hasAnyVisibleNonOverflowAction();
   }
 
   async show(focusFirst = false): Promise<void> {
@@ -1475,7 +1606,11 @@ export class HoverBarUI {
     if (focusFirst) {
       this.captureCurrentFocus();
       const firstFocusable = this.getBarFocusables()[0];
-      firstFocusable?.focus();
+      if (firstFocusable) {
+        firstFocusable.focus();
+      } else {
+        this.bar.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -1543,7 +1678,12 @@ export class HoverBarUI {
         className: "hb-empty-cta-btn",
         type: "button",
         text: "+ Bookmark this page",
-        on: { click: () => void this.handleQuickBookmarkClick() },
+        on: {
+          click: () => {
+            const rect = addBtn.getBoundingClientRect();
+            void this.handleQuickBookmarkClick({ x: rect.left, y: rect.bottom });
+          },
+        },
       });
       frag.appendChild(
         el(
@@ -1559,6 +1699,7 @@ export class HoverBarUI {
       this.itemsEl.replaceChildren(frag);
       this.overflowItems = [];
       this.overflowBtn.hidden = true;
+      this.syncActionsVisibility();
       delete this.itemsEl.dataset.overflowing;
       delete this.itemsEl.dataset.scrollLeft;
       delete this.itemsEl.dataset.scrollRight;
@@ -1810,7 +1951,14 @@ export class HoverBarUI {
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
-      this.openItemContextMenu(hit.node, e.clientX, e.clientY);
+      let x = e.clientX;
+      let y = e.clientY;
+      if (x === 0 && y === 0) {
+        const rect = hit.el.getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom + 4;
+      }
+      this.openItemContextMenu(hit.node, x, y, true);
     });
 
     // SEC-04: Private closure `this.draggedBookmarkId` ONLY (zero DataTransfer ID/URL leakage!)
@@ -2017,16 +2165,18 @@ export class HoverBarUI {
   }
 
   private getOverflowBtnReservePx(): number {
+    const hasOther = this.hasAnyVisibleNonOverflowAction();
+    const extraGap = hasOther ? 2 : 6;
     if (!this.overflowBtn.hidden) {
       const measured = this.overflowBtn.offsetWidth;
-      if (measured > 0) return measured + 2;
+      if (measured > 0) return measured + extraGap;
     }
     const lineH = this.settings.fontSizePx + 4;
     const contentH = Math.max(this.settings.iconSizePx, lineH);
     const effH = Math.max(this.settings.barHeightPx, contentH + 10);
     const itemH = Math.min(effH - 6, Math.max(contentH + 6, effH - 8));
     const btnSize = Math.max(18, Math.min(40, Math.min(itemH, this.settings.iconSizePx + 14)));
-    return Math.ceil(btnSize) + 2;
+    return Math.ceil(btnSize) + extraGap;
   }
 
   /**
@@ -2092,10 +2242,15 @@ export class HoverBarUI {
       totalWidth += w + (i > 0 ? gap : 0);
     }
 
-    // Reserve exact overflowBtn width upfront when overflowing to prevent layout oscillation
-    const reserve =
-      totalWidth > avail && this.overflowBtn.hidden ? this.getOverflowBtnReservePx() : 0;
-    const budget = Math.max(0, avail - reserve);
+    // Reserve exact overflowBtn (and .hb-actions if sole child) width when overflowing,
+    // and reclaim it immediately when all items fit within avail + overflowFootprint.
+    const overflowFootprint = this.getOverflowBtnReservePx();
+    let budget: number;
+    if (this.overflowBtn.hidden) {
+      budget = totalWidth > avail ? Math.max(0, avail - overflowFootprint) : avail;
+    } else {
+      budget = totalWidth <= avail + overflowFootprint ? avail + overflowFootprint : avail;
+    }
 
     // 4. Single WRITE phase (zero DOM reads inside this loop!)
     const overflow: BookmarkNode[] = [];
@@ -2122,6 +2277,7 @@ export class HoverBarUI {
     this.itemsEl.dataset.overflowing = String(overflowing);
     this.overflowItems = overflow;
     this.overflowBtn.hidden = overflow.length === 0;
+    this.syncActionsVisibility();
     this.ensureVisibleTabStop(children);
     this.resyncHoverPillAfterLayout();
   }
@@ -2169,6 +2325,7 @@ export class HoverBarUI {
     this.itemsEl.dataset.scrollRight = String(isOverflowing && rightEdge < scrollW - 2);
     this.overflowItems = clipped;
     this.overflowBtn.hidden = clipped.length === 0;
+    this.syncActionsVisibility();
   }
 
   private ensureVisibleTabStop(children: HTMLElement[]): void {
@@ -2194,15 +2351,17 @@ export class HoverBarUI {
 
   private getBarFocusables(): HTMLElement[] {
     const out: HTMLElement[] = [];
-    if (!this.workspaceBtn.hidden) out.push(this.workspaceBtn);
+    if (this.isFocusableTarget(this.workspaceBtn)) out.push(this.workspaceBtn);
     for (const child of this.itemsEl.querySelectorAll<HTMLElement>(".hb-item")) {
-      if (!child.hidden) out.push(child);
+      if (this.isFocusableTarget(child)) out.push(child);
     }
-    if (!this.overflowBtn.hidden) out.push(this.overflowBtn);
-    if (!this.searchBtn.hidden) out.push(this.searchBtn);
-    if (!this.quickBookmarkBtn.hidden) out.push(this.quickBookmarkBtn);
-    if (!this.pinBtn.hidden) out.push(this.pinBtn);
-    out.push(this.settingsBtn);
+    const emptyCtaBtn = this.itemsEl.querySelector<HTMLElement>(".hb-empty-cta-btn");
+    if (this.isFocusableTarget(emptyCtaBtn)) out.push(emptyCtaBtn);
+    if (this.isFocusableTarget(this.overflowBtn)) out.push(this.overflowBtn);
+    if (this.isFocusableTarget(this.searchBtn)) out.push(this.searchBtn);
+    if (this.isFocusableTarget(this.quickBookmarkBtn)) out.push(this.quickBookmarkBtn);
+    if (this.isFocusableTarget(this.pinBtn)) out.push(this.pinBtn);
+    if (this.isFocusableTarget(this.settingsBtn)) out.push(this.settingsBtn);
     return out;
   }
 
@@ -2210,6 +2369,21 @@ export class HoverBarUI {
     const active = this.shadow.activeElement;
     if (!(active instanceof HTMLElement)) return;
     if (active === this.searchInput) return;
+
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = active.getBoundingClientRect();
+      const x = rect.left;
+      const y = rect.bottom + 4;
+      const hit = this.findItemButton(active);
+      if (hit) {
+        this.openItemContextMenu(hit.node, x, y, true);
+      } else {
+        this.openBarBackgroundContextMenu(x, y);
+      }
+      return;
+    }
 
     const focusables = this.getBarFocusables();
     const idx = focusables.indexOf(active);
@@ -2296,7 +2470,27 @@ export class HoverBarUI {
     switchTopLevel = false,
   ): void {
     menu.addEventListener("keydown", (e) => {
-      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(".hb-menu-item"));
+      if (e.key === "Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (menu === this.contextMenuEl) {
+          this.closeContextMenu();
+          this.restorePreviousFocus();
+        } else {
+          const rootAnchor = this.openMenus[0]?.anchorEl;
+          this.closeAllMenus();
+          if (rootAnchor && rootAnchor !== this.bar && this.isFocusableTarget(rootAnchor)) {
+            rootAnchor.focus({ preventScroll: true });
+          } else {
+            this.restorePreviousFocus();
+          }
+        }
+        return;
+      }
+
+      const items = Array.from(
+        menu.querySelectorAll<HTMLButtonElement>(".hb-menu-item:not(:disabled)"),
+      );
       if (items.length === 0) return;
       const active = this.shadow.activeElement as HTMLButtonElement | null;
       const idx = active ? items.indexOf(active) : -1;
@@ -2523,7 +2717,14 @@ export class HoverBarUI {
       if (!meta) return;
       e.preventDefault();
       e.stopPropagation();
-      this.openItemContextMenu(meta.node, e.clientX, e.clientY);
+      let x = e.clientX;
+      let y = e.clientY;
+      if (x === 0 && y === 0) {
+        const rect = row.getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom + 4;
+      }
+      this.openItemContextMenu(meta.node, x, y, false);
     });
 
     menu.addEventListener("dragstart", (e) => {
@@ -2762,12 +2963,17 @@ export class HoverBarUI {
     }
   }
 
-  private async openQuickBookmarkFolderPicker(focusFirst = true): Promise<void> {
+  private async openQuickBookmarkFolderPicker(
+    preservePrevFocus = false,
+    anchorPoint?: { x: number; y: number },
+    focusFirst = true,
+  ): Promise<void> {
     const existing = this.openMenus.find((m) => m.folderId === "__quick_folder_picker__");
     if (existing) {
       this.closeAllMenus();
       return;
     }
+    const existingPrev = this.prevFocusEl;
     if (!this.state) await this.refreshState();
     if (!this.state) return;
     if (!isSafeHttpUrl(window.location.href)) {
@@ -2775,9 +2981,18 @@ export class HoverBarUI {
       return;
     }
 
-    this.captureCurrentFocus();
     this.closeAllMenus();
     this.closeSearchMenu();
+    const activeInShadow = this.shadow.activeElement;
+    if (
+      (preservePrevFocus || this.quickBookmarkBtn.hidden) &&
+      !this.isFocusableTarget(activeInShadow) &&
+      this.isFocusableTarget(existingPrev)
+    ) {
+      this.prevFocusEl = existingPrev;
+    } else {
+      this.captureCurrentFocus();
+    }
 
     const menu = el("div", {
       className: "hb-menu",
@@ -2850,28 +3065,62 @@ export class HoverBarUI {
     });
     menu.appendChild(chooseAnyBtn);
 
+    const useVisibleAnchor = !this.quickBookmarkBtn.hidden;
+    const menuAnchorEl = useVisibleAnchor ? this.quickBookmarkBtn : this.bar;
+
     this.attachMenuKeyboard(menu, 0, () => {
       this.closeAllMenus();
-      this.quickBookmarkBtn.focus();
+      if (useVisibleAnchor && this.isFocusableTarget(this.quickBookmarkBtn)) {
+        this.quickBookmarkBtn.focus();
+      } else {
+        this.restorePreviousFocus();
+      }
     });
 
     this.bar.dataset.hasMenu = "true";
     this.clearBarTilt();
     this.stage.appendChild(menu);
-    this.positionMenu(menu, this.quickBookmarkBtn, false);
-    this.quickBookmarkBtn.dataset.menuOpen = "true";
-    this.quickBookmarkBtn.setAttribute("aria-expanded", "true");
+    if (useVisibleAnchor) {
+      this.positionMenu(menu, this.quickBookmarkBtn, false);
+      this.quickBookmarkBtn.dataset.menuOpen = "true";
+      this.quickBookmarkBtn.setAttribute("aria-expanded", "true");
+    } else {
+      this.positionMenuFromPoint(menu, anchorPoint);
+    }
     this.openMenus.push({
       level: 0,
       folderId: "__quick_folder_picker__",
       element: menu,
-      anchorEl: this.quickBookmarkBtn,
+      anchorEl: menuAnchorEl,
     });
     this.syncBarMenuState();
     this.hooks.onLockChange("menu", true);
     if (focusFirst) {
-      menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
+      menu.querySelector<HTMLButtonElement>(".hb-menu-item:not(:disabled)")?.focus();
     }
+  }
+
+  private positionMenuFromPoint(menu: HTMLElement, anchorPoint?: { x: number; y: number }): void {
+    const zoom = this.zoom;
+    const stageW = this.stage.clientWidth || window.innerWidth * zoom;
+    const stageH = this.stage.clientHeight || window.innerHeight * zoom;
+    const barRect = this.bar.getBoundingClientRect();
+    const barBottom = barRect.bottom * zoom;
+    const mW = menu.offsetWidth;
+    const mH = menu.offsetHeight;
+
+    const rawLeft = anchorPoint ? anchorPoint.x * zoom : barRect.right * zoom - mW - 8;
+    const left = Math.max(8, Math.min(rawLeft, Math.max(8, stageW - mW - 8)));
+    const rawTop = this.settings.barLayout === "floating" ? barBottom + 4 : barBottom - 1;
+    const top = Math.max(8, Math.min(rawTop, Math.max(8, stageH - mH - 8)));
+
+    menu.style.setProperty("left", `${Math.round(left)}px`);
+    menu.style.setProperty("top", `${Math.round(top)}px`);
+    menu.dataset.unfold = "down";
+    const anchorCenterX = anchorPoint ? anchorPoint.x * zoom : barRect.right * zoom - 16;
+    const relX = Math.max(12, Math.min(Math.max(12, mW - 12), anchorCenterX - left));
+    menu.style.setProperty("--hb-origin-x", `${Math.round(relX)}px`);
+    menu.style.setProperty("--hb-origin-y", "0px");
   }
 
   private positionMenu(menu: HTMLElement, anchor: HTMLElement, side: boolean): void {
@@ -2906,9 +3155,11 @@ export class HoverBarUI {
         left = Math.max(8, stageW - mW - 8);
       }
     }
+    left = Math.max(8, left);
     if (top + mH > stageH - 8) {
       top = Math.max(8, stageH - mH - 8);
     }
+    top = Math.max(8, top);
 
     menu.style.setProperty("left", `${Math.round(left)}px`);
     menu.style.setProperty("top", `${Math.round(top)}px`);
@@ -3230,186 +3481,242 @@ export class HoverBarUI {
     }
   }
 
-  private openItemContextMenu(node: BookmarkNode, clientX: number, clientY: number): void {
+  private buildHiddenBarActionItems(clientX: number, clientY: number): ContextMenuAction[] {
+    const items: ContextMenuAction[] = [];
+
+    if (!this.settings.showSearchButton) {
+      items.push({
+        icon: "search",
+        label: "Search bookmarks",
+        shortcut: "/",
+        run: () => this.openSearch(),
+      });
+    }
+
+    if (!this.settings.showQuickBookmarkButton) {
+      const isBookmarked = this.state?.currentPageBookmark != null;
+      const canBookmark = isSafeHttpUrl(window.location.href);
+      const disabled = !isBookmarked && !canBookmark;
+      items.push({
+        icon: isBookmarked ? "starFilled" : "plus",
+        iconActive: isBookmarked,
+        label: isBookmarked
+          ? "Edit page bookmark…"
+          : this.settings.quickBookmarkMode === "choose-folder"
+            ? "Bookmark this page…"
+            : "Bookmark this page",
+        disabled,
+        ...(disabled
+          ? { title: "Only http:// and https:// web pages can be bookmarked" }
+          : { run: () => void this.handleQuickBookmarkClick({ x: clientX, y: clientY }) }),
+      });
+    }
+
+    if (!this.settings.showPinButton) {
+      const isGlobal = this.settings.pinScope === "global";
+      items.push({
+        icon: this.isPinned ? "pinFilled" : "pinOutline",
+        iconActive: this.isPinned,
+        label: this.isPinned
+          ? isGlobal
+            ? "Unpin bar (all tabs)"
+            : "Unpin bar"
+          : isGlobal
+            ? "Pin bar open (all tabs)"
+            : "Pin bar open",
+        shortcut: "Alt+Shift+P",
+        run: () => this.hooks.onTogglePin(),
+      });
+    }
+
+    if (!this.settings.showSettingsButton) {
+      items.push({
+        icon: "settings",
+        label: "Hover Bar Settings…",
+        run: () => void sendBg({ type: "OPEN_OPTIONS" }).catch(() => {}),
+      });
+    }
+
+    return items;
+  }
+
+  private openItemContextMenu(
+    node: BookmarkNode,
+    clientX: number,
+    clientY: number,
+    fromBar = false,
+  ): void {
     this.closeContextMenu();
     const isFolder = node.type === "folder";
     const folderUrlCount = isFolder ? countFolderUrls(node) : 0;
 
-    const actions: Array<{ label: string; danger?: boolean; sep?: boolean; run?: () => void }> =
-      isFolder
-        ? [
-            ...(folderUrlCount > 0
-              ? [
-                  {
-                    label: `Open all (${folderUrlCount}) in tabs`,
-                    run: () => void this.confirmAndOpenAll(node, false),
+    const actions: ContextMenuAction[] = isFolder
+      ? [
+          ...(folderUrlCount > 0
+            ? [
+                {
+                  label: `Open all (${folderUrlCount}) in tabs`,
+                  run: () => void this.confirmAndOpenAll(node, false),
+                },
+                {
+                  label: `Open all (${folderUrlCount}) in new window`,
+                  run: () => void this.confirmAndOpenAll(node, true),
+                },
+                { label: "", sep: true },
+              ]
+            : []),
+          {
+            label: "Add current page here",
+            run: () => void this.bookmarkCurrentPageInto(node.id, node.title),
+          },
+          {
+            label: "Bookmark all open tabs…",
+            run: () => this.openBookmarkAllTabsDialog(node.id, node.title),
+          },
+          {
+            label: "New subfolder…",
+            run: () => this.openEditDialog({ mode: "create-folder", parentId: node.id }),
+          },
+          {
+            label: "Sort A–Z (Folders first)",
+            run: () => void this.sortFolderWithUndo(node.id),
+          },
+          {
+            label: "Rename folder…",
+            run: () =>
+              this.openEditDialog({
+                mode: "edit-folder",
+                id: node.id,
+                title: node.rawTitle ?? node.title,
+              }),
+          },
+          { label: "", sep: true },
+          {
+            label: "Delete folder",
+            danger: true,
+            run: () => void this.deleteWithUndo(node.id),
+          },
+        ]
+      : [
+          ...(this.settings.defaultClickAction !== "current"
+            ? [
+                {
+                  label: "Open in current tab",
+                  run: () => {
+                    if (node.url) {
+                      void this.openBookmarkUrl(node.url, "current", node.id);
+                      this.handlePostOpenHide("current", true);
+                    }
                   },
-                  {
-                    label: `Open all (${folderUrlCount}) in new window`,
-                    run: () => void this.confirmAndOpenAll(node, true),
-                  },
-                  { label: "", sep: true },
-                ]
-              : []),
-            {
-              label: "Add current page here",
-              run: () => void this.bookmarkCurrentPageInto(node.id, node.title),
+                },
+              ]
+            : []),
+          {
+            label: "Open in new tab",
+            run: () => {
+              if (node.url) {
+                void this.openBookmarkUrl(node.url, "background", node.id);
+                this.handlePostOpenHide("background", true);
+              }
             },
-            {
-              label: "Bookmark all open tabs…",
-              run: () => this.openBookmarkAllTabsDialog(node.id, node.title),
+          },
+          {
+            label: "Open in new window",
+            run: () => {
+              if (node.url) {
+                void this.openBookmarkUrl(node.url, "window", node.id);
+                this.handlePostOpenHide("window", true);
+              }
             },
-            {
-              label: "New subfolder…",
-              run: () => this.openEditDialog({ mode: "create-folder", parentId: node.id }),
+          },
+          {
+            label: "Open in incognito",
+            run: () => {
+              if (node.url) {
+                void this.openBookmarkUrl(node.url, "incognito", node.id);
+              }
             },
-            {
-              label: "Sort A–Z (Folders first)",
-              run: () => void this.sortFolderWithUndo(node.id),
+          },
+          { label: "", sep: true },
+          {
+            label: "Copy URL",
+            run: () => {
+              if (node.url) void this.copyUrlSafely(node.url);
             },
-            {
-              label: "Rename folder…",
-              run: () =>
-                this.openEditDialog({
-                  mode: "edit-folder",
-                  id: node.id,
-                  title: node.rawTitle ?? node.title,
-                }),
-            },
-            { label: "", sep: true },
-            {
-              label: "Delete folder",
-              danger: true,
-              run: () => void this.deleteWithUndo(node.id),
-            },
-          ]
-        : [
-            ...(this.settings.defaultClickAction !== "current"
-              ? [
-                  {
-                    label: "Open in current tab",
-                    run: () => {
-                      if (node.url) {
-                        void this.openBookmarkUrl(node.url, "current", node.id);
-                        this.handlePostOpenHide("current", true);
-                      }
-                    },
-                  },
-                ]
-              : []),
-            {
-              label: "Open in new tab",
-              run: () => {
-                if (node.url) {
-                  void this.openBookmarkUrl(node.url, "background", node.id);
-                  this.handlePostOpenHide("background", true);
-                }
-              },
-            },
-            {
-              label: "Open in new window",
-              run: () => {
-                if (node.url) {
-                  void this.openBookmarkUrl(node.url, "window", node.id);
-                  this.handlePostOpenHide("window", true);
-                }
-              },
-            },
-            {
-              label: "Open in incognito",
-              run: () => {
-                if (node.url) {
-                  void this.openBookmarkUrl(node.url, "incognito", node.id);
-                }
-              },
-            },
-            { label: "", sep: true },
-            {
-              label: "Copy URL",
-              run: () => {
-                if (node.url) void this.copyUrlSafely(node.url);
-              },
-            },
-            {
-              label: "Edit bookmark…",
-              run: () =>
-                this.openEditDialog({
-                  mode: "edit-bookmark",
-                  id: node.id,
-                  title: node.rawTitle ?? node.title,
-                  url: node.url ?? "",
-                  parentId: node.parentId,
-                }),
-            },
-            { label: "", sep: true },
-            {
-              label: "Delete",
-              danger: true,
-              run: () => void this.deleteWithUndo(node.id),
-            },
-          ];
+          },
+          {
+            label: "Edit bookmark…",
+            run: () =>
+              this.openEditDialog({
+                mode: "edit-bookmark",
+                id: node.id,
+                title: node.rawTitle ?? node.title,
+                url: node.url ?? "",
+                parentId: node.parentId,
+              }),
+          },
+          { label: "", sep: true },
+          {
+            label: "Delete",
+            danger: true,
+            run: () => void this.deleteWithUndo(node.id),
+          },
+        ];
 
-    this.renderContextMenu(actions, clientX, clientY);
+    if (fromBar) {
+      const hiddenActions = this.buildHiddenBarActionItems(clientX, clientY);
+      if (hiddenActions.length > 0) {
+        actions.push({ label: "", sep: true }, ...hiddenActions);
+      }
+    }
+
+    this.renderContextMenu(actions, clientX, clientY, "Bookmark actions");
   }
 
   private openBarBackgroundContextMenu(clientX: number, clientY: number): void {
     this.closeContextMenu();
-    this.renderContextMenu(
-      [
-        {
-          label: "Bookmark current page",
-          run: () => void this.handleQuickBookmarkClick(),
-        },
-        {
-          label: "Bookmark all open tabs…",
-          run: () =>
-            this.openBookmarkAllTabsDialog(
-              this.activeFolderId,
-              this.state?.activeFolderTitle ?? "Bookmarks Bar",
-            ),
-        },
-        {
-          label: "New bookmark…",
-          run: () =>
-            this.openEditDialog({ mode: "create-bookmark", parentId: this.activeFolderId }),
-        },
-        {
-          label: "New folder…",
-          run: () => this.openEditDialog({ mode: "create-folder", parentId: this.activeFolderId }),
-        },
-        ...(this.activeFolderId
-          ? [
-              {
-                label: "Sort A–Z (Folders first)",
-                run: () => void this.sortFolderWithUndo(this.activeFolderId),
-              },
-            ]
-          : []),
-        { label: "", sep: true },
-        {
-          label: this.isPinned ? "Unpin (auto-hide)" : "Pin bar open",
-          run: () => this.hooks.onTogglePin(),
-        },
-        {
-          label: "Hover Bar Settings…",
-          run: () => void sendBg({ type: "OPEN_OPTIONS" }).catch(() => {}),
-        },
-      ],
-      clientX,
-      clientY,
-    );
+    const hiddenActions = this.buildHiddenBarActionItems(clientX, clientY);
+    const actions: ContextMenuAction[] = [
+      {
+        label: "Bookmark all open tabs…",
+        run: () =>
+          this.openBookmarkAllTabsDialog(
+            this.activeFolderId,
+            this.state?.activeFolderTitle ?? "Bookmarks Bar",
+          ),
+      },
+      {
+        label: "New bookmark…",
+        run: () => this.openEditDialog({ mode: "create-bookmark", parentId: this.activeFolderId }),
+      },
+      {
+        label: "New folder…",
+        run: () => this.openEditDialog({ mode: "create-folder", parentId: this.activeFolderId }),
+      },
+      ...(this.activeFolderId
+        ? [
+            {
+              label: "Sort A–Z (Folders first)",
+              run: () => void this.sortFolderWithUndo(this.activeFolderId),
+            },
+          ]
+        : []),
+      ...(hiddenActions.length > 0 ? [{ label: "", sep: true }, ...hiddenActions] : []),
+    ];
+    this.renderContextMenu(actions, clientX, clientY, "Bookmark bar actions");
   }
 
   private renderContextMenu(
-    actions: Array<{ label: string; danger?: boolean; sep?: boolean; run?: () => void }>,
+    actions: ContextMenuAction[],
     clientX: number,
     clientY: number,
+    ariaLabel = "Bookmark actions",
   ): void {
     this.captureCurrentFocus();
     const menu = el("div", {
       className: "hb-menu",
       dataset: { level: "sub", context: "true" },
-      attrs: { role: "menu", "aria-label": "Bookmark actions" },
+      attrs: { role: "menu", "aria-label": ariaLabel },
     });
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
     menu.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
@@ -3419,15 +3726,43 @@ export class HoverBarUI {
         menu.appendChild(el("div", { className: "hb-menu-sep", attrs: { role: "separator" } }));
         continue;
       }
-      const btn = el("button", {
-        className: "hb-menu-item",
-        type: "button",
-        text: act.label,
-        attrs: { role: "menuitem" },
-        dataset: act.danger ? { danger: "true" } : undefined,
-      });
+      const attrs: Record<string, string> = { role: "menuitem" };
+      if (act.disabled) {
+        attrs.disabled = "";
+        attrs["aria-disabled"] = "true";
+      }
+      const btn = el(
+        "button",
+        {
+          className: "hb-menu-item",
+          type: "button",
+          title: act.title,
+          attrs,
+          dataset: act.danger ? { danger: "true" } : undefined,
+        },
+        act.icon
+          ? el(
+              "span",
+              {
+                className: "hb-menu-action-icon",
+                dataset: act.iconActive ? { active: "true" } : undefined,
+                attrs: { "aria-hidden": "true" },
+              },
+              cloneIcon(act.icon),
+            )
+          : null,
+        el("span", { className: "hb-menu-item-text", text: act.label }),
+        act.shortcut
+          ? el("span", {
+              className: "hb-menu-shortcut",
+              text: act.shortcut,
+              attrs: { "aria-hidden": "true" },
+            })
+          : null,
+      );
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (act.disabled) return;
         this.closeContextMenu();
         act.run?.();
       });
@@ -3444,8 +3779,8 @@ export class HoverBarUI {
     const stageH = this.stage.clientHeight || window.innerHeight * this.zoom;
     const cursorX = clientX * this.zoom;
     const cursorY = clientY * this.zoom;
-    const left = Math.min(cursorX, Math.max(8, stageW - menu.offsetWidth - 8));
-    const top = Math.min(cursorY, Math.max(8, stageH - menu.offsetHeight - 8));
+    const left = Math.max(8, Math.min(cursorX, Math.max(8, stageW - menu.offsetWidth - 8)));
+    const top = Math.max(8, Math.min(cursorY, Math.max(8, stageH - menu.offsetHeight - 8)));
     menu.style.setProperty("left", `${Math.round(left)}px`);
     menu.style.setProperty("top", `${Math.round(top)}px`);
     menu.dataset.unfold = "cursor";
@@ -3457,7 +3792,7 @@ export class HoverBarUI {
     this.contextMenuEl = menu;
     this.syncBarMenuState();
     this.hooks.onLockChange("context", true);
-    menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
+    menu.querySelector<HTMLButtonElement>(".hb-menu-item:not(:disabled)")?.focus();
   }
 
   private closeContextMenu(): void {
@@ -3519,18 +3854,31 @@ export class HoverBarUI {
   }
 
   openSearch(): void {
-    if (!this.settings.showSearchButton) return;
+    if (!this.searchWrap.hidden) {
+      this.closeAllMenus();
+      this.searchInput.focus();
+      return;
+    }
+    const existingPrev = this.prevFocusEl;
     this.closeAllMenus();
-    this.captureCurrentFocus();
+    const activeInShadow = this.shadow.activeElement;
+    if (!this.isFocusableTarget(activeInShadow) && this.isFocusableTarget(existingPrev)) {
+      this.prevFocusEl = existingPrev;
+    } else {
+      this.captureCurrentFocus();
+    }
     this.searchWrap.hidden = false;
     this.searchBtn.hidden = true;
+    this.syncActionsVisibility();
     this.syncBarMenuState();
     this.hooks.onLockChange("search", true);
     this.searchInput.value = "";
+    this.scheduleLayout(true);
     this.searchInput.focus();
   }
 
   private closeSearch(restoreFocus: boolean): void {
+    const wasOpen = !this.searchWrap.hidden;
     this.searchSeq++;
     if (this.searchTimer !== null) {
       window.clearTimeout(this.searchTimer);
@@ -3538,10 +3886,19 @@ export class HoverBarUI {
     }
     this.searchWrap.hidden = true;
     this.searchBtn.hidden = !this.settings.showSearchButton;
+    this.syncActionsVisibility();
     this.searchInput.value = "";
     this.closeSearchMenu();
     this.syncBarMenuState();
     this.hooks.onLockChange("search", false);
+    if (wasOpen && this.isOpen && this.state) {
+      if (this.layoutRafId !== null) {
+        window.cancelAnimationFrame(this.layoutRafId);
+        this.layoutRafId = null;
+      }
+      this.lastLayoutWidth = -1;
+      this.layoutItemsAndOverflow();
+    }
     if (restoreFocus) {
       this.restorePreviousFocus();
     }
@@ -3726,7 +4083,7 @@ export class HoverBarUI {
     }
   }
 
-  private async handleQuickBookmarkClick(): Promise<void> {
+  private async handleQuickBookmarkClick(anchorPoint?: { x: number; y: number }): Promise<void> {
     if (!this.state) await this.refreshState();
     const existing = this.state?.currentPageBookmark;
     if (existing) {
@@ -3740,7 +4097,11 @@ export class HoverBarUI {
       return;
     }
     if (this.settings.quickBookmarkMode === "choose-folder") {
-      await this.openQuickBookmarkFolderPicker(true);
+      await this.openQuickBookmarkFolderPicker(
+        Boolean(anchorPoint) || this.quickBookmarkBtn.hidden,
+        anchorPoint,
+        true,
+      );
       return;
     }
     await this.bookmarkCurrentPageInto(
@@ -3887,11 +4248,7 @@ export class HoverBarUI {
     this.resetBarSpatialEffects();
     this.closeAllMenus();
     const activeInShadow = this.shadow.activeElement;
-    if (
-      !(activeInShadow instanceof HTMLElement && activeInShadow.isConnected) &&
-      existingPrev instanceof HTMLElement &&
-      existingPrev.isConnected
-    ) {
+    if (!this.isFocusableTarget(activeInShadow) && this.isFocusableTarget(existingPrev)) {
       this.prevFocusEl = existingPrev;
     } else {
       this.captureCurrentFocus();
@@ -4214,7 +4571,11 @@ export class HoverBarUI {
       const top = this.openMenus[this.openMenus.length - 1];
       if (top) {
         this.closeMenusFromLevel(top.level);
-        top.anchorEl.focus();
+        if (top.anchorEl !== this.bar && this.isFocusableTarget(top.anchorEl)) {
+          top.anchorEl.focus({ preventScroll: true });
+        } else {
+          this.restorePreviousFocus();
+        }
       }
       return;
     }
@@ -4237,7 +4598,6 @@ export class HoverBarUI {
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey &&
-      this.settings.showSearchButton &&
       this.searchWrap.hidden &&
       !this.dialogEl.open
     ) {
