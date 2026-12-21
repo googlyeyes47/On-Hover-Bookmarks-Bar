@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 googlyeyes47 (https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar)
 
-import { isSafeHttpUrl } from "../shared/defaults";
-import { clearNode, createMonogramIcon, el, isActiveElementInShadow, svgIcon } from "../shared/dom";
+import { isSafeHttpUrl, MAX_OPEN_ALL_TABS, resolveClickDisposition } from "../shared/defaults";
+import {
+  appendHighlightedText,
+  appendQueryHighlightedText,
+  applyAccentTokensToElement,
+  clearNode,
+  createMonogramIcon,
+  deriveAccentTokens,
+  el,
+  isActiveElementInShadow,
+  svgIcon,
+} from "../shared/dom";
 import type {
   BgRequest,
   BookmarkNode,
+  FolderSummary,
   InitStatePayload,
   OpenDisposition,
   SearchResultItem,
@@ -14,7 +25,6 @@ import type {
 import HOVER_BAR_CSS from "./styles.shadow.css";
 
 const HOST_TAG = "hoverbar-root";
-const BULK_OPEN_CONFIRM_THRESHOLD = 10;
 
 export interface BarUIHooks {
   onBarEnter: () => void;
@@ -37,15 +47,6 @@ async function sendBg<T>(req: BgRequest): Promise<T> {
   return res.data;
 }
 
-function getClickDisposition(ev: MouseEvent): OpenDisposition {
-  const mod = ev.ctrlKey || ev.metaKey;
-  if (ev.button === 1) return "background";
-  if (mod && ev.shiftKey) return "foreground";
-  if (mod) return "background";
-  if (ev.shiftKey) return "window";
-  return "current";
-}
-
 function countFolderUrls(node: BookmarkNode): number {
   let total = node.url ? 1 : 0;
   if (node.children) {
@@ -54,6 +55,29 @@ function countFolderUrls(node: BookmarkNode): number {
     }
   }
   return total;
+}
+
+function countDirectChildren(node: BookmarkNode): number {
+  if (!node.children) return 0;
+  let total = 0;
+  for (const child of node.children) {
+    if (child.type !== "separator") total++;
+  }
+  return total;
+}
+
+function normalizePageUrl(rawUrl: string): string {
+  if (!rawUrl) return "";
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    parsed.hash = "";
+    const normalizedPath =
+      parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${normalizedPath}${parsed.search}`;
+  } catch {
+    return "";
+  }
 }
 
 function pointInTriangle(
@@ -273,11 +297,14 @@ export class HoverBarUI {
   private lastFetchedUrl = "";
   private refreshSeq = 0;
   private searchSeq = 0;
+  private dialogFolderSeq = 0;
   private lastLayoutWidth = -1;
   private lastAdaptiveMax = "";
   private layoutRafId: number | null = null;
+  private scrollOverflowRafId: number | null = null;
   private hidePopoverTimer: number | null = null;
   private microHoverTimer: number | null = null;
+  private barHoverSwitchTimer: number | null = null;
   private submenuHoverTimer: number | null = null;
   private dragHoverFolderTimer: number | null = null;
   private searchTimer: number | null = null;
@@ -388,8 +415,17 @@ export class HoverBarUI {
       e.stopPropagation();
       this.toggleWorkspaceMenu(false);
     });
+    this.workspaceBtn.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
+      if (this.openMenus.length > 0 && this.openMenus[0]?.folderId !== "__workspace__") {
+        this.scheduleBarHoverSwitch(() => this.openWorkspaceMenu(false));
+      }
+    });
+    this.workspaceBtn.addEventListener("pointerleave", () => {
+      this.clearBarHoverSwitchTimer();
+    });
 
-    // Main items track (event delegation — 9 listeners total regardless of bookmark count!)
+    // Main items track (event delegation — minimal listeners regardless of bookmark count!)
     this.itemsEl = el("div", {
       className: "hb-items",
       attrs: { role: "menubar", "aria-label": "Bookmarks" },
@@ -415,6 +451,19 @@ export class HoverBarUI {
     this.overflowBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.toggleOverflowMenu(false);
+    });
+    this.overflowBtn.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
+      if (
+        this.openMenus.length > 0 &&
+        this.openMenus[0]?.folderId !== "__overflow__" &&
+        this.overflowItems.length > 0
+      ) {
+        this.scheduleBarHoverSwitch(() => this.openOverflowMenu(false));
+      }
+    });
+    this.overflowBtn.addEventListener("pointerleave", () => {
+      this.clearBarHoverSwitchTimer();
     });
 
     // Inline Search Box with Combobox ARIA
@@ -460,13 +509,22 @@ export class HoverBarUI {
         className: "hb-icon-btn",
         type: "button",
         title: "Bookmark this page",
-        attrs: { "aria-label": "Bookmark this page" },
+        attrs: {
+          "aria-label": "Bookmark this page",
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
+        },
       },
       cloneIcon("plus"),
     );
     this.quickBookmarkBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       void this.handleQuickBookmarkClick();
+    });
+    this.quickBookmarkBtn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void this.openQuickBookmarkFolderPicker(false);
     });
 
     this.pinBtn = el(
@@ -604,12 +662,14 @@ export class HoverBarUI {
       }
     });
     this.resizeObserver.observe(this.itemsEl);
+    this.resizeObserver.observe(this.stage);
 
     window.addEventListener("pointerdown", this.handleGlobalPointerDown, {
       capture: true,
       passive: true,
     });
     window.addEventListener("keydown", this.handleGlobalKeyDown, { capture: false });
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
     this.applyAppearance();
     this.syncMicroHandleVisibility();
@@ -617,6 +677,16 @@ export class HoverBarUI {
 
   private handleThemeChange = (): void => {
     this.applyAppearance();
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      if (this.isOpen && !this.isPinned) {
+        this.hooks.onRequestHide();
+      }
+    } else if (this.isOpen && this.stateDirty) {
+      void this.refreshState();
+    }
   };
 
   private captureCurrentFocus(): void {
@@ -802,6 +872,7 @@ export class HoverBarUI {
 
     this.applyAppearance();
     this.syncMicroHandleVisibility(false);
+    this.lastLayoutWidth = -1;
     if (folderConfigChanged) {
       this.stateDirty = true;
       if (this.isOpen) {
@@ -843,14 +914,88 @@ export class HoverBarUI {
     }
   }
 
+  updateCurrentPageBookmark(
+    url: string,
+    currentPageBookmark: InitStatePayload["currentPageBookmark"],
+  ): void {
+    this.lastFetchedUrl = url;
+    if (!this.state) return;
+    this.state.currentPageBookmark = currentPageBookmark;
+    this.syncCurrentPageIndicators(url);
+  }
+
+  private syncCurrentPageIndicators(pageUrl: string): void {
+    if (!this.state) return;
+
+    clearNode(this.quickBookmarkBtn);
+    const isBookmarked = this.state.currentPageBookmark !== null;
+    this.quickBookmarkBtn.appendChild(cloneIcon(isBookmarked ? "starFilled" : "plus"));
+    this.quickBookmarkBtn.dataset.active = String(isBookmarked);
+    const qbLabel = isBookmarked
+      ? "Edit bookmark for this page (right-click to choose folder)"
+      : this.settings.quickBookmarkMode === "choose-folder"
+        ? "Bookmark this page (choose folder…)"
+        : `Bookmark this page to "${this.state.activeFolderTitle}" (right-click to choose folder)`;
+    this.quickBookmarkBtn.title = qbLabel;
+    this.quickBookmarkBtn.setAttribute("aria-label", qbLabel);
+
+    const bookmarkedId = this.state.currentPageBookmark?.id ?? null;
+    const normCurrent = normalizePageUrl(pageUrl);
+    for (const btn of this.itemsEl.querySelectorAll<HTMLElement>(".hb-item")) {
+      const id = btn.dataset.id;
+      const node = id ? this.nodeById.get(id) : undefined;
+      const isMatch =
+        node !== undefined &&
+        node.type === "bookmark" &&
+        ((bookmarkedId !== null && node.id === bookmarkedId) ||
+          (normCurrent.length > 0 &&
+            typeof node.url === "string" &&
+            normalizePageUrl(node.url) === normCurrent));
+      if (isMatch) {
+        btn.dataset.currentPage = "true";
+      } else {
+        delete btn.dataset.currentPage;
+      }
+    }
+  }
+
   private applyAppearance(): void {
     const isDark =
       this.settings.themeMode === "dark" ||
       (this.settings.themeMode === "auto" && this.themeMedia.matches);
     this.root.dataset.theme = isDark ? "dark" : "light";
     this.root.dataset.style = this.settings.visualStyle;
+    this.root.dataset.layout = this.settings.barLayout;
+    this.root.dataset.shadow = this.settings.shadowPreset;
+    this.root.dataset.tint = String(this.settings.glassTint);
     this.root.dataset.density = this.settings.density;
+    this.root.dataset.align = this.settings.barAlignment;
+    this.root.dataset.overflowMode = this.settings.overflowMode;
+    this.root.dataset.motion = this.settings.animationMs === 0 ? "off" : "on";
     this.root.dataset.zoomed = String(Math.abs(this.zoom - 1) > 0.005);
+
+    const accentTokens = deriveAccentTokens(
+      this.settings.accentPreset,
+      this.settings.accentCustomHex,
+      isDark,
+    );
+    applyAccentTokensToElement(this.root, accentTokens, "--hb-");
+
+    const bgAlpha = Math.max(0.55, Math.min(0.98, this.settings.glassOpacityPct / 100));
+    const menuAlpha = Math.min(0.98, Math.round((bgAlpha + 0.07) * 100) / 100);
+    const fontSize = this.settings.fontSizePx;
+    const lineHeight = fontSize + 4;
+    const subFontSize = Math.max(10, fontSize - 2);
+
+    this.root.style.setProperty("--hb-blur", `${this.settings.glassBlurPx}px`);
+    this.root.style.setProperty("--hb-bg-alpha", String(bgAlpha));
+    this.root.style.setProperty("--hb-menu-alpha", String(menuAlpha));
+    this.root.style.setProperty("--hb-radius", `${this.settings.cornerRadiusPx}px`);
+    this.root.style.setProperty("--hb-border-w", this.settings.showHairlineBorder ? "1px" : "0px");
+    this.root.style.setProperty("--hb-font-size", `${fontSize}px`);
+    this.root.style.setProperty("--hb-line-height", `${lineHeight}px`);
+    this.root.style.setProperty("--hb-font-size-sub", `${subFontSize}px`);
+    this.root.style.setProperty("--hb-icon-size", `${this.settings.iconSizePx}px`);
     this.root.style.setProperty("--hb-height", `${this.settings.barHeightPx}px`);
     this.root.style.setProperty("--hb-anim", `${this.settings.animationMs}ms`);
     this.root.style.setProperty("--hb-zoom", String(this.zoom));
@@ -934,16 +1079,6 @@ export class HoverBarUI {
       this.workspaceBtn.appendChild(cloneIcon("chevronDown"));
     }
 
-    clearNode(this.quickBookmarkBtn);
-    const isBookmarked = this.state.currentPageBookmark !== null;
-    this.quickBookmarkBtn.appendChild(cloneIcon(isBookmarked ? "starFilled" : "plus"));
-    this.quickBookmarkBtn.dataset.active = String(isBookmarked);
-    const qbLabel = isBookmarked
-      ? "Edit bookmark for this page"
-      : `Bookmark this page to "${this.state.activeFolderTitle}"`;
-    this.quickBookmarkBtn.title = qbLabel;
-    this.quickBookmarkBtn.setAttribute("aria-label", qbLabel);
-
     this.nodeById.clear();
     const frag = document.createDocumentFragment();
 
@@ -965,6 +1100,10 @@ export class HoverBarUI {
       this.itemsEl.replaceChildren(frag);
       this.overflowItems = [];
       this.overflowBtn.hidden = true;
+      delete this.itemsEl.dataset.overflowing;
+      delete this.itemsEl.dataset.scrollLeft;
+      delete this.itemsEl.dataset.scrollRight;
+      this.syncCurrentPageIndicators(window.location.href);
       return;
     }
 
@@ -986,12 +1125,22 @@ export class HoverBarUI {
     }
 
     this.itemsEl.replaceChildren(frag);
+    this.syncCurrentPageIndicators(window.location.href);
     this.lastLayoutWidth = -1;
     this.layoutItemsAndOverflow();
   }
 
+  private formatItemTooltip(node: BookmarkNode): string | undefined {
+    const mode = this.settings.tooltipMode;
+    if (mode === "off") return undefined;
+    if (node.type === "folder" || mode === "title-only") return node.title;
+    return node.url ? `${node.title}\n${node.url}` : node.title;
+  }
+
   private createBarItemEl(node: BookmarkNode, initialTabStop: boolean): HTMLElement {
     const isFolder = node.type === "folder";
+    const directCount = isFolder ? countDirectChildren(node) : 0;
+    const showBadge = isFolder && this.settings.showFolderBadges && directCount > 0;
     const icon = isFolder
       ? el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder"))
       : renderFaviconEl(node.faviconData, node.monogram, node.hue);
@@ -1005,18 +1154,31 @@ export class HoverBarUI {
       attrs["aria-haspopup"] = "menu";
       attrs["aria-expanded"] = "false";
     }
+    if (showBadge) {
+      attrs["aria-label"] =
+        `${node.title} (${directCount} ${directCount === 1 ? "item" : "items"})`;
+    } else if (this.settings.tooltipMode === "off" || this.settings.density === "icon-only") {
+      attrs["aria-label"] = node.title;
+    }
 
     return el(
       "button",
       {
         className: "hb-item",
         type: "button",
-        title: isFolder ? node.title : `${node.title}\n${node.url ?? ""}`,
+        title: this.formatItemTooltip(node),
         dataset: { id: node.id, kind: node.type },
         attrs,
       },
       icon,
       el("span", { className: "hb-item-label", text: node.title }),
+      showBadge
+        ? el("span", {
+            className: "hb-folder-badge",
+            text: directCount > 99 ? "99+" : String(directCount),
+            attrs: { "aria-hidden": "true" },
+          })
+        : null,
     );
   }
 
@@ -1033,8 +1195,24 @@ export class HoverBarUI {
     return { el: btn, node };
   }
 
+  private clearBarHoverSwitchTimer(): void {
+    if (this.barHoverSwitchTimer !== null) {
+      window.clearTimeout(this.barHoverSwitchTimer);
+      this.barHoverSwitchTimer = null;
+    }
+  }
+
+  private scheduleBarHoverSwitch(fn: () => void): void {
+    this.clearBarHoverSwitchTimer();
+    this.barHoverSwitchTimer = window.setTimeout(() => {
+      this.barHoverSwitchTimer = null;
+      if (!this.isOpen) return;
+      fn();
+    }, 45);
+  }
+
   /**
-   * Event delegation on itemsEl: cuts 900+ per-item closures down to 9 listeners!
+   * Event delegation on itemsEl: minimal listeners regardless of bookmark count!
    */
   private setupBarItemsDelegation(): void {
     this.itemsEl.addEventListener("click", (e) => {
@@ -1042,13 +1220,12 @@ export class HoverBarUI {
       if (!hit) return;
       e.stopPropagation();
       if (hit.node.type === "folder") {
+        this.clearBarHoverSwitchTimer();
         this.toggleFolderMenu(hit.node, hit.el, 0, false);
       } else if (hit.node.url) {
-        const disp = getClickDisposition(e);
-        void this.openBookmarkUrl(hit.node.url, disp);
-        if (disp === "current" && !this.isPinned) {
-          this.hooks.onRequestHide();
-        }
+        const disp = resolveClickDisposition(e, this.settings.defaultClickAction);
+        void this.openBookmarkUrl(hit.node.url, disp, hit.node.id);
+        this.handlePostOpenHide(disp, false);
       }
     });
 
@@ -1061,18 +1238,59 @@ export class HoverBarUI {
       if (hit.node.type === "folder") {
         void this.confirmAndOpenAll(hit.node, false);
       } else if (hit.node.url) {
-        void this.openBookmarkUrl(hit.node.url, "background");
+        void this.openBookmarkUrl(hit.node.url, "background", hit.node.id);
+        this.handlePostOpenHide("background", false);
       }
     });
 
-    // Hover-switch between top-level folders when a menu is already open
+    // Debounced hover-switch between top-level folders when a level-0 menu is already open
     this.itemsEl.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch") return;
       const hit = this.findItemButton(e.target);
-      if (hit?.node.type !== "folder") return;
+      if (hit?.node.type !== "folder") {
+        this.clearBarHoverSwitchTimer();
+        return;
+      }
       if (this.openMenus.length > 0 && this.openMenus[0]?.folderId !== hit.node.id) {
-        this.openFolderMenu(hit.node, hit.el, 0, false);
+        this.scheduleBarHoverSwitch(() => {
+          if (hit.el.isConnected) {
+            this.openFolderMenu(hit.node, hit.el, 0, false);
+          }
+        });
       }
     });
+
+    this.itemsEl.addEventListener("pointerleave", () => {
+      this.clearBarHoverSwitchTimer();
+    });
+
+    this.itemsEl.addEventListener(
+      "wheel",
+      (e) => {
+        if (this.settings.overflowMode !== "scroll") return;
+        if (this.itemsEl.scrollWidth <= this.itemsEl.clientWidth + 1) return;
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        if (delta === 0) return;
+        e.preventDefault();
+        this.itemsEl.scrollLeft += delta;
+        if (this.openMenus.length > 0 || this.contextMenuEl) {
+          this.closeAllMenus();
+        }
+      },
+      { passive: false },
+    );
+
+    this.itemsEl.addEventListener(
+      "scroll",
+      () => {
+        if (this.settings.overflowMode !== "scroll") return;
+        if (this.openMenus.length > 0 || this.contextMenuEl) {
+          this.closeAllMenus();
+        }
+        this.scheduleScrollOverflowSync();
+      },
+      { passive: true },
+    );
 
     this.itemsEl.addEventListener("contextmenu", (e) => {
       const hit = this.findItemButton(e.target);
@@ -1274,8 +1492,7 @@ export class HoverBarUI {
 
   /**
    * Single batched Read -> Single batched Write overflow calculation.
-   * Zero O(K) layout thrashing; proactively reserves 28px overflow chevron width to prevent
-   * Adaptive density ResizeObserver oscillation loops.
+   * Supports both "menu" overflow and horizontal wheel "scroll" overflow with right-clipped list.
    */
   private layoutItemsAndOverflow(): void {
     if (!this.state || this.state.items.length === 0) return;
@@ -1301,6 +1518,19 @@ export class HoverBarUI {
     for (const child of children) {
       if (child.hidden) child.hidden = false;
     }
+
+    if (this.settings.overflowMode === "scroll") {
+      this.updateScrollOverflowState();
+      this.ensureVisibleTabStop(children);
+      return;
+    }
+
+    // Menu overflow mode: reset horizontal scroll state
+    if (this.itemsEl.scrollLeft !== 0) {
+      this.itemsEl.scrollLeft = 0;
+    }
+    delete this.itemsEl.dataset.scrollLeft;
+    delete this.itemsEl.dataset.scrollRight;
 
     // 3. Single READ phase (zero DOM writes inside this loop!)
     const widths = new Uint16Array(children.length);
@@ -1335,10 +1565,49 @@ export class HoverBarUI {
       }
     }
 
+    this.itemsEl.dataset.overflowing = String(overflowing);
     this.overflowItems = overflow;
     this.overflowBtn.hidden = overflow.length === 0;
+    this.ensureVisibleTabStop(children);
+  }
 
-    // Ensure exactly one visible .hb-item remains tabbable after overflow changes
+  private scheduleScrollOverflowSync(): void {
+    if (this.scrollOverflowRafId !== null) return;
+    this.scrollOverflowRafId = window.requestAnimationFrame(() => {
+      this.scrollOverflowRafId = null;
+      this.updateScrollOverflowState();
+    });
+  }
+
+  private updateScrollOverflowState(): void {
+    if (!this.state) return;
+    const clientW = this.itemsEl.clientWidth;
+    const scrollW = this.itemsEl.scrollWidth;
+    const scrollL = this.itemsEl.scrollLeft;
+    const rightEdge = scrollL + clientW;
+    const isOverflowing = scrollW > clientW + 2;
+
+    const children = Array.from(this.itemsEl.children) as HTMLElement[];
+    const clipped: BookmarkNode[] = [];
+    if (isOverflowing) {
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        const itemData = this.state.items[i];
+        if (!child || !itemData || itemData.type === "separator") continue;
+        if (child.offsetLeft + child.offsetWidth > rightEdge + 2) {
+          clipped.push(itemData);
+        }
+      }
+    }
+
+    this.itemsEl.dataset.overflowing = String(isOverflowing);
+    this.itemsEl.dataset.scrollLeft = String(isOverflowing && scrollL > 2);
+    this.itemsEl.dataset.scrollRight = String(isOverflowing && rightEdge < scrollW - 2);
+    this.overflowItems = clipped;
+    this.overflowBtn.hidden = clipped.length === 0;
+  }
+
+  private ensureVisibleTabStop(children: HTMLElement[]): void {
     let firstVisibleItem: HTMLElement | null = null;
     let hasVisibleTabStop = false;
     for (const child of children) {
@@ -1422,7 +1691,46 @@ export class HoverBarUI {
     }
   }
 
-  private attachMenuKeyboard(menu: HTMLElement, level: number, onCloseOneLevel: () => void): void {
+  private getTopLevelMenuTriggers(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    if (!this.workspaceBtn.hidden) out.push(this.workspaceBtn);
+    for (const item of this.itemsEl.querySelectorAll<HTMLElement>('.hb-item[data-kind="folder"]')) {
+      if (!item.hidden) out.push(item);
+    }
+    if (!this.overflowBtn.hidden && this.overflowItems.length > 0) {
+      out.push(this.overflowBtn);
+    }
+    return out;
+  }
+
+  private switchAdjacentTopLevelMenu(delta: -1 | 1): void {
+    const currentAnchor = this.openMenus[0]?.anchorEl;
+    if (!currentAnchor) return;
+    const triggers = this.getTopLevelMenuTriggers();
+    if (triggers.length <= 1) return;
+    const idx = triggers.indexOf(currentAnchor);
+    if (idx < 0) return;
+    const nextEl = triggers[(idx + delta + triggers.length) % triggers.length];
+    if (!nextEl) return;
+
+    if (nextEl === this.workspaceBtn) {
+      this.openWorkspaceMenu(true);
+    } else if (nextEl === this.overflowBtn) {
+      this.openOverflowMenu(true);
+    } else if (nextEl.dataset.id) {
+      const node = this.nodeById.get(nextEl.dataset.id);
+      if (node) {
+        this.openFolderMenu(node, nextEl, 0, true);
+      }
+    }
+  }
+
+  private attachMenuKeyboard(
+    menu: HTMLElement,
+    level: number,
+    onCloseOneLevel: () => void,
+    switchTopLevel = false,
+  ): void {
     menu.addEventListener("keydown", (e) => {
       const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(".hb-menu-item"));
       if (items.length === 0) return;
@@ -1445,14 +1753,26 @@ export class HoverBarUI {
         e.preventDefault();
         e.stopPropagation();
         items[items.length - 1]?.focus();
-      } else if (e.key === "ArrowRight" && active?.dataset.folderId) {
-        e.preventDefault();
-        e.stopPropagation();
-        active.click();
-      } else if (e.key === "ArrowLeft" && level > 0) {
-        e.preventDefault();
-        e.stopPropagation();
-        onCloseOneLevel();
+      } else if (e.key === "ArrowRight") {
+        if (active?.dataset.folderId) {
+          e.preventDefault();
+          e.stopPropagation();
+          active.click();
+        } else if (level === 0 && switchTopLevel) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.switchAdjacentTopLevelMenu(1);
+        }
+      } else if (e.key === "ArrowLeft") {
+        if (level > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          onCloseOneLevel();
+        } else if (switchTopLevel) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.switchAdjacentTopLevelMenu(-1);
+        }
       }
     });
   }
@@ -1511,6 +1831,7 @@ export class HoverBarUI {
 
     const menu = el("div", {
       className: "hb-menu",
+      dataset: { level: level === 0 ? "0" : "sub" },
       attrs: { role: "menu", "aria-label": `${folder.title} folder` },
     });
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
@@ -1530,11 +1851,16 @@ export class HoverBarUI {
       }
     }
 
-    this.attachMenuKeyboard(menu, level, () => {
-      const parentAnchor = anchor;
-      this.closeMenusFromLevel(level);
-      parentAnchor.focus();
-    });
+    this.attachMenuKeyboard(
+      menu,
+      level,
+      () => {
+        const parentAnchor = anchor;
+        this.closeMenusFromLevel(level);
+        parentAnchor.focus();
+      },
+      level === 0,
+    );
 
     this.stage.appendChild(menu);
     this.positionMenu(menu, anchor, level > 0);
@@ -1542,6 +1868,7 @@ export class HoverBarUI {
     anchor.dataset.menuOpen = "true";
     anchor.setAttribute("aria-expanded", "true");
     this.openMenus.push({ level, folderId: folder.id, element: menu, anchorEl: anchor });
+    this.syncBarMenuState();
     this.hooks.onLockChange("menu", true);
 
     if (focusFirst) {
@@ -1598,12 +1925,9 @@ export class HoverBarUI {
         this.clearSubmenuHoverTimer();
         this.openFolderMenu(node, row, nextLevel, e.detail === 0);
       } else if (node.url) {
-        const disp = getClickDisposition(e);
-        void this.openBookmarkUrl(node.url, disp);
-        if (disp === "current") {
-          this.closeAllMenus();
-          if (!this.isPinned) this.hooks.onRequestHide();
-        }
+        const disp = resolveClickDisposition(e, this.settings.defaultClickAction);
+        void this.openBookmarkUrl(node.url, disp, node.id);
+        this.handlePostOpenHide(disp, false);
       }
     });
 
@@ -1618,7 +1942,8 @@ export class HoverBarUI {
       if (meta.node.type === "folder") {
         void this.confirmAndOpenAll(meta.node, false);
       } else if (meta.node.url) {
-        void this.openBookmarkUrl(meta.node.url, "background");
+        void this.openBookmarkUrl(meta.node.url, "background", meta.node.id);
+        this.handlePostOpenHide("background", false);
       }
     });
 
@@ -1691,6 +2016,8 @@ export class HoverBarUI {
       return el("div", { className: "hb-menu-sep", attrs: { role: "separator" } });
     }
     const isFolder = node.type === "folder";
+    const directCount = isFolder ? countDirectChildren(node) : 0;
+    const showBadge = isFolder && this.settings.showFolderBadges && directCount > 0;
     const icon = isFolder
       ? el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder"))
       : renderFaviconEl(node.faviconData, node.monogram, node.hue);
@@ -1700,18 +2027,31 @@ export class HoverBarUI {
       attrs["aria-haspopup"] = "menu";
       attrs["aria-expanded"] = "false";
     }
+    if (showBadge) {
+      attrs["aria-label"] =
+        `${node.title} (${directCount} ${directCount === 1 ? "item" : "items"})`;
+    } else if (this.settings.tooltipMode === "off") {
+      attrs["aria-label"] = node.title;
+    }
 
     const row = el(
       "button",
       {
         className: "hb-menu-item",
         type: "button",
-        title: isFolder ? node.title : `${node.title}\n${node.url ?? ""}`,
+        title: this.formatItemTooltip(node),
         dataset: isFolder ? { folderId: node.id } : undefined,
         attrs,
       },
       icon,
       el("span", { className: "hb-menu-item-text", text: node.title }),
+      showBadge
+        ? el("span", {
+            className: "hb-folder-badge",
+            text: directCount > 99 ? "99+" : String(directCount),
+            attrs: { "aria-hidden": "true" },
+          })
+        : null,
       isFolder ? el("span", { className: "hb-menu-chevron" }, cloneIcon("chevronRight")) : null,
     );
 
@@ -1725,9 +2065,15 @@ export class HoverBarUI {
       this.closeAllMenus();
       return;
     }
+    this.openOverflowMenu(focusFirst);
+  }
+
+  private openOverflowMenu(focusFirst: boolean): void {
     this.closeAllMenus();
+    this.closeSearchMenu();
     const menu = el("div", {
       className: "hb-menu",
+      dataset: { level: "0" },
       attrs: { role: "menu", "aria-label": "Overflow bookmarks" },
     });
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
@@ -1742,10 +2088,15 @@ export class HoverBarUI {
       menu.appendChild(this.createMenuItemEl(item, 1));
     }
 
-    this.attachMenuKeyboard(menu, 0, () => {
-      this.closeAllMenus();
-      this.overflowBtn.focus();
-    });
+    this.attachMenuKeyboard(
+      menu,
+      0,
+      () => {
+        this.closeAllMenus();
+        this.overflowBtn.focus();
+      },
+      true,
+    );
 
     this.stage.appendChild(menu);
     this.positionMenu(menu, this.overflowBtn, false);
@@ -1756,6 +2107,7 @@ export class HoverBarUI {
       element: menu,
       anchorEl: this.overflowBtn,
     });
+    this.syncBarMenuState();
     this.hooks.onLockChange("menu", true);
     if (focusFirst) {
       menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
@@ -1768,11 +2120,17 @@ export class HoverBarUI {
       this.closeAllMenus();
       return;
     }
+    this.openWorkspaceMenu(focusFirst);
+  }
+
+  private openWorkspaceMenu(focusFirst: boolean): void {
     if (!this.state) return;
     this.closeAllMenus();
+    this.closeSearchMenu();
 
     const menu = el("div", {
       className: "hb-menu",
+      dataset: { level: "0" },
       attrs: { role: "menu", "aria-label": "Switch bookmark bar folder" },
     });
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
@@ -1805,10 +2163,15 @@ export class HoverBarUI {
       menu.appendChild(row);
     }
 
-    this.attachMenuKeyboard(menu, 0, () => {
-      this.closeAllMenus();
-      this.workspaceBtn.focus();
-    });
+    this.attachMenuKeyboard(
+      menu,
+      0,
+      () => {
+        this.closeAllMenus();
+        this.workspaceBtn.focus();
+      },
+      true,
+    );
 
     this.stage.appendChild(menu);
     this.positionMenu(menu, this.workspaceBtn, false);
@@ -1819,6 +2182,117 @@ export class HoverBarUI {
       element: menu,
       anchorEl: this.workspaceBtn,
     });
+    this.syncBarMenuState();
+    this.hooks.onLockChange("menu", true);
+    if (focusFirst) {
+      menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
+    }
+  }
+
+  private async openQuickBookmarkFolderPicker(focusFirst = true): Promise<void> {
+    const existing = this.openMenus.find((m) => m.folderId === "__quick_folder_picker__");
+    if (existing) {
+      this.closeAllMenus();
+      return;
+    }
+    if (!this.state) await this.refreshState();
+    if (!this.state) return;
+    if (!isSafeHttpUrl(window.location.href)) {
+      this.showToast("Only http:// and https:// web pages can be bookmarked");
+      return;
+    }
+
+    this.captureCurrentFocus();
+    this.closeAllMenus();
+    this.closeSearchMenu();
+
+    const menu = el("div", {
+      className: "hb-menu",
+      dataset: { level: "0" },
+      attrs: { role: "menu", "aria-label": "Save bookmark to folder" },
+    });
+    menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
+    menu.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
+
+    const seen = new Set<string>();
+    const addFolderChoice = (id: string, title: string, subtitle?: string) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const row = el(
+        "button",
+        {
+          className: "hb-menu-item",
+          type: "button",
+          attrs: { role: "menuitem" },
+        },
+        el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder")),
+        el(
+          "span",
+          { className: "hb-menu-item-text" },
+          el("span", { text: title }),
+          subtitle ? el("span", { className: "hb-menu-item-sub", text: subtitle }) : null,
+        ),
+      );
+      row.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.closeAllMenus();
+        void this.bookmarkCurrentPageInto(id, title);
+      });
+      menu.appendChild(row);
+    };
+
+    // 1. Active folder
+    addFolderChoice(this.activeFolderId, this.state.activeFolderTitle, "Current bar folder");
+
+    // 2. Direct subfolders inside active folder
+    let subCount = 0;
+    for (const item of this.state.items) {
+      if (item.type === "folder" && subCount < 12) {
+        addFolderChoice(item.id, item.title);
+        subCount++;
+      }
+    }
+
+    // 3. Workspaces
+    for (const ws of this.state.workspaces) {
+      addFolderChoice(ws.id, ws.title, ws.path !== ws.title ? ws.path : undefined);
+    }
+
+    menu.appendChild(el("div", { className: "hb-menu-sep", attrs: { role: "separator" } }));
+    const chooseAnyBtn = el("button", {
+      className: "hb-menu-item",
+      type: "button",
+      text: "Choose any folder…",
+      attrs: { role: "menuitem" },
+    });
+    chooseAnyBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeAllMenus();
+      this.openEditDialog({
+        mode: "create-bookmark",
+        parentId: this.activeFolderId,
+        title: document.title || window.location.hostname || "",
+        url: window.location.href,
+      });
+    });
+    menu.appendChild(chooseAnyBtn);
+
+    this.attachMenuKeyboard(menu, 0, () => {
+      this.closeAllMenus();
+      this.quickBookmarkBtn.focus();
+    });
+
+    this.stage.appendChild(menu);
+    this.positionMenu(menu, this.quickBookmarkBtn, false);
+    this.quickBookmarkBtn.dataset.menuOpen = "true";
+    this.quickBookmarkBtn.setAttribute("aria-expanded", "true");
+    this.openMenus.push({
+      level: 0,
+      folderId: "__quick_folder_picker__",
+      element: menu,
+      anchorEl: this.quickBookmarkBtn,
+    });
+    this.syncBarMenuState();
     this.hooks.onLockChange("menu", true);
     if (focusFirst) {
       menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
@@ -1839,9 +2313,9 @@ export class HoverBarUI {
     const mW = menu.offsetWidth;
     const mH = menu.offsetHeight;
 
-    // Overlap by -2px horizontally and -1px vertically to eliminate cursor dead-zones!
+    // Overlap by -2px horizontally; floating layout adds 4px air gap bridged by CSS ::before/::after
     let left = side ? aRight - 2 : aLeft;
-    let top = side ? aTop - 4 : aBottom - 1;
+    let top = side ? aTop - 4 : this.settings.barLayout === "floating" ? aBottom + 4 : aBottom - 1;
 
     if (left + mW > stageW - 8) {
       left = side ? Math.max(8, aLeft - mW + 2) : Math.max(8, stageW - mW - 8);
@@ -1854,8 +2328,17 @@ export class HoverBarUI {
     menu.style.top = `${Math.round(top)}px`;
   }
 
+  private syncBarMenuState(): void {
+    if (this.openMenus.length > 0 || this.searchMenuEl !== null) {
+      this.bar.dataset.hasMenu = "true";
+    } else {
+      delete this.bar.dataset.hasMenu;
+    }
+  }
+
   private closeMenusFromLevel(level: number): void {
     this.clearSubmenuHoverTimer();
+    if (level === 0) this.clearBarHoverSwitchTimer();
     const remaining: OpenMenuEntry[] = [];
     for (const entry of this.openMenus) {
       if (entry.level >= level) {
@@ -1869,6 +2352,7 @@ export class HoverBarUI {
       }
     }
     this.openMenus = remaining;
+    this.syncBarMenuState();
     if (this.openMenus.length === 0) {
       this.hooks.onLockChange("menu", false);
     }
@@ -1880,12 +2364,36 @@ export class HoverBarUI {
   }
 
   // =========================================================================
-  // Right-Click Context Menus & Bulk Open Confirmation
+  // Right-Click Context Menus, Post-Open Hide & Bulk Open Confirmation
   // =========================================================================
 
-  private async openBookmarkUrl(url: string, disposition: OpenDisposition): Promise<void> {
+  private handlePostOpenHide(disposition: OpenDisposition, closeSearchToo = false): void {
+    const shouldHide =
+      disposition === "current" ||
+      disposition === "foreground" ||
+      disposition === "window" ||
+      (disposition === "background" && this.settings.autoHideOnBackgroundOpen);
+    if (shouldHide) {
+      this.closeAllMenus();
+      if (closeSearchToo) this.closeSearch(false);
+      if (!this.isPinned) {
+        this.hooks.onRequestHide();
+      }
+    }
+  }
+
+  private async openBookmarkUrl(
+    url: string,
+    disposition: OpenDisposition,
+    bookmarkId?: string,
+  ): Promise<void> {
     try {
-      await sendBg({ type: "OPEN_URL", url, disposition });
+      await sendBg({
+        type: "OPEN_URL",
+        url,
+        disposition,
+        ...(bookmarkId ? { bookmarkId } : {}),
+      });
     } catch (err) {
       this.showToast(err instanceof Error ? err.message : "Could not open bookmark");
     }
@@ -1912,20 +2420,178 @@ export class HoverBarUI {
       }
     };
 
-    if (count <= BULK_OPEN_CONFIRM_THRESHOLD) {
+    const threshold = this.settings.bulkOpenWarnThreshold;
+    if (threshold === 0 || count <= threshold) {
       await runOpen();
       return;
     }
 
-    const capped = Math.min(count, 25);
+    const capped = Math.min(count, MAX_OPEN_ALL_TABS);
     this.openConfirmDialog(
       `Open ${capped} tabs?`,
-      count > 25
+      count > MAX_OPEN_ALL_TABS
         ? `"${folder.title}" contains ${count} bookmarks. Open the first ${capped} in ${inNewWindow ? "a new window" : "background tabs"}?`
         : `Are you sure you want to open all ${count} bookmarks from "${folder.title}"?`,
       `Open ${capped} tabs`,
       () => void runOpen(),
     );
+  }
+
+  private async sortFolderWithUndo(folderId: string): Promise<void> {
+    if (!folderId) return;
+    this.closeAllMenus();
+    try {
+      const res = await sendBg<{
+        ok: boolean;
+        moved: number;
+        alreadySorted?: boolean;
+        undoToken?: string;
+        label?: string;
+      }>({
+        type: "SORT_FOLDER",
+        folderId,
+        mode: "folders-first-az",
+      });
+      if (res.alreadySorted) {
+        this.showToast(`"${res.label ?? "Folder"}" is already sorted`);
+        return;
+      }
+      const token = res.undoToken;
+      if (res.ok && token) {
+        this.showToast(`Sorted "${res.label ?? "Folder"}" A–Z`, {
+          label: "Undo",
+          onClick: async () => {
+            try {
+              const undoRes = await sendBg<{ ok: boolean }>({ type: "UNDO_DELETE", token });
+              if (!undoRes.ok) {
+                this.showToast("Undo expired");
+              } else {
+                await this.refreshState();
+              }
+            } catch {
+              this.showToast("Could not undo sort");
+            }
+          },
+        });
+        await this.refreshState();
+      }
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : "Could not sort folder");
+    }
+  }
+
+  private openBookmarkAllTabsDialog(parentId: string, parentTitle: string): void {
+    this.prepareDialogFocus();
+    clearNode(this.dialogEl);
+
+    const headingId = "hb-bookmark-tabs-heading";
+    const folderInputId = "hb-bookmark-tabs-folder";
+    this.dialogEl.setAttribute("aria-labelledby", headingId);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const titleInput = el("input", {
+      id: folderInputId,
+      type: "text",
+      attrs: { placeholder: `Saved Tabs (${today})`, required: "" },
+    });
+    titleInput.value = `Saved Tabs (${today})`;
+
+    const errorEl = el("div", {
+      className: "hb-dialog-error",
+      attrs: { role: "alert", hidden: "" },
+    });
+
+    const form = el(
+      "form",
+      {},
+      el("h2", { className: "hb-dialog-title", id: headingId, text: "Bookmark All Open Tabs" }),
+      el("p", {
+        className: "hb-dialog-body",
+        text: `Save all open http:// and https:// tabs in this window into a new subfolder inside "${parentTitle}".`,
+      }),
+      el(
+        "div",
+        { className: "hb-field" },
+        el("label", { text: "New folder name", attrs: { for: folderInputId } }),
+        titleInput,
+      ),
+      errorEl,
+      el(
+        "div",
+        { className: "hb-dialog-actions" },
+        el("button", {
+          className: "hb-btn",
+          type: "button",
+          text: "Cancel",
+          on: { click: () => this.dialogEl.close() },
+        }),
+        el("button", {
+          className: "hb-btn hb-btn-primary",
+          type: "submit",
+          text: "Save Tabs",
+        }),
+      ),
+    );
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorEl.hidden = true;
+      errorEl.textContent = "";
+      const folderTitle = titleInput.value.trim();
+      if (!folderTitle) return;
+
+      try {
+        const res = await sendBg<{
+          ok: boolean;
+          folderId: string;
+          folderTitle: string;
+          createdCount: number;
+          skippedCount: number;
+          undoToken?: string;
+        }>({
+          type: "BOOKMARK_ALL_TABS",
+          parentId: parentId || undefined,
+          folderTitle,
+        });
+        this.dialogEl.close();
+        const tabWord = res.createdCount === 1 ? "tab" : "tabs";
+        const skippedSuffix = res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : "";
+        const msg = `Saved ${res.createdCount} ${tabWord} to "${res.folderTitle}"${skippedSuffix}`;
+        const token = res.undoToken;
+        if (token) {
+          this.showToast(msg, {
+            label: "Undo",
+            onClick: async () => {
+              try {
+                const undoRes = await sendBg<{ ok: boolean }>({ type: "UNDO_DELETE", token });
+                if (!undoRes.ok) {
+                  this.showToast("Undo expired");
+                } else {
+                  await this.refreshState();
+                }
+              } catch {
+                this.showToast("Could not undo bookmarking tabs");
+              }
+            },
+          });
+        } else {
+          this.showToast(msg);
+        }
+        await this.refreshState();
+      } catch (err) {
+        errorEl.textContent = err instanceof Error ? err.message : "Could not bookmark open tabs";
+        errorEl.hidden = false;
+      }
+    });
+
+    this.ensureHostConnected();
+    this.dialogEl.appendChild(form);
+    this.hooks.onLockChange("modal", true);
+    this.dialogEl.showModal();
+    titleInput.focus();
+    if (isActiveElementInShadow(titleInput)) {
+      titleInput.select();
+    }
   }
 
   private async copyUrlSafely(url: string): Promise<void> {
@@ -1979,8 +2645,16 @@ export class HoverBarUI {
               run: () => void this.bookmarkCurrentPageInto(node.id, node.title),
             },
             {
+              label: "Bookmark all open tabs…",
+              run: () => this.openBookmarkAllTabsDialog(node.id, node.title),
+            },
+            {
               label: "New subfolder…",
               run: () => this.openEditDialog({ mode: "create-folder", parentId: node.id }),
+            },
+            {
+              label: "Sort A–Z (Folders first)",
+              run: () => void this.sortFolderWithUndo(node.id),
             },
             {
               label: "Rename folder…",
@@ -1999,22 +2673,43 @@ export class HoverBarUI {
             },
           ]
         : [
+            ...(this.settings.defaultClickAction !== "current"
+              ? [
+                  {
+                    label: "Open in current tab",
+                    run: () => {
+                      if (node.url) {
+                        void this.openBookmarkUrl(node.url, "current", node.id);
+                        this.handlePostOpenHide("current", true);
+                      }
+                    },
+                  },
+                ]
+              : []),
             {
               label: "Open in new tab",
               run: () => {
-                if (node.url) void this.openBookmarkUrl(node.url, "background");
+                if (node.url) {
+                  void this.openBookmarkUrl(node.url, "background", node.id);
+                  this.handlePostOpenHide("background", true);
+                }
               },
             },
             {
               label: "Open in new window",
               run: () => {
-                if (node.url) void this.openBookmarkUrl(node.url, "window");
+                if (node.url) {
+                  void this.openBookmarkUrl(node.url, "window", node.id);
+                  this.handlePostOpenHide("window", true);
+                }
               },
             },
             {
               label: "Open in incognito",
               run: () => {
-                if (node.url) void this.openBookmarkUrl(node.url, "incognito");
+                if (node.url) {
+                  void this.openBookmarkUrl(node.url, "incognito", node.id);
+                }
               },
             },
             { label: "", sep: true },
@@ -2032,6 +2727,7 @@ export class HoverBarUI {
                   id: node.id,
                   title: node.rawTitle ?? node.title,
                   url: node.url ?? "",
+                  parentId: node.parentId,
                 }),
             },
             { label: "", sep: true },
@@ -2054,6 +2750,14 @@ export class HoverBarUI {
           run: () => void this.handleQuickBookmarkClick(),
         },
         {
+          label: "Bookmark all open tabs…",
+          run: () =>
+            this.openBookmarkAllTabsDialog(
+              this.activeFolderId,
+              this.state?.activeFolderTitle ?? "Bookmarks Bar",
+            ),
+        },
+        {
           label: "New bookmark…",
           run: () =>
             this.openEditDialog({ mode: "create-bookmark", parentId: this.activeFolderId }),
@@ -2062,6 +2766,14 @@ export class HoverBarUI {
           label: "New folder…",
           run: () => this.openEditDialog({ mode: "create-folder", parentId: this.activeFolderId }),
         },
+        ...(this.activeFolderId
+          ? [
+              {
+                label: "Sort A–Z (Folders first)",
+                run: () => void this.sortFolderWithUndo(this.activeFolderId),
+              },
+            ]
+          : []),
         { label: "", sep: true },
         {
           label: this.isPinned ? "Unpin (auto-hide)" : "Pin bar open",
@@ -2085,6 +2797,7 @@ export class HoverBarUI {
     this.captureCurrentFocus();
     const menu = el("div", {
       className: "hb-menu",
+      dataset: { level: "sub", context: "true" },
       attrs: { role: "menu", "aria-label": "Bookmark actions" },
     });
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
@@ -2177,19 +2890,9 @@ export class HoverBarUI {
         e.preventDefault();
         const hit = this.searchResults[this.searchSelectedIdx];
         if (hit) {
-          const disp: OpenDisposition =
-            e.ctrlKey || e.metaKey
-              ? e.shiftKey
-                ? "foreground"
-                : "background"
-              : e.shiftKey
-                ? "window"
-                : "current";
-          void this.openBookmarkUrl(hit.url, disp);
-          if (disp === "current") {
-            this.closeSearch(false);
-            if (!this.isPinned) this.hooks.onRequestHide();
-          }
+          const disp = resolveClickDisposition(e, this.settings.defaultClickAction);
+          void this.openBookmarkUrl(hit.url, disp, hit.id);
+          this.handlePostOpenHide(disp, true);
         }
       }
     });
@@ -2261,9 +2964,11 @@ export class HoverBarUI {
 
   private renderSearchDropdown(): void {
     this.closeSearchMenu();
+    const query = this.searchInput.value.trim();
     const menu = el("div", {
       className: "hb-menu",
       id: "hb-search-listbox",
+      dataset: { level: "0" },
       attrs: { role: "listbox", "aria-label": "Bookmark search results" },
     });
     menu.style.minWidth = "280px";
@@ -2280,6 +2985,29 @@ export class HoverBarUI {
         if (!hit) continue;
         const selected = i === this.searchSelectedIdx;
         const optionId = `hb-search-opt-${i}`;
+
+        const titleSpan = el("span");
+        if (hit.titleMatches && hit.titleMatches.length > 0) {
+          appendHighlightedText(titleSpan, hit.title, hit.titleMatches, "hb-match");
+        } else {
+          appendQueryHighlightedText(titleSpan, hit.title, query, "hb-match");
+        }
+
+        const subSpan = el("span", { className: "hb-menu-item-sub" });
+        if (hit.folderPath) {
+          if (hit.folderMatches && hit.folderMatches.length > 0) {
+            appendHighlightedText(subSpan, hit.folderPath, hit.folderMatches, "hb-match");
+          } else {
+            appendQueryHighlightedText(subSpan, hit.folderPath, query, "hb-match");
+          }
+          subSpan.appendChild(document.createTextNode(" · "));
+        }
+        if (hit.urlMatches && hit.urlMatches.length > 0) {
+          appendHighlightedText(subSpan, hit.url, hit.urlMatches, "hb-match");
+        } else {
+          appendQueryHighlightedText(subSpan, hit.url, query, "hb-match");
+        }
+
         const row = el(
           "button",
           {
@@ -2290,31 +3018,38 @@ export class HoverBarUI {
             attrs: { role: "option", "aria-selected": String(selected) },
           },
           renderFaviconEl(hit.faviconData, hit.monogram, hit.hue),
-          el(
-            "span",
-            { className: "hb-menu-item-text" },
-            el("span", { text: hit.title }),
-            el("span", {
-              className: "hb-menu-item-sub",
-              text: hit.folderPath ? `${hit.folderPath} · ${hit.url}` : hit.url,
-            }),
-          ),
+          el("span", { className: "hb-menu-item-text" }, titleSpan, subSpan),
         );
         row.addEventListener("click", (e) => {
           e.stopPropagation();
-          const disp = getClickDisposition(e);
-          void this.openBookmarkUrl(hit.url, disp);
-          if (disp === "current") {
-            this.closeSearch(false);
-            if (!this.isPinned) this.hooks.onRequestHide();
-          }
+          const disp = resolveClickDisposition(e, this.settings.defaultClickAction);
+          void this.openBookmarkUrl(hit.url, disp, hit.id);
+          this.handlePostOpenHide(disp, true);
         });
         row.addEventListener("auxclick", (e) => {
           if (e.button === 1) {
             e.preventDefault();
             e.stopPropagation();
-            void this.openBookmarkUrl(hit.url, "background");
+            void this.openBookmarkUrl(hit.url, "background", hit.id);
+            this.handlePostOpenHide("background", true);
           }
+        });
+        row.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const asNode: BookmarkNode = {
+            id: hit.id,
+            parentId: hit.parentId,
+            index: 0,
+            title: hit.title,
+            rawTitle: hit.title,
+            url: hit.url,
+            type: "bookmark",
+            faviconData: hit.faviconData,
+            hue: hit.hue,
+            monogram: hit.monogram,
+          };
+          this.openItemContextMenu(asNode, e.clientX, e.clientY);
         });
         menu.appendChild(row);
       }
@@ -2324,6 +3059,7 @@ export class HoverBarUI {
     this.stage.appendChild(menu);
     this.positionMenu(menu, this.searchWrap, false);
     this.searchMenuEl = menu;
+    this.syncBarMenuState();
     this.searchInput.setAttribute("aria-expanded", "true");
   }
 
@@ -2331,6 +3067,7 @@ export class HoverBarUI {
     if (this.searchMenuEl) {
       this.searchMenuEl.remove();
       this.searchMenuEl = null;
+      this.syncBarMenuState();
     }
     this.searchInput.setAttribute("aria-expanded", "false");
     this.searchInput.removeAttribute("aria-activedescendant");
@@ -2369,7 +3106,12 @@ export class HoverBarUI {
         id: existing.id,
         title: existing.title,
         url: existing.url,
+        parentId: existing.parentId,
       });
+      return;
+    }
+    if (this.settings.quickBookmarkMode === "choose-folder") {
+      await this.openQuickBookmarkFolderPicker(true);
       return;
     }
     await this.bookmarkCurrentPageInto(
@@ -2469,14 +3211,28 @@ export class HoverBarUI {
     this.scheduleToastDismiss(durationMs);
   }
 
+  private prepareDialogFocus(): void {
+    const existingPrev = this.prevFocusEl;
+    this.closeAllMenus();
+    const activeInShadow = this.shadow.activeElement;
+    if (
+      !(activeInShadow instanceof HTMLElement && activeInShadow.isConnected) &&
+      existingPrev instanceof HTMLElement &&
+      existingPrev.isConnected
+    ) {
+      this.prevFocusEl = existingPrev;
+    } else {
+      this.captureCurrentFocus();
+    }
+  }
+
   private openConfirmDialog(
     heading: string,
     message: string,
     confirmLabel: string,
     onConfirm: () => void,
   ): void {
-    this.closeAllMenus();
-    this.captureCurrentFocus();
+    this.prepareDialogFocus();
     clearNode(this.dialogEl);
 
     const headingId = "hb-confirm-title";
@@ -2522,13 +3278,12 @@ export class HoverBarUI {
 
   private openEditDialog(
     opts:
-      | { mode: "create-bookmark"; parentId: string }
+      | { mode: "create-bookmark"; parentId: string; title?: string; url?: string }
       | { mode: "create-folder"; parentId: string }
-      | { mode: "edit-bookmark"; id: string; title: string; url: string }
+      | { mode: "edit-bookmark"; id: string; title: string; url: string; parentId?: string }
       | { mode: "edit-folder"; id: string; title: string },
   ): void {
-    this.closeAllMenus();
-    this.captureCurrentFocus();
+    this.prepareDialogFocus();
     clearNode(this.dialogEl);
 
     const isFolder = opts.mode === "create-folder" || opts.mode === "edit-folder";
@@ -2544,6 +3299,7 @@ export class HoverBarUI {
     const headingId = "hb-dialog-heading";
     const titleId = "hb-field-title";
     const urlId = "hb-field-url";
+    const folderIdField = "hb-field-folder";
     this.dialogEl.setAttribute("aria-labelledby", headingId);
 
     const titleInput = el("input", {
@@ -2554,7 +3310,7 @@ export class HoverBarUI {
         ...(isFolder ? { required: "" } : {}),
       },
     });
-    titleInput.value = "title" in opts ? opts.title : "";
+    titleInput.value = "title" in opts && typeof opts.title === "string" ? opts.title : "";
 
     const urlInput = el("input", {
       id: urlId,
@@ -2565,10 +3321,55 @@ export class HoverBarUI {
       },
     });
     if (opts.mode === "edit-bookmark") urlInput.value = opts.url;
-    if (opts.mode === "create-bookmark" && isSafeHttpUrl(window.location.href)) {
-      urlInput.value = window.location.href;
+    if (opts.mode === "create-bookmark") {
+      if (opts.url && isSafeHttpUrl(opts.url)) {
+        urlInput.value = opts.url;
+      } else if (isSafeHttpUrl(window.location.href)) {
+        urlInput.value = window.location.href;
+      }
     }
     urlInput.addEventListener("input", () => urlInput.setCustomValidity(""));
+
+    const initialParentId =
+      opts.mode === "create-bookmark"
+        ? opts.parentId || this.activeFolderId
+        : opts.mode === "edit-bookmark"
+          ? opts.parentId || this.activeFolderId
+          : "";
+    let folderSelect: HTMLSelectElement | null = null;
+    if (!isFolder) {
+      folderSelect = el("select", { id: folderIdField });
+      const initialLabel =
+        initialParentId === this.activeFolderId && this.state?.activeFolderTitle
+          ? this.state.activeFolderTitle
+          : "Loading folders…";
+      folderSelect.appendChild(
+        el("option", { text: initialLabel, attrs: { value: initialParentId } }),
+      );
+      folderSelect.value = initialParentId;
+
+      const seq = ++this.dialogFolderSeq;
+      const targetSelect = folderSelect;
+      void sendBg<FolderSummary[]>({ type: "GET_BOOKMARK_FOLDERS" })
+        .then((folders) => {
+          if (seq !== this.dialogFolderSeq || !this.dialogEl.open || !targetSelect.isConnected) {
+            return;
+          }
+          const prevSelection = targetSelect.value || initialParentId;
+          clearNode(targetSelect);
+          for (const folder of folders) {
+            targetSelect.appendChild(
+              el("option", { text: folder.path || folder.title, attrs: { value: folder.id } }),
+            );
+          }
+          if (prevSelection && folders.some((f) => f.id === prevSelection)) {
+            targetSelect.value = prevSelection;
+          }
+        })
+        .catch(() => {
+          // Keep initial fallback folder option if fetch fails
+        });
+    }
 
     const errorEl = el("div", {
       className: "hb-dialog-error",
@@ -2591,6 +3392,14 @@ export class HoverBarUI {
             { className: "hb-field" },
             el("label", { text: "URL (http:// or https://)", attrs: { for: urlId } }),
             urlInput,
+          )
+        : null,
+      folderSelect
+        ? el(
+            "div",
+            { className: "hb-field" },
+            el("label", { text: "Folder", attrs: { for: folderIdField } }),
+            folderSelect,
           )
         : null,
       errorEl,
@@ -2631,9 +3440,10 @@ export class HoverBarUI {
         if (opts.mode === "create-folder") {
           await sendBg({ type: "CREATE_BOOKMARK", parentId: opts.parentId, title });
         } else if (opts.mode === "create-bookmark") {
+          const chosenParent = folderSelect?.value || opts.parentId;
           await sendBg({
             type: "CREATE_BOOKMARK",
-            parentId: opts.parentId,
+            parentId: chosenParent,
             title,
             url: urlInput.value.trim(),
           });
@@ -2646,6 +3456,14 @@ export class HoverBarUI {
             title,
             url: urlInput.value.trim(),
           });
+          const chosenParent = folderSelect?.value || "";
+          if (chosenParent && initialParentId && chosenParent !== initialParentId) {
+            await sendBg({
+              type: "MOVE_BOOKMARK",
+              id: opts.id,
+              parentId: chosenParent,
+            });
+          }
         }
         this.dialogEl.close();
         await this.refreshState();
@@ -2762,9 +3580,12 @@ export class HoverBarUI {
     this.themeMedia.removeEventListener("change", this.handleThemeChange);
     window.removeEventListener("pointerdown", this.handleGlobalPointerDown, { capture: true });
     window.removeEventListener("keydown", this.handleGlobalKeyDown);
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
     if (this.layoutRafId !== null) window.cancelAnimationFrame(this.layoutRafId);
+    if (this.scrollOverflowRafId !== null) window.cancelAnimationFrame(this.scrollOverflowRafId);
     if (this.hidePopoverTimer !== null) window.clearTimeout(this.hidePopoverTimer);
     if (this.microHoverTimer !== null) window.clearTimeout(this.microHoverTimer);
+    if (this.barHoverSwitchTimer !== null) window.clearTimeout(this.barHoverSwitchTimer);
     if (this.submenuHoverTimer !== null) window.clearTimeout(this.submenuHoverTimer);
     if (this.dragHoverFolderTimer !== null) window.clearTimeout(this.dragHoverFolderTimer);
     if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);

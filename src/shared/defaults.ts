@@ -1,16 +1,28 @@
 import type {
+  AccentPreset,
+  BarAlignment,
+  BarLayout,
+  DefaultClickAction,
   DensityMode,
   ModifierKey,
+  OpenDisposition,
+  OverflowMode,
   PinScope,
+  QuickBookmarkMode,
   Settings,
+  ShadowPreset,
   SiteRuleMode,
   ThemeMode,
+  TooltipMode,
   TriggerMode,
   VisualStyle,
 } from "./types";
 
+export const MAX_OPEN_ALL_TABS = 50;
+export const MAX_BOOKMARK_ALL_TABS = 100;
+
 export const DEFAULT_SETTINGS: Settings = {
-  // User Decision A2: Smart Dwell default, with Micro-Handle, Edge-Bump & Modifier Hover all configurable
+  // Reveal & Pinning
   triggerMode: "smart-dwell",
   showMicroHandle: false,
   dwellMs: 180,
@@ -20,21 +32,179 @@ export const DEFAULT_SETTINGS: Settings = {
   doubleClickPin: true,
   pinScope: "tab",
   globalPinned: false,
-  // User Decision A3: Native Chrome/Firefox match default, with Compact/Icon-Only/Adaptive/Glass configurable
+  suppressInFullscreen: true,
+
+  // Visual Design, Shadows & Layout
   visualStyle: "native",
   themeMode: "auto",
+  barLayout: "edge",
+  shadowPreset: "elevated",
+  accentPreset: "blue",
+  accentCustomHex: "#1a73e8",
+  glassBlurPx: 18,
+  glassOpacityPct: 86,
+  glassTint: false,
+  showHairlineBorder: true,
+  cornerRadiusPx: 12,
   density: "native",
+  barAlignment: "left",
+  overflowMode: "menu",
   barHeightPx: 34,
+  fontSizePx: 12,
+  iconSizePx: 16,
   animationMs: 150,
+
+  // Folders, Workspaces & Controls
   rootFolderId: "",
   workspaceFolderIds: [],
   showWorkspaceSwitcher: true,
   showSearchButton: true,
   showPinButton: true,
   showQuickBookmarkButton: true,
-  suppressInFullscreen: true,
+  showFolderBadges: false,
+
+  // Clicks, Tooltips & Search Behavior
+  defaultClickAction: "current",
+  autoHideOnBackgroundOpen: false,
+  bulkOpenWarnThreshold: 10,
+  tooltipMode: "title-and-url",
+  frecencyRanking: true,
+  quickBookmarkMode: "instant",
+
+  // Per-Site Rules
   siteRules: {},
 };
+
+export interface CuratedVisualPreset {
+  id: string;
+  name: string;
+  tagline: string;
+  patch: Pick<
+    Settings,
+    | "barLayout"
+    | "visualStyle"
+    | "shadowPreset"
+    | "density"
+    | "barAlignment"
+    | "barHeightPx"
+    | "cornerRadiusPx"
+    | "glassBlurPx"
+    | "glassOpacityPct"
+    | "glassTint"
+    | "showHairlineBorder"
+    | "fontSizePx"
+    | "iconSizePx"
+    | "showFolderBadges"
+  >;
+}
+
+export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
+  {
+    id: "chrome-native",
+    name: "Chrome Native",
+    tagline: "Crisp edge bar",
+    patch: {
+      barLayout: "edge",
+      visualStyle: "native",
+      shadowPreset: "elevated",
+      density: "native",
+      barAlignment: "left",
+      barHeightPx: 34,
+      cornerRadiusPx: 12,
+      glassBlurPx: 18,
+      glassOpacityPct: 86,
+      glassTint: false,
+      showHairlineBorder: true,
+      fontSizePx: 12,
+      iconSizePx: 16,
+      showFolderBadges: false,
+    },
+  },
+  {
+    id: "floating-glass",
+    name: "Floating Glass",
+    tagline: "Frosted pill dock",
+    patch: {
+      barLayout: "floating",
+      visualStyle: "glass",
+      shadowPreset: "floating",
+      density: "native",
+      barAlignment: "center",
+      barHeightPx: 38,
+      cornerRadiusPx: 16,
+      glassBlurPx: 20,
+      glassOpacityPct: 84,
+      glassTint: true,
+      showHairlineBorder: true,
+      fontSizePx: 12,
+      iconSizePx: 16,
+      showFolderBadges: true,
+    },
+  },
+  {
+    id: "minimal-dock",
+    name: "Minimal Icon Dock",
+    tagline: "Icon-only capsule",
+    patch: {
+      barLayout: "floating",
+      visualStyle: "glass",
+      shadowPreset: "floating",
+      density: "icon-only",
+      barAlignment: "center",
+      barHeightPx: 36,
+      cornerRadiusPx: 20,
+      glassBlurPx: 16,
+      glassOpacityPct: 86,
+      glassTint: false,
+      showHairlineBorder: true,
+      fontSizePx: 12,
+      iconSizePx: 18,
+      showFolderBadges: false,
+    },
+  },
+  {
+    id: "high-contrast",
+    name: "Crisp Contrast",
+    tagline: "Sharp edges & ink",
+    patch: {
+      barLayout: "edge",
+      visualStyle: "high-contrast",
+      shadowPreset: "subtle",
+      density: "native",
+      barAlignment: "left",
+      barHeightPx: 36,
+      cornerRadiusPx: 8,
+      glassBlurPx: 0,
+      glassOpacityPct: 98,
+      glassTint: false,
+      showHairlineBorder: true,
+      fontSizePx: 13,
+      iconSizePx: 16,
+      showFolderBadges: true,
+    },
+  },
+  {
+    id: "compact-power",
+    name: "Compact Power",
+    tagline: "Dense & fast",
+    patch: {
+      barLayout: "edge",
+      visualStyle: "native",
+      shadowPreset: "subtle",
+      density: "compact",
+      barAlignment: "left",
+      barHeightPx: 30,
+      cornerRadiusPx: 8,
+      glassBlurPx: 12,
+      glassOpacityPct: 90,
+      glassTint: false,
+      showHairlineBorder: true,
+      fontSizePx: 11,
+      iconSizePx: 14,
+      showFolderBadges: true,
+    },
+  },
+];
 
 const TRIGGER_MODES = new Set<TriggerMode>([
   "smart-dwell",
@@ -42,9 +212,26 @@ const TRIGGER_MODES = new Set<TriggerMode>([
   "edge-bump",
   "modifier-hover",
 ]);
-const VISUAL_STYLES = new Set<VisualStyle>(["native", "glass"]);
+const VISUAL_STYLES = new Set<VisualStyle>(["native", "glass", "high-contrast"]);
 const THEME_MODES = new Set<ThemeMode>(["auto", "light", "dark"]);
+const BAR_LAYOUTS = new Set<BarLayout>(["edge", "floating"]);
+const SHADOW_PRESETS = new Set<ShadowPreset>(["none", "subtle", "elevated", "floating", "glow"]);
+const ACCENT_PRESETS = new Set<AccentPreset>([
+  "blue",
+  "indigo",
+  "emerald",
+  "violet",
+  "rose",
+  "amber",
+  "slate",
+  "custom",
+]);
 const DENSITY_MODES = new Set<DensityMode>(["native", "compact", "icon-only", "adaptive"]);
+const BAR_ALIGNMENTS = new Set<BarAlignment>(["left", "center", "space-between"]);
+const OVERFLOW_MODES = new Set<OverflowMode>(["menu", "scroll"]);
+const DEFAULT_CLICK_ACTIONS = new Set<DefaultClickAction>(["current", "background", "foreground"]);
+const TOOLTIP_MODES = new Set<TooltipMode>(["title-and-url", "title-only", "off"]);
+const QUICK_BOOKMARK_MODES = new Set<QuickBookmarkMode>(["instant", "choose-folder"]);
 const MODIFIER_KEYS = new Set<ModifierKey>(["alt", "ctrl", "shift", "meta"]);
 const PIN_SCOPES = new Set<PinScope>(["tab", "global"]);
 const SITE_RULE_MODES = new Set<SiteRuleMode>(["default", "pinned", "modifier-only", "disabled"]);
@@ -53,6 +240,8 @@ const MAX_SITE_RULES = 200;
 const HOSTNAME_RE =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const IPV6_BRACKETED_RE = /^\[[0-9a-f:]+\]$/;
+const HEX6_RE = /^#[0-9a-f]{6}$/;
+const HEX3_RE = /^#[0-9a-f]{3}$/;
 
 const graphemeSegmenter =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
@@ -73,6 +262,43 @@ function isValidIpv4(host: string): boolean {
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/**
+ * Strictly validates a hex color into lowercase "#rrggbb" (returns fallback if invalid).
+ * Blocks all CSS injection vectors.
+ */
+export function sanitizeAccentHex(raw: unknown, fallback = "#1a73e8"): string {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim().toLowerCase();
+  if (HEX6_RE.test(trimmed)) return trimmed;
+  if (HEX3_RE.test(trimmed)) {
+    const r = trimmed[1];
+    const g = trimmed[2];
+    const b = trimmed[3];
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return fallback;
+}
+
+/**
+ * Resolves final bookmark open disposition from click/keyboard modifiers + user's defaultClickAction.
+ * Smart Ctrl/Cmd inversion: when defaultClickAction is new-tab, Ctrl/Cmd+Click opens in current tab.
+ */
+export function resolveClickDisposition(
+  ev: { button?: number; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+  defaultAction: DefaultClickAction = "current",
+): OpenDisposition {
+  if (ev.button === 1) return "background";
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && ev.shiftKey) {
+    return defaultAction === "foreground" ? "background" : "foreground";
+  }
+  if (mod) {
+    return defaultAction === "current" ? "background" : "current";
+  }
+  if (ev.shiftKey) return "window";
+  return defaultAction;
 }
 
 /**
@@ -153,6 +379,12 @@ export function sanitizeSettings(raw: unknown): Settings {
       ).slice(0, 12)
     : DEFAULT_SETTINGS.workspaceFolderIds;
 
+  const rawWarn = input.bulkOpenWarnThreshold;
+  const bulkOpenWarnThreshold =
+    rawWarn === 0
+      ? 0
+      : clampInt(rawWarn, 3, MAX_OPEN_ALL_TABS, DEFAULT_SETTINGS.bulkOpenWarnThreshold);
+
   return {
     triggerMode:
       typeof input.triggerMode === "string" && TRIGGER_MODES.has(input.triggerMode as TriggerMode)
@@ -179,6 +411,11 @@ export function sanitizeSettings(raw: unknown): Settings {
         : DEFAULT_SETTINGS.pinScope,
     globalPinned:
       typeof input.globalPinned === "boolean" ? input.globalPinned : DEFAULT_SETTINGS.globalPinned,
+    suppressInFullscreen:
+      typeof input.suppressInFullscreen === "boolean"
+        ? input.suppressInFullscreen
+        : DEFAULT_SETTINGS.suppressInFullscreen,
+
     visualStyle:
       typeof input.visualStyle === "string" && VISUAL_STYLES.has(input.visualStyle as VisualStyle)
         ? (input.visualStyle as VisualStyle)
@@ -187,12 +424,48 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.themeMode === "string" && THEME_MODES.has(input.themeMode as ThemeMode)
         ? (input.themeMode as ThemeMode)
         : DEFAULT_SETTINGS.themeMode,
+    barLayout:
+      typeof input.barLayout === "string" && BAR_LAYOUTS.has(input.barLayout as BarLayout)
+        ? (input.barLayout as BarLayout)
+        : DEFAULT_SETTINGS.barLayout,
+    shadowPreset:
+      typeof input.shadowPreset === "string" &&
+      SHADOW_PRESETS.has(input.shadowPreset as ShadowPreset)
+        ? (input.shadowPreset as ShadowPreset)
+        : DEFAULT_SETTINGS.shadowPreset,
+    accentPreset:
+      typeof input.accentPreset === "string" &&
+      ACCENT_PRESETS.has(input.accentPreset as AccentPreset)
+        ? (input.accentPreset as AccentPreset)
+        : DEFAULT_SETTINGS.accentPreset,
+    accentCustomHex: sanitizeAccentHex(input.accentCustomHex, DEFAULT_SETTINGS.accentCustomHex),
+    glassBlurPx: clampInt(input.glassBlurPx, 0, 32, DEFAULT_SETTINGS.glassBlurPx),
+    glassOpacityPct: clampInt(input.glassOpacityPct, 55, 98, DEFAULT_SETTINGS.glassOpacityPct),
+    glassTint: typeof input.glassTint === "boolean" ? input.glassTint : DEFAULT_SETTINGS.glassTint,
+    showHairlineBorder:
+      typeof input.showHairlineBorder === "boolean"
+        ? input.showHairlineBorder
+        : DEFAULT_SETTINGS.showHairlineBorder,
+    cornerRadiusPx: clampInt(input.cornerRadiusPx, 0, 22, DEFAULT_SETTINGS.cornerRadiusPx),
     density:
       typeof input.density === "string" && DENSITY_MODES.has(input.density as DensityMode)
         ? (input.density as DensityMode)
         : DEFAULT_SETTINGS.density,
+    barAlignment:
+      typeof input.barAlignment === "string" &&
+      BAR_ALIGNMENTS.has(input.barAlignment as BarAlignment)
+        ? (input.barAlignment as BarAlignment)
+        : DEFAULT_SETTINGS.barAlignment,
+    overflowMode:
+      typeof input.overflowMode === "string" &&
+      OVERFLOW_MODES.has(input.overflowMode as OverflowMode)
+        ? (input.overflowMode as OverflowMode)
+        : DEFAULT_SETTINGS.overflowMode,
     barHeightPx: clampInt(input.barHeightPx, 28, 44, DEFAULT_SETTINGS.barHeightPx),
+    fontSizePx: clampInt(input.fontSizePx, 11, 15, DEFAULT_SETTINGS.fontSizePx),
+    iconSizePx: clampInt(input.iconSizePx, 14, 20, DEFAULT_SETTINGS.iconSizePx),
     animationMs: clampInt(input.animationMs, 0, 400, DEFAULT_SETTINGS.animationMs),
+
     rootFolderId:
       typeof input.rootFolderId === "string" && input.rootFolderId.length <= 64
         ? input.rootFolderId.trim()
@@ -214,10 +487,35 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.showQuickBookmarkButton === "boolean"
         ? input.showQuickBookmarkButton
         : DEFAULT_SETTINGS.showQuickBookmarkButton,
-    suppressInFullscreen:
-      typeof input.suppressInFullscreen === "boolean"
-        ? input.suppressInFullscreen
-        : DEFAULT_SETTINGS.suppressInFullscreen,
+    showFolderBadges:
+      typeof input.showFolderBadges === "boolean"
+        ? input.showFolderBadges
+        : DEFAULT_SETTINGS.showFolderBadges,
+
+    defaultClickAction:
+      typeof input.defaultClickAction === "string" &&
+      DEFAULT_CLICK_ACTIONS.has(input.defaultClickAction as DefaultClickAction)
+        ? (input.defaultClickAction as DefaultClickAction)
+        : DEFAULT_SETTINGS.defaultClickAction,
+    autoHideOnBackgroundOpen:
+      typeof input.autoHideOnBackgroundOpen === "boolean"
+        ? input.autoHideOnBackgroundOpen
+        : DEFAULT_SETTINGS.autoHideOnBackgroundOpen,
+    bulkOpenWarnThreshold,
+    tooltipMode:
+      typeof input.tooltipMode === "string" && TOOLTIP_MODES.has(input.tooltipMode as TooltipMode)
+        ? (input.tooltipMode as TooltipMode)
+        : DEFAULT_SETTINGS.tooltipMode,
+    frecencyRanking:
+      typeof input.frecencyRanking === "boolean"
+        ? input.frecencyRanking
+        : DEFAULT_SETTINGS.frecencyRanking,
+    quickBookmarkMode:
+      typeof input.quickBookmarkMode === "string" &&
+      QUICK_BOOKMARK_MODES.has(input.quickBookmarkMode as QuickBookmarkMode)
+        ? (input.quickBookmarkMode as QuickBookmarkMode)
+        : DEFAULT_SETTINGS.quickBookmarkMode,
+
     siteRules: plainSiteRules,
   };
 }

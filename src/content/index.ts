@@ -154,7 +154,7 @@ function bootstrap(): void {
   document.addEventListener("fullscreenchange", syncSuppression, { passive: true });
   document.addEventListener("pointerlockchange", syncSuppression, { passive: true });
 
-  chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
+  chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id || !msg || typeof msg !== "object") return;
     const push = msg as BgPushEvent;
     switch (push.type) {
@@ -202,11 +202,22 @@ function bootstrap(): void {
         }
         break;
       case "COMMAND_TOGGLE_PIN": {
+        if (siteRule === "disabled") {
+          sendResponse({ pinned: false, supported: false });
+          break;
+        }
         const prev = intent.isPinned();
         const pinned = intent.togglePin();
         if (pinned !== prev) persistGlobalPinIfNeeded(pinned);
+        sendResponse({ pinned, supported: true });
         break;
       }
+      case "QUERY_PIN_STATE":
+        sendResponse({ pinned: intent.isPinned(), supported: siteRule !== "disabled" });
+        break;
+      case "TAB_URL_CHANGED":
+        ui?.updateCurrentPageBookmark(push.url, push.currentPageBookmark);
+        break;
     }
   });
 

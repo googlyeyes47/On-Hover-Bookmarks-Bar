@@ -36,6 +36,12 @@ describe("HoverBarWasmEngine (compiled Rust WASM binary)", () => {
         url: "https://example.jp",
         folderPath: "旅行",
       },
+      {
+        id: "emoji-rocket",
+        title: "🚀 Rocket Launch",
+        url: "https://rocket.dev",
+        folderPath: "Space",
+      },
     ];
     for (let i = 0; i < 5000; i++) {
       bookmarks.push({
@@ -47,21 +53,33 @@ describe("HoverBarWasmEngine (compiled Rust WASM binary)", () => {
     }
 
     const indexed = engine.indexBookmarks(bookmarks);
-    expect(indexed).toBe(5004);
+    expect(indexed).toBe(5005);
 
     const t0 = performance.now();
     const fuzzyHits = engine.searchBookmarks("ghpr", 5);
     const elapsedMs = performance.now() - t0;
 
     expect(fuzzyHits[0]?.id).toBe("gh-pulls");
+    expect(fuzzyHits[0]?.titleMatches.length).toBeGreaterThan(0);
     expect(elapsedMs).toBeLessThan(20);
 
     const multiToken = engine.searchBookmarks("dev rust", 5);
     expect(multiToken[0]?.id).toBe("rust-docs");
 
-    // Multi-byte UTF-8 consecutive CJK ranking
+    // Multi-byte UTF-8 consecutive CJK ranking + UTF-16 highlight span
     const cjkHits = engine.searchBookmarks("東京", 5);
     expect(cjkHits[0]?.id).toBe("cjk-exact");
+    expect(cjkHits[0]?.titleMatches).toEqual([[0, 2]]);
+
+    // Surrogate-pair emoji (🚀 = 2 UTF-16 code units + 1 space -> "Rocket" is [3, 9])
+    const emojiHits = engine.searchBookmarks("rocket", 5);
+    expect(emojiHits[0]?.id).toBe("emoji-rocket");
+    expect(emojiHits[0]?.titleMatches).toEqual([[3, 9]]);
+
+    // Zero-alloc incremental frecency boost elevates a matching bookmark above peers
+    engine.setEntryBoost("bulk-42", 120);
+    const boostedHits = engine.searchBookmarks("reference article", 5);
+    expect(boostedHits[0]?.id).toBe("bulk-42");
 
     // Oversized query must not crash or trap WASM
     const hugeQuery = "a ".repeat(2000);
@@ -77,5 +95,40 @@ describe("HoverBarWasmEngine (compiled Rust WASM binary)", () => {
     expect(h1).toBe(h2);
     expect(h1).toBeGreaterThanOrEqual(0);
     expect(h1).toBeLessThan(360);
+  });
+
+  it("clamps NaN, negative, and oversized frecency boosts without poisoning JS fallback scores", () => {
+    const fallbackEngine = new HoverBarWasmEngine();
+    expect(fallbackEngine.isWasmActive()).toBe(false);
+
+    fallbackEngine.indexBookmarks([
+      {
+        id: "alpha",
+        title: "Alpha Docs",
+        url: "https://alpha.example",
+        folderPath: "Dev",
+        boost: Number.NaN,
+      },
+      {
+        id: "beta",
+        title: "Alpha Docs Beta",
+        url: "https://beta.example",
+        folderPath: "Dev",
+        boost: 500,
+      },
+    ]);
+
+    fallbackEngine.setEntryBoost("alpha", Number.NaN);
+    const hits = fallbackEngine.searchBookmarks("alpha", 5);
+    expect(hits.length).toBe(2);
+    expect(Number.isFinite(hits[0]?.score)).toBe(true);
+    expect(Number.isFinite(hits[1]?.score)).toBe(true);
+    expect(hits[0]?.id).toBe("beta");
+
+    fallbackEngine.setEntryBoost("alpha", Number.POSITIVE_INFINITY);
+    fallbackEngine.setEntryBoost("beta", -50);
+    const reordered = fallbackEngine.searchBookmarks("alpha", 5);
+    expect(reordered[0]?.id).toBe("alpha");
+    expect(Number.isFinite(reordered[0]?.score)).toBe(true);
   });
 });

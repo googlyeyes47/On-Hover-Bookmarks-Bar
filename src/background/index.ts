@@ -7,14 +7,18 @@ import {
   extractHostname,
   firstGrapheme,
   isSafeHttpUrl,
+  MAX_BOOKMARK_ALL_TABS,
   normalizeHostnameInput,
+  resolveSiteRule,
   sanitizeSettings,
 } from "../shared/defaults";
 import type {
   BgPushEvent,
   BgRequest,
   BookmarkNode,
+  FolderSortMode,
   FolderSummary,
+  FrecencyRecord,
   InitStatePayload,
   OpenDisposition,
   SearchResultItem,
@@ -43,8 +47,15 @@ const ALLOWED_SITE_MODES = new Set<SiteRuleMode>([
   "modifier-only",
   "disabled",
 ]);
+const ALLOWED_SORT_MODES = new Set<FolderSortMode>(["folders-first-az", "az"]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_UNDO_SNAPSHOTS = 10;
 const UNDO_TTL_MS = 20_000;
+const MAX_FRECENCY_ENTRIES = 500;
+const FRECENCY_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
+const FRECENCY_MIN_DECAYED = 0.05;
+const FRECENCY_CLICK_COOLDOWN_MS = 3_000;
+const MAX_FRECENCY_BOOST = 120;
 
 let initPromise: Promise<void> | null = null;
 let cachedSettings: Settings | null = null;
@@ -55,6 +66,9 @@ let indexDirty = true;
 let hasIndexed = false;
 let bookmarkRevision = 1;
 let isImporting = false;
+let mutatingBatchDepth = 0;
+
+const lastTabNormUrl = new Map<number, string>();
 
 interface FlatBookmarkMeta {
   id: string;
@@ -69,6 +83,8 @@ interface FlatBookmarkMeta {
 const flatById = new Map<string, FlatBookmarkMeta>();
 const flatByNormUrl = new Map<string, FlatBookmarkMeta>();
 const folderSummaries = new Map<string, FolderSummary>();
+const frecencyMap = new Map<string, FrecencyRecord>();
+let frecencyFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getMonogram(url: string, title: string): string {
   const host = extractHostname(url).replace(/^www\./, "");
@@ -76,12 +92,101 @@ function getMonogram(url: string, title: string): string {
   return firstGrapheme(title);
 }
 
+function decayedWeight(rec: FrecencyRecord, now: number): number {
+  if (!Number.isFinite(rec.s) || rec.s <= 0) return 0;
+  const ageMs = Math.max(0, now - rec.t);
+  return rec.s * 0.5 ** (ageMs / FRECENCY_HALF_LIFE_MS);
+}
+
+function computeFrecencyBoost(rec: FrecencyRecord | undefined, now = Date.now()): number {
+  if (!rec) return 0;
+  const decayed = decayedWeight(rec, now);
+  if (decayed < FRECENCY_MIN_DECAYED) return 0;
+  return Math.min(MAX_FRECENCY_BOOST, Math.round(36 * Math.log2(1 + decayed)));
+}
+
+function loadSanitizedFrecency(raw: Record<string, FrecencyRecord>): void {
+  frecencyMap.clear();
+  const now = Date.now();
+  const entries: Array<[string, FrecencyRecord, number]> = [];
+  for (const [id, rec] of Object.entries(raw)) {
+    if (!id || id.length > 64 || FORBIDDEN_KEYS.has(id) || !rec || typeof rec !== "object") {
+      continue;
+    }
+    const s = typeof rec.s === "number" && Number.isFinite(rec.s) ? Math.min(1000, rec.s) : 0;
+    const t =
+      typeof rec.t === "number" && Number.isFinite(rec.t)
+        ? Math.min(now + 60_000, Math.max(0, rec.t))
+        : 0;
+    if (s <= 0 || t <= 0) continue;
+    const cleanRec: FrecencyRecord = { s, t };
+    const w = decayedWeight(cleanRec, now);
+    if (w >= FRECENCY_MIN_DECAYED) {
+      entries.push([id, cleanRec, w]);
+    }
+  }
+  if (entries.length > MAX_FRECENCY_ENTRIES) {
+    entries.sort((a, b) => b[2] - a[2]);
+    entries.length = MAX_FRECENCY_ENTRIES;
+  }
+  for (const [id, rec] of entries) {
+    frecencyMap.set(id, rec);
+  }
+}
+
+function scheduleFrecencyFlush(): void {
+  if (frecencyFlushTimer !== null) clearTimeout(frecencyFlushTimer);
+  frecencyFlushTimer = setTimeout(() => {
+    frecencyFlushTimer = null;
+    const plain: Record<string, FrecencyRecord> = {};
+    for (const [id, rec] of frecencyMap) {
+      plain[id] = rec;
+    }
+    void adapter.saveFrecency(plain);
+  }, 1500);
+}
+
+function recordBookmarkClick(bookmarkId: string): void {
+  const now = Date.now();
+  const prev = frecencyMap.get(bookmarkId);
+  if (prev && now - prev.t < FRECENCY_CLICK_COOLDOWN_MS) {
+    return;
+  }
+  const base = prev ? decayedWeight(prev, now) : 0;
+  const nextRec: FrecencyRecord = {
+    s: Math.min(1000, base + 1),
+    t: now,
+  };
+  frecencyMap.set(bookmarkId, nextRec);
+
+  if (frecencyMap.size > MAX_FRECENCY_ENTRIES) {
+    let lowestKey: string | null = null;
+    let lowestWeight = Number.POSITIVE_INFINITY;
+    for (const [id, rec] of frecencyMap) {
+      if (id === bookmarkId) continue;
+      const w = decayedWeight(rec, now);
+      if (w < lowestWeight) {
+        lowestWeight = w;
+        lowestKey = id;
+      }
+    }
+    if (lowestKey !== null) frecencyMap.delete(lowestKey);
+  }
+
+  wasm.setEntryBoost(bookmarkId, computeFrecencyBoost(nextRec, now));
+  scheduleFrecencyFlush();
+}
+
 async function ensureReady(): Promise<void> {
   if (!initPromise) {
     initPromise = (async () => {
       await wasm.initFromUrl(adapter.getWasmUrl());
-      const rawSettings = await adapter.loadSettings();
+      const [rawSettings, rawFrecency] = await Promise.all([
+        adapter.loadSettings(),
+        adapter.loadFrecency(),
+      ]);
       cachedSettings = sanitizeSettings(rawSettings);
+      loadSanitizedFrecency(rawFrecency);
     })().catch((err) => {
       // Never poison initPromise permanently on transient failure
       initPromise = null;
@@ -151,11 +256,13 @@ async function rebuildIndexIfNeeded(): Promise<RawBookmarkNode[]> {
   const startGen = rebuildGeneration;
   rebuildPromise = (async () => {
     try {
+      const settings = await getSettings();
       const tree = await adapter.getBookmarkTree();
       const nextById = new Map<string, FlatBookmarkMeta>();
       const nextByNormUrl = new Map<string, FlatBookmarkMeta>();
       const nextFolders = new Map<string, FolderSummary>();
       const indexable: IndexableBookmark[] = [];
+      const now = Date.now();
 
       const walk = (nodes: RawBookmarkNode[], pathParts: string[]) => {
         for (const node of nodes) {
@@ -179,11 +286,15 @@ async function rebuildIndexIfNeeded(): Promise<RawBookmarkNode[]> {
             if (norm && !nextByNormUrl.has(norm)) {
               nextByNormUrl.set(norm, meta);
             }
+            const boost = settings.frecencyRanking
+              ? computeFrecencyBoost(frecencyMap.get(meta.id), now)
+              : 0;
             indexable.push({
               id: meta.id,
               title: meta.title,
               url: meta.url,
               folderPath,
+              boost,
             });
           } else {
             const nextPath = node.title ? [...pathParts, node.title] : pathParts;
@@ -192,7 +303,7 @@ async function rebuildIndexIfNeeded(): Promise<RawBookmarkNode[]> {
                 id: node.id,
                 title: node.title || "Bookmarks",
                 path: nextPath.join(" / ") || "Bookmarks",
-                childCount: node.children?.length ?? 0,
+                childCount: node.children?.filter((c) => c.type !== "separator").length ?? 0,
               });
             }
             if (node.children) {
@@ -203,6 +314,16 @@ async function rebuildIndexIfNeeded(): Promise<RawBookmarkNode[]> {
       };
 
       walk(tree, []);
+
+      // Prune dead bookmark IDs from frecencyMap so deleted bookmarks never occupy quota
+      let pruned = false;
+      for (const id of frecencyMap.keys()) {
+        if (!nextById.has(id)) {
+          frecencyMap.delete(id);
+          pruned = true;
+        }
+      }
+      if (pruned) scheduleFrecencyFlush();
 
       flatById.clear();
       for (const [k, v] of nextById) flatById.set(k, v);
@@ -297,6 +418,34 @@ async function restoreSubtree(
   }
 }
 
+/**
+ * Reorders direct children of `folderId` to match `targetOrder` using strictly backward moves
+ * (curIdx > i -> move to index i), avoiding Chromium's forward-move index shift completely.
+ */
+async function reorderFolderChildren(
+  folderId: string,
+  currentIdsInput: string[],
+  targetOrder: string[],
+): Promise<number> {
+  const currentIds = [...currentIdsInput];
+  const present = new Set(currentIds);
+  const filteredTarget = targetOrder.filter((id) => present.has(id));
+  let moves = 0;
+
+  for (let i = 0; i < filteredTarget.length; i++) {
+    const id = filteredTarget[i];
+    if (!id) continue;
+    const curIdx = currentIds.indexOf(id);
+    if (curIdx > i) {
+      await adapter.moveBookmark(id, { parentId: folderId, index: i });
+      currentIds.splice(curIdx, 1);
+      currentIds.splice(i, 0, id);
+      moves++;
+    }
+  }
+  return moves;
+}
+
 async function persistUndoSnapshot(snap: UndoSnapshot): Promise<void> {
   const now = Date.now();
   const existing = (await adapter.loadUndoSnapshots()).filter((s) => s.expiresAt > now);
@@ -319,6 +468,19 @@ async function consumeUndoSnapshot(token: string): Promise<UndoSnapshot | null> 
   existing.splice(idx, 1);
   await adapter.saveUndoSnapshots(existing);
   return found;
+}
+
+function lookupPageBookmark(pageUrl: string): InitStatePayload["currentPageBookmark"] {
+  if (!pageUrl) return null;
+  const norm = wasm.normalizeUrl(pageUrl);
+  const hit = norm ? flatByNormUrl.get(norm) : undefined;
+  if (!hit) return null;
+  return {
+    id: hit.id,
+    title: hit.title,
+    url: hit.url,
+    parentId: hit.parentId,
+  };
 }
 
 async function buildInitState(
@@ -360,20 +522,7 @@ async function buildInitState(
     });
   }
 
-  let currentPageBookmark: InitStatePayload["currentPageBookmark"] = null;
-  if (pageUrl) {
-    const norm = wasm.normalizeUrl(pageUrl);
-    const hit = norm ? flatByNormUrl.get(norm) : undefined;
-    if (hit) {
-      currentPageBookmark = {
-        id: hit.id,
-        title: hit.title,
-        url: hit.url,
-        parentId: hit.parentId,
-      };
-    }
-  }
-
+  const currentPageBookmark = lookupPageBookmark(pageUrl);
   const zoom = typeof tabId === "number" ? await adapter.getTabZoom(tabId) : 1;
 
   return {
@@ -393,7 +542,11 @@ let broadcastDebounce: ReturnType<typeof setTimeout> | null = null;
 let lastBroadcastedSettingsJson = "";
 
 async function saveAndBroadcastSettings(next: Settings): Promise<void> {
+  const prevFrecency = cachedSettings?.frecencyRanking;
   cachedSettings = next;
+  if (prevFrecency !== undefined && prevFrecency !== next.frecencyRanking) {
+    indexDirty = true;
+  }
   lastBroadcastedSettingsJson = JSON.stringify(next);
   await adapter.saveSettings(next);
   const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
@@ -408,7 +561,7 @@ function markBookmarksDirty(): void {
 
 function scheduleBookmarkBroadcast(): void {
   markBookmarksDirty();
-  if (isImporting) return;
+  if (isImporting || mutatingBatchDepth > 0) return;
   if (broadcastDebounce !== null) clearTimeout(broadcastDebounce);
   broadcastDebounce = setTimeout(() => {
     broadcastDebounce = null;
@@ -417,7 +570,7 @@ function scheduleBookmarkBroadcast(): void {
   }, 80);
 }
 
-// Subscribe to Chrome bookmark mutation events (pausing broadcasts during bulk import)
+// Subscribe to Chrome bookmark mutation events (pausing broadcasts during bulk import/sort/batch)
 chrome.bookmarks.onCreated.addListener(scheduleBookmarkBroadcast);
 chrome.bookmarks.onRemoved.addListener(scheduleBookmarkBroadcast);
 chrome.bookmarks.onChanged.addListener(scheduleBookmarkBroadcast);
@@ -439,6 +592,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   const next = sanitizeSettings(changed.newValue);
   const serialized = JSON.stringify(next);
   if (serialized === lastBroadcastedSettingsJson) return;
+  if (cachedSettings && cachedSettings.frecencyRanking !== next.frecencyRanking) {
+    indexDirty = true;
+  }
   lastBroadcastedSettingsJson = serialized;
   cachedSettings = next;
   const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
@@ -449,6 +605,28 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 chrome.tabs.onZoomChange.addListener((info) => {
   const msg: BgPushEvent = { type: "ZOOM_CHANGED", zoom: info.newZoomFactor || 1 };
   void adapter.sendToTab(info.tabId, msg);
+});
+
+// Live SPA URL sync (keeps pinned bar ★/+ and active-page dot accurate without cold-waking an idle SW!)
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  const url = changeInfo.url;
+  if (!url || !hasIndexed || !isSafeHttpUrl(url)) return;
+  const norm = wasm.normalizeUrl(url);
+  if (norm && lastTabNormUrl.get(tabId) === norm) return;
+  if (norm) {
+    if (lastTabNormUrl.size > 500) {
+      const oldest = lastTabNormUrl.keys().next().value;
+      if (oldest !== undefined) lastTabNormUrl.delete(oldest);
+    }
+    lastTabNormUrl.set(tabId, norm);
+  }
+  const currentPageBookmark = lookupPageBookmark(url);
+  const push: BgPushEvent = { type: "TAB_URL_CHANGED", url, currentPageBookmark };
+  void adapter.sendToTab(tabId, push);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  lastTabNormUrl.delete(tabId);
 });
 
 // Keyboard shortcuts (Alt+B toggle bar OR openPopup fallback on restricted pages; Alt+Shift+P pin)
@@ -576,6 +754,11 @@ async function handleRequest(
       return Array.from(folderSummaries.values());
     }
 
+    case "GET_BOOKMARK_FOLDERS": {
+      await rebuildIndexIfNeeded();
+      return Array.from(folderSummaries.values()).slice(0, 500);
+    }
+
     case "SEARCH_BOOKMARKS": {
       const query = assertString(request.query, "query", 512, true);
       const limit =
@@ -604,6 +787,9 @@ async function handleRequest(
             faviconData,
             hue: meta.hue,
             monogram: meta.monogram,
+            titleMatches: hit.titleMatches,
+            folderMatches: hit.folderMatches,
+            urlMatches: hit.urlMatches,
           };
         }),
       );
@@ -622,6 +808,45 @@ async function handleRequest(
             ? request.tabId
             : undefined;
       await adapter.openUrl(url, request.disposition, tabId);
+
+      // Privacy-safe local frecency recording: NEVER record in Incognito (including spanning-mode Popup!)
+      const settings = await getSettings();
+      if (
+        settings.frecencyRanking &&
+        request.disposition !== "incognito" &&
+        !sender.tab?.incognito &&
+        typeof request.bookmarkId === "string" &&
+        request.bookmarkId.length > 0 &&
+        request.bookmarkId.length <= 64
+      ) {
+        let isIncognitoContext = false;
+        if (typeof tabId === "number") {
+          try {
+            const tabInfo = await chrome.tabs.get(tabId);
+            isIncognitoContext = Boolean(tabInfo.incognito);
+          } catch {
+            // If tab lookup fails on an extension page, fail closed via window check below
+            isIncognitoContext = true;
+          }
+        } else if (isExtPage) {
+          try {
+            const win = await chrome.windows.getLastFocused();
+            isIncognitoContext = Boolean(win.incognito);
+          } catch {
+            isIncognitoContext = true;
+          }
+        }
+
+        if (!isIncognitoContext) {
+          if (flatById.size === 0) {
+            await rebuildIndexIfNeeded();
+          }
+          const meta = flatById.get(request.bookmarkId);
+          if (meta && meta.url === url) {
+            recordBookmarkClick(request.bookmarkId);
+          }
+        }
+      }
       return { ok: true };
     }
 
@@ -748,6 +973,7 @@ async function handleRequest(
         target.title || (target.url ? extractHostname(target.url) || target.url : "Untitled");
       const token = crypto.randomUUID();
       const snap: UndoSnapshot = {
+        kind: "delete",
         token,
         label,
         parentId: target.parentId ?? "1",
@@ -761,13 +987,288 @@ async function handleRequest(
       return { ok: true, undoToken: token, label };
     }
 
+    case "SORT_FOLDER": {
+      const folderId = assertString(request.folderId, "folderId", 64);
+      if (folderId === "0") {
+        throw new Error("Cannot sort browser root");
+      }
+      const mode: FolderSortMode =
+        request.mode && ALLOWED_SORT_MODES.has(request.mode) ? request.mode : "folders-first-az";
+      const folderNode = await adapter.getBookmarkNode(folderId);
+      if (!folderNode || folderNode.url !== undefined) {
+        throw new Error("Folder not found");
+      }
+      const children = await adapter.getBookmarkChildren(folderId);
+      if (children.length < 2) {
+        return { ok: true, moved: 0, alreadySorted: true, label: folderNode.title || "Folder" };
+      }
+
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+      const previousOrder = children.map((c) => c.id);
+      const targetOrder: string[] = [];
+
+      // Partition by separators so visual sections stay intact
+      let run: RawBookmarkNode[] = [];
+      const flushRun = () => {
+        if (run.length === 0) return;
+        run.sort((a, b) => {
+          if (mode === "folders-first-az") {
+            const aFolder = a.url === undefined ? 0 : 1;
+            const bFolder = b.url === undefined ? 0 : 1;
+            if (aFolder !== bFolder) return aFolder - bFolder;
+          }
+          const cmp = collator.compare(a.title || "", b.title || "");
+          return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+        });
+        for (const item of run) targetOrder.push(item.id);
+        run = [];
+      };
+
+      for (const child of children) {
+        if (child.type === "separator") {
+          flushRun();
+          targetOrder.push(child.id);
+        } else {
+          run.push(child);
+        }
+      }
+      flushRun();
+
+      const sameOrder = previousOrder.every((id, idx) => id === targetOrder[idx]);
+      if (sameOrder) {
+        return { ok: true, moved: 0, alreadySorted: true, label: folderNode.title || "Folder" };
+      }
+
+      const label = folderNode.title || "Bookmarks Bar";
+      const token = crypto.randomUUID();
+      let moved = 0;
+      mutatingBatchDepth++;
+      try {
+        moved = await reorderFolderChildren(folderId, previousOrder, targetOrder);
+      } finally {
+        mutatingBatchDepth = Math.max(0, mutatingBatchDepth - 1);
+        if (mutatingBatchDepth === 0) scheduleBookmarkBroadcast();
+      }
+
+      await persistUndoSnapshot({
+        kind: "sort",
+        token,
+        label,
+        parentId: folderId,
+        previousOrder,
+        expiresAt: Date.now() + UNDO_TTL_MS,
+      });
+
+      return {
+        ok: true,
+        moved,
+        alreadySorted: false,
+        count: children.length,
+        undoToken: token,
+        label,
+      };
+    }
+
+    case "BOOKMARK_ALL_TABS": {
+      if (request.parentId === "0") {
+        throw new Error("Cannot create folder directly under browser root");
+      }
+      const tree = await rebuildIndexIfNeeded();
+      const settings = await getSettings();
+      const parentId =
+        (typeof request.parentId === "string" && request.parentId.length <= 64
+          ? request.parentId.trim()
+          : "") ||
+        settings.rootFolderId ||
+        adapter.getDefaultBookmarksBarId(tree);
+      if (parentId === "0") {
+        throw new Error("Cannot create folder directly under browser root");
+      }
+
+      const queryInfo: chrome.tabs.QueryInfo =
+        typeof sender.tab?.windowId === "number"
+          ? { windowId: sender.tab.windowId }
+          : { currentWindow: true };
+      const tabs = await chrome.tabs.query(queryInfo);
+
+      const seenNorm = new Set<string>();
+      const toSave: Array<{ title: string; url: string }> = [];
+      let skippedCount = 0;
+
+      for (const tab of tabs) {
+        const url = tab.url;
+        if (typeof url !== "string" || !isSafeHttpUrl(url)) {
+          skippedCount++;
+          continue;
+        }
+        const norm = wasm.normalizeUrl(url);
+        if (norm && seenNorm.has(norm)) continue;
+        if (norm) seenNorm.add(norm);
+        if (toSave.length >= MAX_BOOKMARK_ALL_TABS) break;
+        const title = (tab.title?.trim() || extractHostname(url) || url).slice(0, 512);
+        toSave.push({ title, url });
+      }
+
+      if (toSave.length === 0) {
+        throw new Error("No http:// or https:// tabs to bookmark in this window");
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const folderTitle =
+        typeof request.folderTitle === "string" && request.folderTitle.trim().length > 0
+          ? request.folderTitle.trim().slice(0, 128)
+          : `Saved Tabs (${today})`;
+
+      let createdFolderId = "";
+      mutatingBatchDepth++;
+      try {
+        const folder = await adapter.createBookmark({ parentId, title: folderTitle });
+        createdFolderId = folder.id;
+        for (const item of toSave) {
+          await adapter.createBookmark({
+            parentId: folder.id,
+            title: item.title,
+            url: item.url,
+          });
+        }
+      } finally {
+        mutatingBatchDepth = Math.max(0, mutatingBatchDepth - 1);
+        if (mutatingBatchDepth === 0) scheduleBookmarkBroadcast();
+      }
+
+      const token = crypto.randomUUID();
+      await persistUndoSnapshot({
+        kind: "bulk-create",
+        token,
+        label: folderTitle,
+        createdFolderId,
+        expiresAt: Date.now() + UNDO_TTL_MS,
+      });
+
+      return {
+        ok: true,
+        folderId: createdFolderId,
+        folderTitle,
+        createdCount: toSave.length,
+        skippedCount,
+        undoToken: token,
+      };
+    }
+
     case "UNDO_DELETE": {
       const token = assertString(request.token, "token", 128);
       const snap = await consumeUndoSnapshot(token);
       if (!snap) return { ok: false };
-      await restoreSubtree(snap.node, snap.parentId, snap.index);
-      markBookmarksDirty();
+
+      mutatingBatchDepth++;
+      try {
+        if (snap.kind === "sort") {
+          const children = await adapter.getBookmarkChildren(snap.parentId);
+          await reorderFolderChildren(
+            snap.parentId,
+            children.map((c) => c.id),
+            snap.previousOrder,
+          );
+        } else if (snap.kind === "bulk-create") {
+          try {
+            await adapter.removeBookmarkTree(snap.createdFolderId);
+          } catch {
+            // Folder may already have been removed
+          }
+        } else {
+          await restoreSubtree(snap.node, snap.parentId, snap.index);
+        }
+      } finally {
+        mutatingBatchDepth = Math.max(0, mutatingBatchDepth - 1);
+        if (mutatingBatchDepth === 0) scheduleBookmarkBroadcast();
+      }
       return { ok: true };
+    }
+
+    case "CLEAR_FRECENCY": {
+      if (!isExtPage) {
+        throw new Error("CLEAR_FRECENCY is restricted to extension pages");
+      }
+      frecencyMap.clear();
+      if (frecencyFlushTimer !== null) {
+        clearTimeout(frecencyFlushTimer);
+        frecencyFlushTimer = null;
+      }
+      await adapter.saveFrecency({});
+      indexDirty = true;
+      await rebuildIndexIfNeeded();
+      return { ok: true };
+    }
+
+    case "GET_TAB_PIN_STATE": {
+      if (!isExtPage) {
+        throw new Error("GET_TAB_PIN_STATE is restricted to extension pages");
+      }
+      const settings = await getSettings();
+      if (typeof request.tabId === "number") {
+        try {
+          const tab = await chrome.tabs.get(request.tabId);
+          const host = tab.url ? extractHostname(tab.url) : "";
+          if (host && resolveSiteRule(host, settings.siteRules) === "disabled") {
+            return { pinned: false, supported: false };
+          }
+        } catch {
+          // Continue to scope check
+        }
+      }
+      if (settings.pinScope === "global") {
+        return { pinned: settings.globalPinned, supported: true };
+      }
+      if (typeof request.tabId !== "number") {
+        return { pinned: false, supported: false };
+      }
+      const res = await adapter.queryTabResponse<{ pinned: boolean; supported?: boolean }>(
+        request.tabId,
+        {
+          type: "QUERY_PIN_STATE",
+        } satisfies BgPushEvent,
+      );
+      if (!res || typeof res.pinned !== "boolean") {
+        return { pinned: false, supported: false };
+      }
+      return { pinned: res.pinned, supported: res.supported !== false };
+    }
+
+    case "TOGGLE_TAB_PIN": {
+      if (!isExtPage) {
+        throw new Error("TOGGLE_TAB_PIN is restricted to extension pages");
+      }
+      const settings = await getSettings();
+      if (typeof request.tabId === "number") {
+        try {
+          const tab = await chrome.tabs.get(request.tabId);
+          const host = tab.url ? extractHostname(tab.url) : "";
+          if (host && resolveSiteRule(host, settings.siteRules) === "disabled") {
+            return { pinned: false, supported: false };
+          }
+        } catch {
+          // Continue to scope check
+        }
+      }
+      if (settings.pinScope === "global") {
+        const nextPinned = !settings.globalPinned;
+        const merged = sanitizeSettings({ ...settings, globalPinned: nextPinned });
+        await saveAndBroadcastSettings(merged);
+        return { pinned: nextPinned, supported: true };
+      }
+      if (typeof request.tabId !== "number") {
+        return { pinned: false, supported: false };
+      }
+      const res = await adapter.queryTabResponse<{ pinned: boolean; supported?: boolean }>(
+        request.tabId,
+        {
+          type: "COMMAND_TOGGLE_PIN",
+        } satisfies BgPushEvent,
+      );
+      if (!res || typeof res.pinned !== "boolean") {
+        return { pinned: false, supported: false };
+      }
+      return { pinned: res.pinned, supported: res.supported !== false };
     }
 
     case "OPEN_OPTIONS":

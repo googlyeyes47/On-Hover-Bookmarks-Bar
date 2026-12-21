@@ -12,6 +12,8 @@ const MAX_QUERY_TOKENS: usize = 16;
 const MAX_SEARCH_LIMIT: usize = 200;
 const MAX_URL_BYTES: usize = 16 * 1024;
 const MAX_INDEX_ENTRIES: usize = 50_000;
+const MAX_FRECENCY_BOOST: u16 = 120;
+const MAX_HIGHLIGHT_SPANS: usize = 16;
 const SCRATCH_CAP: usize = 4096;
 const ARENA_SHRINK_THRESHOLD: usize = 256 * 1024;
 
@@ -38,6 +40,7 @@ struct IndexedEntry {
     url: Span,
     folder: Span,
     title_chars: u32,
+    boost: u16,
 }
 
 struct EngineState {
@@ -423,14 +426,30 @@ fn score_entry(arena: &str, entry: &IndexedEntry, tokens: &[&str]) -> i32 {
 }
 
 #[inline]
-fn push_i32(buf: &mut Vec<u8>, mut n: i32) {
-    if n < 0 {
-        buf.push(b'-');
-        n = n.wrapping_neg();
+fn parse_u16_clamped(raw: &str, max: u16) -> u16 {
+    let mut acc: u32 = 0;
+    let mut has_digit = false;
+    for b in raw.bytes() {
+        if !b.is_ascii_digit() {
+            return 0;
+        }
+        has_digit = true;
+        acc = acc.saturating_mul(10).saturating_add(u32::from(b - b'0'));
+        if acc >= u32::from(max) {
+            return max;
+        }
     }
-    let mut tmp = [0u8; 11];
+    if has_digit {
+        acc as u16
+    } else {
+        0
+    }
+}
+
+#[inline]
+fn push_u32(buf: &mut Vec<u8>, mut v: u32) {
+    let mut tmp = [0u8; 10];
     let mut i = tmp.len();
-    let mut v = n as u32;
     loop {
         i -= 1;
         tmp[i] = b'0' + (v % 10) as u8;
@@ -443,8 +462,141 @@ fn push_i32(buf: &mut Vec<u8>, mut n: i32) {
 }
 
 #[inline]
+fn push_i32(buf: &mut Vec<u8>, mut n: i32) {
+    if n < 0 {
+        buf.push(b'-');
+        n = n.wrapping_neg();
+    }
+    push_u32(buf, n as u32);
+}
+
+/// Insertion-sort and merge overlapping/adjacent UTF-16 highlight ranges in-place (zero extra sort monomorphization).
+fn merge_spans(spans: &mut [(u16, u16); MAX_HIGHLIGHT_SPANS], len: usize) -> usize {
+    if len <= 1 {
+        return len;
+    }
+    for i in 1..len {
+        let key = spans[i];
+        let mut j = i;
+        while j > 0 && (spans[j - 1].0 > key.0 || (spans[j - 1].0 == key.0 && spans[j - 1].1 > key.1))
+        {
+            spans[j] = spans[j - 1];
+            j -= 1;
+        }
+        spans[j] = key;
+    }
+    let mut out = 0usize;
+    for i in 1..len {
+        let (s, e) = spans[i];
+        if s <= spans[out].1 {
+            if e > spans[out].1 {
+                spans[out].1 = e;
+            }
+        } else {
+            out += 1;
+            spans[out] = (s, e);
+        }
+    }
+    out + 1
+}
+
+/// Collect merged, non-overlapping UTF-16 half-open [start, end) ranges for JS `String.prototype.slice`.
+/// Executed ONLY on top-K winners after truncation (zero hot-path cost across the full index).
+fn collect_field_spans(
+    target: &str,
+    tokens: &[&str],
+    out: &mut [(u16, u16); MAX_HIGHLIGHT_SPANS],
+) -> usize {
+    if target.is_empty() {
+        return 0;
+    }
+    let mut len = 0usize;
+    let is_ascii = target.is_ascii();
+
+    for &tok in tokens {
+        if tok.is_empty() || tok.len() > target.len() || len >= MAX_HIGHLIGHT_SPANS {
+            continue;
+        }
+        // 1. Exact substring match first
+        if let Some(pos) = target.find(tok) {
+            let (u16_start, u16_end) = if is_ascii {
+                (pos, pos + tok.len())
+            } else {
+                let s: usize = target[..pos].chars().map(char::len_utf16).sum();
+                let w: usize = tok.chars().map(char::len_utf16).sum();
+                (s, s + w)
+            };
+            if u16_end <= u16::MAX as usize && u16_start < u16_end {
+                out[len] = (u16_start as u16, u16_end as u16);
+                len += 1;
+            }
+            continue;
+        }
+        // 2. Fuzzy subsequence match (rolls back cleanly if token does not fully match)
+        let snap_len = len;
+        let mut u16_pos = 0usize;
+        let mut t_chars = target.chars();
+        let mut cur_run: Option<(usize, usize)> = None;
+        let mut matched_all = true;
+
+        for q_ch in tok.chars() {
+            let mut hit = None;
+            for t_ch in t_chars.by_ref() {
+                let w = t_ch.len_utf16();
+                let pos = u16_pos;
+                u16_pos += w;
+                if t_ch == q_ch {
+                    hit = Some((pos, pos + w));
+                    break;
+                }
+            }
+            match hit {
+                Some((s, e)) => match cur_run {
+                    Some((rs, re)) if re == s => cur_run = Some((rs, e)),
+                    Some((rs, re)) => {
+                        if len < MAX_HIGHLIGHT_SPANS && re <= u16::MAX as usize {
+                            out[len] = (rs as u16, re as u16);
+                            len += 1;
+                        }
+                        cur_run = Some((s, e));
+                    }
+                    None => cur_run = Some((s, e)),
+                },
+                None => {
+                    matched_all = false;
+                    break;
+                }
+            }
+        }
+        if !matched_all {
+            len = snap_len;
+        } else if let Some((rs, re)) = cur_run {
+            if len < MAX_HIGHLIGHT_SPANS && re <= u16::MAX as usize {
+                out[len] = (rs as u16, re as u16);
+                len += 1;
+            }
+        }
+    }
+    merge_spans(out, len)
+}
+
+#[inline]
+fn write_spans(buf: &mut Vec<u8>, spans: &[(u16, u16)]) {
+    for (i, &(s, e)) in spans.iter().enumerate() {
+        if i > 0 {
+            buf.push(b',');
+        }
+        push_u32(buf, u32::from(s));
+        buf.push(b'-');
+        push_u32(buf, u32::from(e));
+    }
+}
+
+#[inline]
 fn shrink_index_if_oversized(state: &mut EngineState) {
-    if state.arena.capacity() > ARENA_SHRINK_THRESHOLD && state.arena.len() * 4 < state.arena.capacity() {
+    if state.arena.capacity() > ARENA_SHRINK_THRESHOLD
+        && state.arena.len() * 4 < state.arena.capacity()
+    {
         state.arena.shrink_to(state.arena.len().max(4096));
     }
     if state.entries.capacity() > 4096 && state.entries.len() * 4 < state.entries.capacity() {
@@ -470,11 +622,14 @@ fn parse_and_store_index(state: &mut EngineState, raw: &str) -> u32 {
         if line.is_empty() {
             continue;
         }
-        let mut parts = line.splitn(4, '\t');
+        let mut parts = line.splitn(5, '\t');
         let Some(id) = parts.next() else { continue };
         let Some(title) = parts.next() else { continue };
         let Some(url) = parts.next() else { continue };
         let folder = parts.next().unwrap_or("");
+        let boost = parts
+            .next()
+            .map_or(0, |b| parse_u16_clamped(b, MAX_FRECENCY_BOOST));
         if id.is_empty() || url.is_empty() {
             continue;
         }
@@ -496,6 +651,7 @@ fn parse_and_store_index(state: &mut EngineState, raw: &str) -> u32 {
             url: url_span,
             folder: folder_span,
             title_chars,
+            boost,
         });
     }
     shrink_index_if_oversized(state);
@@ -548,8 +704,9 @@ fn run_search_into(state: &mut EngineState, query_raw: &str, limit: usize) -> us
 
     let mut matches: Vec<(i32, u32, u32)> = Vec::new();
     for (idx, entry) in state.entries.iter().enumerate() {
-        let score = score_entry(&state.arena, entry, tokens);
-        if score > 0 {
+        let text_score = score_entry(&state.arena, entry, tokens);
+        if text_score > 0 {
+            let score = text_score.saturating_add(i32::from(entry.boost));
             if matches.try_reserve(1).is_err() {
                 break;
             }
@@ -573,14 +730,31 @@ fn run_search_into(state: &mut EngineState, query_raw: &str, limit: usize) -> us
     }
     matches.sort_unstable_by(cmp);
 
+    let mut title_spans = [(0u16, 0u16); MAX_HIGHLIGHT_SPANS];
+    let mut folder_spans = [(0u16, 0u16); MAX_HIGHLIGHT_SPANS];
+    let mut url_spans = [(0u16, 0u16); MAX_HIGHLIGHT_SPANS];
+
     for (score, _, idx) in matches {
-        let id = state.entries[idx as usize].id.as_str(&state.arena);
-        if state.result_buf.try_reserve(id.len() + 14).is_err() {
+        let entry = state.entries[idx as usize];
+        let id = entry.id.as_str(&state.arena);
+        let t_len = collect_field_spans(entry.title.as_str(&state.arena), tokens, &mut title_spans);
+        let f_len =
+            collect_field_spans(entry.folder.as_str(&state.arena), tokens, &mut folder_spans);
+        let u_len = collect_field_spans(entry.url.as_str(&state.arena), tokens, &mut url_spans);
+
+        let est_bytes = id.len() + 20 + (t_len + f_len + u_len) * 12;
+        if state.result_buf.try_reserve(est_bytes).is_err() {
             break;
         }
         state.result_buf.extend_from_slice(id.as_bytes());
         state.result_buf.push(b'\t');
         push_i32(&mut state.result_buf, score);
+        state.result_buf.push(b'\t');
+        write_spans(&mut state.result_buf, &title_spans[..t_len]);
+        state.result_buf.push(b'\t');
+        write_spans(&mut state.result_buf, &folder_spans[..f_len]);
+        state.result_buf.push(b'\t');
+        write_spans(&mut state.result_buf, &url_spans[..u_len]);
         state.result_buf.push(b'\n');
     }
     state.result_buf.len()
@@ -598,7 +772,7 @@ unsafe fn read_utf8_checked<'a>(ptr: *const u8, len: usize, max_len: usize) -> O
 }
 
 // ============================================================================
-// WASM C-ABI Exports (Zero external crates, ~21 KB gzipped, loaded once in SW)
+// WASM C-ABI Exports (Zero external crates, ~22 KB gzipped, loaded once in SW)
 // ============================================================================
 
 /// Allocate `len` bytes in WASM linear memory (capped at 8 MiB). Returns null on invalid/OOM.
@@ -649,7 +823,7 @@ pub extern "C" fn result_len() -> usize {
     with_state(|s| s.result_buf.len())
 }
 
-/// Index bookmarks encoded as UTF-8 lines: `id\ttitle\turl\tfolderPath\n`.
+/// Index bookmarks encoded as UTF-8 lines: `id\ttitle\turl\tfolderPath[\tboost]\n`.
 ///
 /// # Safety
 /// `ptr` must point to `len` valid readable bytes in WASM linear memory (or be null/0 to clear).
@@ -669,7 +843,29 @@ pub unsafe extern "C" fn index_bookmarks(ptr: *const u8, len: usize) -> u32 {
     })
 }
 
-/// Search indexed bookmarks and write `id\tscore\n` rows to result buffer.
+/// Update cached frecency boost for a single indexed bookmark ID (O(N), zero heap allocations).
+/// Returns 1 if updated, 0 if not found or invalid.
+///
+/// # Safety
+/// `id_ptr` must point to `id_len` valid readable UTF-8 bytes in WASM linear memory.
+#[no_mangle]
+pub unsafe extern "C" fn set_entry_boost(id_ptr: *const u8, id_len: usize, boost: u32) -> u32 {
+    with_state(|state| {
+        let Some(id) = read_utf8_checked(id_ptr, id_len, 128) else {
+            return 0;
+        };
+        let clamped = boost.min(u32::from(MAX_FRECENCY_BOOST)) as u16;
+        for entry in &mut state.entries {
+            if entry.id.len as usize == id.len() && entry.id.as_str(&state.arena) == id {
+                entry.boost = clamped;
+                return 1;
+            }
+        }
+        0
+    })
+}
+
+/// Search indexed bookmarks and write `id\tscore\ttitleSpans\tfolderSpans\turlSpans\n` rows to result buffer.
 ///
 /// # Safety
 /// `ptr` must point to `len` valid readable bytes in WASM linear memory.
@@ -750,20 +946,25 @@ mod tests {
     fn test_fuzzy_search_ranking_unicode_and_oversized_utf8_query() {
         let mut s = EngineState::new();
         let tsv = [
-            "1\tgithub pull requests\thttps://github.com/pulls\twork/dev",
-            "2\tgoogle docs\thttps://docs.google.com\twork",
-            "3\trust documentation\thttps://doc.rust-lang.org\tdev/languages",
-            "4\tyoutube\thttps://www.youtube.com\tmedia",
-            "5\t東京タワー案内\thttps://tokyotower.jp\t旅行",
-            "6\t東の京\thttps://example.jp\t旅行",
+            "1\tgithub pull requests\thttps://github.com/pulls\twork/dev\t0",
+            "2\tgoogle docs\thttps://docs.google.com\twork\t90",
+            "3\trust documentation\thttps://doc.rust-lang.org\tdev/languages\t0",
+            "4\tyoutube\thttps://www.youtube.com\tmedia\t0",
+            "5\t東京タワー案内\thttps://tokyotower.jp\t旅行\t0",
+            "6\t東の京\thttps://example.jp\t旅行\t0",
+            "7\t🚀 rocket launch\thttps://rocket.dev\tspace\t0",
         ]
         .join("\n");
 
-        assert_eq!(parse_and_store_index(&mut s, &tsv), 6);
+        assert_eq!(parse_and_store_index(&mut s, &tsv), 7);
 
         let len1 = run_search_into(&mut s, "ghpr", 5);
         let res1 = std::str::from_utf8(&s.result_buf[..len1]).unwrap();
         assert!(res1.starts_with("1\t"), "Expected #1 first, got: {res1}");
+        // Verify fuzzy highlight spans for "ghpr" in "github pull requests"
+        let cols1: Vec<&str> = res1.lines().next().unwrap().split('\t').collect();
+        assert_eq!(cols1.len(), 5);
+        assert!(!cols1[2].is_empty(), "Expected non-empty title spans: {res1}");
 
         let len2 = run_search_into(&mut s, "dev rust", 5);
         let res2 = std::str::from_utf8(&s.result_buf[..len2]).unwrap();
@@ -772,6 +973,19 @@ mod tests {
         let len3 = run_search_into(&mut s, "東京", 5);
         let res3 = std::str::from_utf8(&s.result_buf[..len3]).unwrap();
         assert!(res3.starts_with("5\t"), "Expected #5 (東京 consecutive) first, got: {res3}");
+        let cols3: Vec<&str> = res3.lines().next().unwrap().split('\t').collect();
+        assert_eq!(cols3[2], "0-2", "CJK UTF-16 span should be 0-2, got: {res3}");
+
+        // Surrogate-pair emoji (🚀 = 2 UTF-16 code units, space = 1 -> "rocket" starts at UTF-16 index 3!)
+        let len4 = run_search_into(&mut s, "rocket", 5);
+        let res4 = std::str::from_utf8(&s.result_buf[..len4]).unwrap();
+        let cols4: Vec<&str> = res4.lines().next().unwrap().split('\t').collect();
+        assert_eq!(cols4[2], "3-9", "Emoji prefix UTF-16 span should be 3-9, got: {res4}");
+
+        // Frecency boost lifts #2 ("google docs", boost=90) cleanly above unboosted tie
+        let len5 = run_search_into(&mut s, "doc", 5);
+        let res5 = std::str::from_utf8(&s.result_buf[..len5]).unwrap();
+        assert!(res5.starts_with("2\t"), "Expected boosted #2 first, got: {res5}");
 
         // 1500-byte multi-byte CJK query must truncate cleanly on UTF-8 char boundary
         let huge_cjk = "東".repeat(500);
@@ -779,7 +993,20 @@ mod tests {
     }
 
     #[test]
-    fn test_alloc_caps_and_bounds() {
+    fn test_set_entry_boost_and_alloc_caps() {
+        let tsv = "a\talpha docs\thttps://a.example\twork\t0\nb\tbeta docs\thttps://b.example\twork\t0";
+        unsafe {
+            assert_eq!(index_bookmarks(tsv.as_ptr(), tsv.len()), 2);
+            let id_b = b"b";
+            assert_eq!(set_entry_boost(id_b.as_ptr(), id_b.len(), 110), 1);
+            let missing = b"nope";
+            assert_eq!(set_entry_boost(missing.as_ptr(), missing.len(), 50), 0);
+            let q = b"docs";
+            let out_len = search_bookmarks(q.as_ptr(), q.len(), 5);
+            let out = std::str::from_utf8(slice::from_raw_parts(result_ptr(), out_len)).unwrap();
+            assert!(out.starts_with("b\t"), "Boosted b should rank first, got: {out}");
+        }
+
         assert!(alloc(0).is_null());
         assert!(alloc(MAX_ALLOC_BYTES + 1).is_null());
         let ptr = alloc(64);

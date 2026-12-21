@@ -249,6 +249,17 @@ export class HoverIntentController {
       if (inZone) {
         this.clearCloseTimer();
         this.state = "visible";
+      } else if (
+        this.state === "visible" &&
+        !this.pointerInsideBar &&
+        !this.pinned &&
+        !this.hasActiveLocks()
+      ) {
+        const effectiveBarBand =
+          (Math.max(this.settings.barHeightPx, this.settings.iconSizePx + 12) + 22) / this.zoom;
+        if (sample.clientY > effectiveBarBand) {
+          this.scheduleClose();
+        }
       }
       return;
     }
@@ -313,6 +324,13 @@ export class HoverIntentController {
     if (this.state === "arming") {
       this.clearArmTimer();
       this.state = "hidden";
+    } else if (
+      this.state === "visible" &&
+      !this.pointerInsideBar &&
+      !this.pinned &&
+      !this.hasActiveLocks()
+    ) {
+      this.scheduleClose();
     }
   }
 

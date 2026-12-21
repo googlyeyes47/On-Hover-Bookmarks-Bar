@@ -4,12 +4,20 @@ import {
   extractHostname,
   firstGrapheme,
   isSafeHttpUrl,
+  MAX_OPEN_ALL_TABS,
   normalizeHostnameInput,
+  resolveClickDisposition,
   resolveSiteRule,
   resolveSiteRuleDetailed,
+  sanitizeAccentHex,
   sanitizeSettings,
 } from "../../src/shared/defaults";
-import { accessibleMonogramLightness, whiteContrastOnHsl } from "../../src/shared/dom";
+import {
+  ACCENT_PRESET_OPTIONS,
+  accessibleMonogramLightness,
+  deriveAccentTokens,
+  whiteContrastOnHsl,
+} from "../../src/shared/dom";
 
 describe("Settings sanitization, security validators & per-site rules", () => {
   it("clamps out-of-range values, strips ports, rejects prototype keys, and falls back on invalid enums", () => {
@@ -20,6 +28,19 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       barHeightPx: 90,
       visualStyle: "glass",
       density: "icon-only",
+      barLayout: "floating",
+      shadowPreset: "glow",
+      accentPreset: "custom",
+      accentCustomHex: "red; background:url(javascript:alert(1))",
+      glassBlurPx: 99,
+      glassOpacityPct: 10,
+      cornerRadiusPx: -4,
+      fontSizePx: 25,
+      iconSizePx: 8,
+      bulkOpenWarnThreshold: 1,
+      defaultClickAction: "background",
+      tooltipMode: "title-only",
+      quickBookmarkMode: "choose-folder",
       siteRules: {
         "https://Figma.COM:443/files": "disabled",
         "example.com": "default",
@@ -35,7 +56,28 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     expect(clean.barHeightPx).toBe(44);
     expect(clean.visualStyle).toBe("glass");
     expect(clean.density).toBe("icon-only");
+    expect(clean.barLayout).toBe("floating");
+    expect(clean.shadowPreset).toBe("glow");
+    expect(clean.accentPreset).toBe("custom");
+    expect(clean.accentCustomHex).toBe("#1a73e8");
+    expect(clean.glassBlurPx).toBe(32);
+    expect(clean.glassOpacityPct).toBe(55);
+    expect(clean.cornerRadiusPx).toBe(0);
+    expect(clean.fontSizePx).toBe(15);
+    expect(clean.iconSizePx).toBe(14);
+    expect(clean.bulkOpenWarnThreshold).toBe(3);
+    expect(clean.defaultClickAction).toBe("background");
+    expect(clean.tooltipMode).toBe("title-only");
+    expect(clean.quickBookmarkMode).toBe("choose-folder");
     expect(clean.siteRules).toEqual({ "figma.com": "disabled" });
+
+    // bulkOpenWarnThreshold === 0 disables warning; > MAX_OPEN_ALL_TABS clamps to 50
+    expect(sanitizeSettings({ bulkOpenWarnThreshold: 0 }).bulkOpenWarnThreshold).toBe(0);
+    expect(sanitizeSettings({ bulkOpenWarnThreshold: 999 }).bulkOpenWarnThreshold).toBe(
+      MAX_OPEN_ALL_TABS,
+    );
+    expect(sanitizeAccentHex("#ABC")).toBe("#aabbcc");
+    expect(sanitizeAccentHex(" #0F8A5F ")).toBe("#0f8a5f");
   });
 
   it("enforces strict http/https URL scheme allowlist (SEC-01 & SEC-06)", () => {
@@ -125,5 +167,54 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       const contrast = whiteContrastOnHsl(hue, 64, lightness);
       expect(contrast).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("guarantees WCAG 2.1 AA contrast across all 7 accent presets and extreme custom hexes in light & dark", () => {
+    for (const preset of ACCENT_PRESET_OPTIONS) {
+      for (const isDark of [false, true]) {
+        const t = deriveAccentTokens(preset.id, "#1a73e8", isDark);
+        expect(t.fgContrast).toBeGreaterThanOrEqual(4.5);
+        expect(t.textContrast).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const extremeHexes = [
+      "#000000",
+      "#ffffff",
+      "#ffff00",
+      "#00ff00",
+      "#ff0000",
+      "#0000ff",
+      "#808080",
+      "#767676",
+      "#ff69b4",
+      "#00e5ff",
+      "#1a73e8",
+    ];
+    for (const hex of extremeHexes) {
+      for (const isDark of [false, true]) {
+        const t = deriveAccentTokens("custom", hex, isDark);
+        expect(t.fgContrast).toBeGreaterThanOrEqual(4.5);
+        expect(t.textContrast).toBeGreaterThanOrEqual(4.65);
+      }
+    }
+  });
+
+  it("resolves click dispositions with smart Ctrl/Cmd inversion", () => {
+    const plain = { button: 0, ctrlKey: false, metaKey: false, shiftKey: false };
+    const ctrl = { button: 0, ctrlKey: true, metaKey: false, shiftKey: false };
+    const ctrlShift = { button: 0, ctrlKey: true, metaKey: false, shiftKey: true };
+    const shift = { button: 0, ctrlKey: false, metaKey: false, shiftKey: true };
+    const middle = { button: 1, ctrlKey: false, metaKey: false, shiftKey: false };
+
+    expect(resolveClickDisposition(plain, "current")).toBe("current");
+    expect(resolveClickDisposition(ctrl, "current")).toBe("background");
+    expect(resolveClickDisposition(ctrlShift, "current")).toBe("foreground");
+    expect(resolveClickDisposition(shift, "current")).toBe("window");
+    expect(resolveClickDisposition(middle, "current")).toBe("background");
+
+    // When default is background/foreground, Ctrl/Cmd inverts cleanly to current tab
+    expect(resolveClickDisposition(plain, "background")).toBe("background");
+    expect(resolveClickDisposition(ctrl, "background")).toBe("current");
+    expect(resolveClickDisposition(ctrlShift, "foreground")).toBe("background");
   });
 });

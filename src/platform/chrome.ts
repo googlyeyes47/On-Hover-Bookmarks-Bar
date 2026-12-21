@@ -1,11 +1,11 @@
-import { isSafeHttpUrl } from "../shared/defaults";
-import type { OpenDisposition, Settings, UndoSnapshot } from "../shared/types";
+import { isSafeHttpUrl, MAX_OPEN_ALL_TABS } from "../shared/defaults";
+import type { FrecencyRecord, OpenDisposition, Settings, UndoSnapshot } from "../shared/types";
 import type { OpenUrlsResult, PlatformAdapter, RawBookmarkNode } from "./adapter";
 
 const SETTINGS_KEY = "hoverbar_settings_v1";
 const SETTINGS_META_KEY = "hoverbar_settings_saved_at_v1";
 const UNDO_SESSION_KEY = "hoverbar_undo_snapshots_v1";
-const MAX_OPEN_ALL_TABS = 25;
+const FRECENCY_LOCAL_KEY = "hoverbar_frecency_v1";
 const MAX_FAVICON_CACHE = 256;
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -215,6 +215,26 @@ export class ChromePlatformAdapter implements PlatformAdapter {
     }
   }
 
+  async loadFrecency(): Promise<Record<string, FrecencyRecord>> {
+    try {
+      const data = await chrome.storage.local.get(FRECENCY_LOCAL_KEY);
+      const raw = data[FRECENCY_LOCAL_KEY];
+      return raw && typeof raw === "object" && !Array.isArray(raw)
+        ? (raw as Record<string, FrecencyRecord>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async saveFrecency(records: Record<string, FrecencyRecord>): Promise<void> {
+    try {
+      await chrome.storage.local.set({ [FRECENCY_LOCAL_KEY]: records });
+    } catch {
+      // Ignore local quota errors
+    }
+  }
+
   async getTabZoom(tabId: number): Promise<number> {
     try {
       const zoom = await chrome.tabs.getZoom(tabId);
@@ -322,6 +342,15 @@ export class ChromePlatformAdapter implements PlatformAdapter {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async queryTabResponse<T>(tabId: number, message: unknown): Promise<T | null> {
+    try {
+      const res = (await chrome.tabs.sendMessage(tabId, message)) as T | undefined;
+      return res ?? null;
+    } catch {
+      return null;
     }
   }
 }

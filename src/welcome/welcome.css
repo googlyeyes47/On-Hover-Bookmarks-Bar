@@ -1,29 +1,37 @@
 :root {
   color-scheme: light dark;
-  --bg: #f6f8fb;
+  --bg: #f4f6fa;
   --card: #ffffff;
-  --border: rgba(0, 0, 0, 0.11);
-  --text: #1c1e21;
-  --muted: #5f6368;
+  --border: rgba(15, 23, 42, 0.11);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --text: #14171c;
+  --muted: #5b6370;
   --accent: #1a73e8;
   --accent-text: #1558b0;
   --accent-hover: #1765cc;
   --accent-fg: #ffffff;
   --accent-soft: rgba(26, 115, 232, 0.12);
+  --accent-glow: rgba(26, 115, 232, 0.28);
+  --shadow-card: 0 12px 32px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-banner: 0 6px 20px var(--accent-soft);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #17181a;
-    --card: #222428;
+    --bg: #131519;
+    --card: #1d2026;
     --border: rgba(255, 255, 255, 0.12);
-    --text: #e8eaed;
-    --muted: #9aa0a6;
+    --border-strong: rgba(255, 255, 255, 0.2);
+    --text: #eceff4;
+    --muted: #9aa3b2;
     --accent: #8ab4f8;
     --accent-text: #a8c7fa;
     --accent-hover: #aecbfa;
     --accent-fg: #202124;
     --accent-soft: rgba(138, 180, 248, 0.16);
+    --accent-glow: rgba(138, 180, 248, 0.34);
+    --shadow-card: 0 16px 38px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28);
+    --shadow-banner: 0 8px 24px rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -37,6 +45,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
   padding: 56px 20px;
 }
 
@@ -50,32 +59,36 @@ main {
 
 .banner {
   text-align: center;
-  padding: 18px;
+  padding: 18px 20px;
   border-radius: 14px;
   background: var(--accent-soft);
   border: 1px dashed var(--accent);
   color: var(--accent-text);
   font-weight: 600;
+  box-shadow: var(--shadow-banner);
 }
 
 .card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 24px;
+  border-radius: 16px;
+  padding: 26px 28px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  box-shadow: var(--shadow-card);
 }
 
 h1 {
   font-size: 26px;
-  font-weight: 700;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
 h2 {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 650;
+  margin-top: 2px;
 }
 
 p,
@@ -95,11 +108,12 @@ kbd {
   display: inline-block;
   padding: 2px 7px;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
-  font-family: ui-monospace, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
+  box-shadow: 0 1px 0 var(--border);
 }
 
 .actions {
@@ -107,12 +121,15 @@ kbd {
   gap: 10px;
   align-items: center;
   flex-wrap: wrap;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 9px 16px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
@@ -120,6 +137,11 @@ kbd {
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .btn:hover {
@@ -136,9 +158,33 @@ kbd {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-fg);
+  box-shadow: 0 4px 14px var(--accent-glow);
 }
 
 .btn-primary:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .banner,
+  .card,
+  .btn,
+  kbd {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .btn-primary {
+    forced-color-adjust: none;
+    background: Highlight;
+    border: 2px solid Highlight;
+    color: HighlightText;
+  }
 }

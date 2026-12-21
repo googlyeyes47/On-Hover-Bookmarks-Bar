@@ -1,8 +1,27 @@
-import { DEFAULT_SETTINGS, normalizeHostnameInput, sanitizeSettings } from "../shared/defaults";
-import { clearNode, el } from "../shared/dom";
+import HOVER_BAR_CSS from "../content/styles.shadow.css";
+import {
+  CURATED_VISUAL_PRESETS,
+  type CuratedVisualPreset,
+  DEFAULT_SETTINGS,
+  normalizeHostnameInput,
+  sanitizeAccentHex,
+  sanitizeSettings,
+} from "../shared/defaults";
+import {
+  ACCENT_PRESET_OPTIONS,
+  appendQueryHighlightedText,
+  applyAccentTokensToElement,
+  clearNode,
+  createMonogramIcon,
+  deriveAccentTokens,
+  el,
+  svgIcon,
+} from "../shared/dom";
 import type {
+  AccentPreset,
   BgPushEvent,
   BgRequest,
+  BookmarkNode,
   FolderSummary,
   InitStatePayload,
   Settings,
@@ -13,12 +32,203 @@ import type {
 const MAX_IMPORT_BYTES = 256 * 1024;
 const MAX_WORKSPACES = 12;
 
-const SITE_MODE_LABELS: Record<SiteRuleMode, string> = {
-  default: "Default",
-  pinned: "Pinned Open",
-  "modifier-only": "Modifier + Hover",
-  disabled: "Disabled",
+type TabId = "appearance" | "behavior" | "bookmarks" | "workspaces" | "sites" | "backup";
+type PreviewBackdrop = "light" | "dark" | "gradient";
+
+const TAB_ORDER: readonly TabId[] = [
+  "appearance",
+  "behavior",
+  "bookmarks",
+  "workspaces",
+  "sites",
+  "backup",
+];
+
+const SITE_MODE_OPTIONS: ReadonlyArray<readonly [Exclude<SiteRuleMode, "default">, string]> = [
+  ["modifier-only", "Modifier + Hover"],
+  ["disabled", "Disabled"],
+  ["pinned", "Pinned Open"],
+];
+
+const SHADOW_LABELS: Record<Settings["shadowPreset"], string> = {
+  none: "No Shadow",
+  subtle: "Subtle Shadow",
+  elevated: "Elevated Shadow",
+  floating: "Floating Shadow",
+  glow: "Accent Glow",
 };
+
+const LAYOUT_LABELS: Record<Settings["barLayout"], string> = {
+  edge: "Edge",
+  floating: "Floating",
+};
+
+const STYLE_LABELS: Record<Settings["visualStyle"], string> = {
+  native: "Native",
+  glass: "Glass",
+  "high-contrast": "High-Contrast",
+};
+
+const FALLBACK_PREVIEW_ITEMS: readonly BookmarkNode[] = [
+  {
+    id: "preview-gh",
+    parentId: "preview",
+    index: 0,
+    title: "GitHub",
+    url: "https://github.com/",
+    type: "bookmark",
+    hue: 222,
+    monogram: "G",
+  },
+  {
+    id: "preview-docs",
+    parentId: "preview",
+    index: 1,
+    title: "Docs",
+    url: "https://docs.google.com/",
+    type: "bookmark",
+    hue: 206,
+    monogram: "D",
+  },
+  {
+    id: "preview-work",
+    parentId: "preview",
+    index: 2,
+    title: "Work",
+    type: "folder",
+    children: [
+      {
+        id: "preview-work-1",
+        parentId: "preview-work",
+        index: 0,
+        title: "Design System",
+        url: "https://figma.com/",
+        type: "bookmark",
+        hue: 278,
+        monogram: "F",
+      },
+      {
+        id: "preview-work-2",
+        parentId: "preview-work",
+        index: 1,
+        title: "Linear Sprint Board",
+        url: "https://linear.app/",
+        type: "bookmark",
+        hue: 238,
+        monogram: "L",
+      },
+      {
+        id: "preview-work-3",
+        parentId: "preview-work",
+        index: 2,
+        title: "API Reference",
+        url: "https://developer.mozilla.org/",
+        type: "bookmark",
+        hue: 162,
+        monogram: "M",
+      },
+      {
+        id: "preview-work-4",
+        parentId: "preview-work",
+        index: 3,
+        title: "Release Notes",
+        url: "https://github.com/releases",
+        type: "bookmark",
+        hue: 32,
+        monogram: "R",
+      },
+    ],
+  },
+  {
+    id: "preview-mail",
+    parentId: "preview",
+    index: 3,
+    title: "Mail",
+    url: "https://mail.google.com/",
+    type: "bookmark",
+    hue: 8,
+    monogram: "M",
+  },
+  {
+    id: "preview-cal",
+    parentId: "preview",
+    index: 4,
+    title: "Calendar",
+    url: "https://calendar.google.com/",
+    type: "bookmark",
+    hue: 145,
+    monogram: "C",
+  },
+];
+
+/**
+ * Minimal preview positioning helper adopted alongside HOVER_BAR_CSS via Constructable Stylesheets
+ * (100% CSP `style-src 'self'` compliant; reuses all real HOVER_BAR_CSS visual tokens & selectors).
+ */
+const PREVIEW_LAYOUT_CSS = `
+:host {
+  display: block !important;
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 124px !important;
+  z-index: auto !important;
+  pointer-events: auto !important;
+  overflow: visible !important;
+}
+.hb-root[data-preview="true"] {
+  position: relative;
+  width: 100%;
+  min-height: 124px;
+  padding-bottom: 10px;
+}
+.hb-root[data-preview="true"] .hb-preview-clip {
+  position: relative;
+  width: 100%;
+  overflow: visible;
+}
+.hb-root[data-preview="true"] .hb-micro-handle {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.hb-root[data-preview="true"][data-has-handle="true"] .hb-bar {
+  margin-top: 10px;
+}
+.hb-root[data-preview="true"][data-layout="floating"][data-has-handle="true"] .hb-bar {
+  margin-top: 16px;
+}
+.hb-root[data-preview="true"] .hb-bar[data-open="false"] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-108%);
+}
+.hb-root[data-preview="true"] .hb-folder-badge[hidden] {
+  display: none;
+}
+.hb-root[data-preview="true"] .hb-menu {
+  position: absolute;
+  top: calc(var(--hb-height) + 6px);
+  left: var(--hb-preview-menu-left, 12px);
+  z-index: 10;
+}
+.hb-root[data-preview="true"][data-layout="floating"] .hb-menu {
+  top: calc(var(--hb-height) + var(--hb-dock-top, 8px) + 6px);
+}
+.hb-root[data-preview="true"][data-has-handle="true"] .hb-menu {
+  top: calc(var(--hb-height) + 16px);
+}
+.hb-root[data-preview="true"][data-layout="floating"][data-has-handle="true"] .hb-menu {
+  top: calc(var(--hb-height) + 22px);
+}
+.hb-root[data-preview="true"] .hb-menu[hidden] {
+  display: none;
+}
+`;
 
 async function sendBg<T>(req: BgRequest): Promise<T> {
   const res = (await chrome.runtime.sendMessage(req)) as
@@ -26,6 +236,737 @@ async function sendBg<T>(req: BgRequest): Promise<T> {
     | { ok: false; error: string };
   if (!res?.ok) throw new Error(res && "error" in res ? res.error : "RPC error");
   return res.data;
+}
+
+function isTabId(raw: string): raw is TabId {
+  return (TAB_ORDER as readonly string[]).includes(raw);
+}
+
+function matchesPreset(settings: Settings, preset: CuratedVisualPreset): boolean {
+  const keys = Object.keys(preset.patch) as Array<keyof CuratedVisualPreset["patch"]>;
+  for (const key of keys) {
+    if (settings[key] !== preset.patch[key]) return false;
+  }
+  return true;
+}
+
+function selectPreviewItems(rawItems: BookmarkNode[]): BookmarkNode[] {
+  const clean = rawItems.filter((item) => item.type !== "separator");
+  if (clean.length === 0) return Array.from(FALLBACK_PREVIEW_ITEMS);
+
+  const picked = clean.slice(0, 5);
+  const hasFolder = picked.some((item) => item.type === "folder");
+  if (!hasFolder) {
+    const anyFolder = clean.find((item) => item.type === "folder");
+    const fallbackFolder = FALLBACK_PREVIEW_ITEMS[2];
+    const folderToInclude = anyFolder ?? fallbackFolder;
+    if (folderToInclude) {
+      if (picked.length >= 5) {
+        picked[2] = folderToInclude;
+      } else {
+        picked.splice(Math.min(2, picked.length), 0, folderToInclude);
+      }
+    }
+  }
+  return picked;
+}
+
+function createPreviewFavicon(node: BookmarkNode): HTMLElement {
+  const wrap = el("span", { className: "hb-item-icon" });
+  wrap.appendChild(createMonogramIcon(node.monogram || node.title || "•", node.hue ?? 215, 16));
+
+  if (node.faviconData && typeof createImageBitmap === "function") {
+    void (async () => {
+      try {
+        const bin = atob(node.faviconData ?? "");
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        if (!wrap.isConnected || bmp.width === 0) {
+          bmp.close();
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bmp, 0, 0, 32, 32);
+          clearNode(wrap);
+          wrap.appendChild(canvas);
+        }
+        bmp.close();
+      } catch {
+        // Keep monogram fallback cleanly
+      }
+    })();
+  }
+  return wrap;
+}
+
+function makeFolderSvg(): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
+          fill: "currentColor",
+          "fill-opacity": "0.14",
+        },
+      },
+    ],
+    15,
+  );
+}
+
+function makeCheckSvg(size = 12): SVGSVGElement {
+  return svgIcon([{ tag: "polyline", attrs: { points: "20 6 9 17 4 12" } }], size);
+}
+
+function makeTabIcon(tabId: TabId): SVGSVGElement {
+  switch (tabId) {
+    case "appearance":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
+          { tag: "circle", attrs: { cx: "9", cy: "10", r: "1" } },
+          { tag: "circle", attrs: { cx: "15", cy: "10", r: "1" } },
+          { tag: "circle", attrs: { cx: "12", cy: "15", r: "1" } },
+        ],
+        15,
+      );
+    case "behavior":
+      return svgIcon([{ attrs: { d: "M13 2L3 14h9l-1 8 10-12h-9l1-8z" } }], 15);
+    case "bookmarks":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
+            },
+          },
+        ],
+        15,
+      );
+    case "workspaces":
+      return makeFolderSvg();
+    case "sites":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
+          { tag: "line", attrs: { x1: "3", y1: "12", x2: "21", y2: "12" } },
+          {
+            attrs: {
+              d: "M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
+            },
+          },
+        ],
+        15,
+      );
+    case "backup":
+      return svgIcon(
+        [
+          { attrs: { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" } },
+          { tag: "polyline", attrs: { points: "7 10 12 15 17 10" } },
+          { tag: "line", attrs: { x1: "12", y1: "15", x2: "12", y2: "3" } },
+        ],
+        15,
+      );
+  }
+}
+
+interface SearchableRow {
+  panelId: TabId;
+  cardEl: HTMLElement;
+  rowEl: HTMLElement;
+  labelEl: HTMLElement;
+  originalLabel: string;
+  descEl: HTMLElement | null;
+  originalDesc: string;
+  keywords: string;
+}
+
+interface SearchableCardMeta {
+  panelId: TabId;
+  cardEl: HTMLElement;
+  staticKeywords: string;
+}
+
+interface LivePreviewController {
+  cardEl: HTMLElement;
+  update: (s: Settings) => void;
+  replayReveal: (s: Settings) => void;
+}
+
+function createLivePreview(
+  initialItems: BookmarkNode[],
+  getPrefersDark: () => boolean,
+  getReducedMotion: () => boolean,
+  getCurrentSettings: () => Settings,
+): LivePreviewController {
+  let backdrop: PreviewBackdrop = getPrefersDark() ? "dark" : "light";
+  let collapsed = false;
+  let previewPinned = false;
+  let openFolderId: string | null = null;
+  let openFolderAnchor: HTMLButtonElement | null = null;
+  let revealRaf1: number | null = null;
+  let revealRaf2: number | null = null;
+
+  const summaryEl = el("span", {
+    className: "preview-summary",
+    text: "Live Preview · Edge · Native · Elevated Shadow",
+  });
+
+  const stageWrap = el("div", {
+    className: "preview-stage-wrap",
+    id: "hb-preview-stage",
+    dataset: { backdrop },
+  });
+
+  // Rich faux webpage header + cards underneath the live Shadow DOM bar
+  const fauxBackdrop = el(
+    "div",
+    { className: "preview-backdrop", attrs: { "aria-hidden": "true" } },
+    el(
+      "div",
+      { className: "faux-nav" },
+      el("span", { className: "faux-logo" }),
+      el(
+        "div",
+        { className: "faux-nav-links" },
+        el("span", { className: "faux-pill" }),
+        el("span", { className: "faux-pill" }),
+        el("span", { className: "faux-pill" }),
+      ),
+    ),
+    el(
+      "div",
+      { className: "faux-cards" },
+      el(
+        "div",
+        { className: "faux-card" },
+        el("span", { className: "faux-line" }),
+        el("span", { className: "faux-line-short" }),
+      ),
+      el(
+        "div",
+        { className: "faux-card" },
+        el("span", { className: "faux-line" }),
+        el("span", { className: "faux-line-short" }),
+      ),
+      el(
+        "div",
+        { className: "faux-card" },
+        el("span", { className: "faux-line" }),
+        el("span", { className: "faux-line-short" }),
+      ),
+    ),
+  );
+
+  const shadowHost = el("div", { className: "preview-shadow-host" });
+  stageWrap.appendChild(fauxBackdrop);
+  stageWrap.appendChild(shadowHost);
+
+  const shadow = shadowHost.attachShadow({ mode: "open" });
+  const baseSheet = new CSSStyleSheet();
+  baseSheet.replaceSync(HOVER_BAR_CSS);
+  const previewSheet = new CSSStyleSheet();
+  previewSheet.replaceSync(PREVIEW_LAYOUT_CSS);
+  shadow.adoptedStyleSheets = [baseSheet, previewSheet];
+
+  const previewRoot = el("div", {
+    className: "hb-root",
+    dataset: {
+      preview: "true",
+      theme: "light",
+      layout: "edge",
+      style: "native",
+      shadow: "elevated",
+    },
+  });
+
+  const microHandle = el("button", {
+    className: "hb-micro-handle",
+    type: "button",
+    title: "Micro-Grip Handle preview",
+    attrs: { "aria-label": "Preview micro-grip handle" },
+  });
+
+  const workspaceBtn = el(
+    "button",
+    {
+      className: "hb-workspace-btn",
+      type: "button",
+      attrs: { "aria-label": "Preview workspace switcher" },
+    },
+    el("span", { text: "Bar" }),
+    svgIcon([{ tag: "polyline", attrs: { points: "6 9 12 15 18 9" } }], 11),
+  );
+
+  const itemsTrack = el("div", { className: "hb-items" });
+
+  const searchBtn = el(
+    "button",
+    {
+      className: "hb-icon-btn",
+      type: "button",
+      title: "Search bookmarks (/)",
+      attrs: { "aria-label": "Preview inline search" },
+    },
+    svgIcon(
+      [
+        { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
+        { tag: "line", attrs: { x1: "20", y1: "20", x2: "16.65", y2: "16.65" } },
+      ],
+      14,
+    ),
+  );
+
+  const quickBookmarkBtn = el(
+    "button",
+    {
+      className: "hb-icon-btn",
+      type: "button",
+      title: "Quick bookmark (+)",
+      attrs: { "aria-label": "Preview quick bookmark" },
+    },
+    svgIcon(
+      [
+        { tag: "line", attrs: { x1: "12", y1: "5", x2: "12", y2: "19" } },
+        { tag: "line", attrs: { x1: "5", y1: "12", x2: "19", y2: "12" } },
+      ],
+      14,
+    ),
+  );
+
+  const pinOutlineSvg = svgIcon(
+    [
+      {
+        attrs: {
+          d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
+        },
+      },
+    ],
+    14,
+  );
+  const pinFilledSvg = svgIcon(
+    [
+      {
+        attrs: {
+          d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
+          fill: "currentColor",
+        },
+      },
+    ],
+    14,
+  );
+
+  const pinBtn = el(
+    "button",
+    {
+      className: "hb-icon-btn",
+      type: "button",
+      title: "Click to preview Pinned state",
+      attrs: { "aria-label": "Toggle preview pin state", "aria-pressed": "false" },
+    },
+    pinOutlineSvg,
+  );
+
+  const actionsCluster = el(
+    "div",
+    { className: "hb-actions" },
+    searchBtn,
+    quickBookmarkBtn,
+    pinBtn,
+  );
+  const gripStrip = el("div", { className: "hb-grip-strip", attrs: { "aria-hidden": "true" } });
+
+  const barEl = el(
+    "div",
+    {
+      className: "hb-bar",
+      dataset: { open: "true", pinned: "false" },
+      attrs: { role: "toolbar", "aria-label": "Live Hover Bar preview" },
+    },
+    workspaceBtn,
+    itemsTrack,
+    actionsCluster,
+    gripStrip,
+  );
+
+  const dropdownMenu = el("div", {
+    className: "hb-menu",
+    attrs: { role: "menu", "aria-label": "Preview folder menu", hidden: "" },
+  });
+
+  const clipWrap = el("div", { className: "hb-preview-clip" }, microHandle, barEl, dropdownMenu);
+  previewRoot.appendChild(clipWrap);
+  shadow.appendChild(previewRoot);
+
+  // Build preview bookmark & folder items
+  const previewNodes = selectPreviewItems(initialItems);
+  const folderBadges: HTMLElement[] = [];
+  const folderButtons = new Map<string, HTMLButtonElement>();
+
+  const positionPreviewMenu = (anchorBtn: HTMLButtonElement) => {
+    const clipRect = clipWrap.getBoundingClientRect();
+    const anchorRect = anchorBtn.getBoundingClientRect();
+    const menuWidth = Math.max(dropdownMenu.offsetWidth || 210, 196);
+    const maxLeft = Math.max(8, clipWrap.clientWidth - menuWidth - 8);
+    const left = Math.max(8, Math.min(Math.round(anchorRect.left - clipRect.left), maxLeft));
+    dropdownMenu.style.setProperty("--hb-preview-menu-left", `${left}px`);
+  };
+
+  const closePreviewFolder = () => {
+    openFolderId = null;
+    openFolderAnchor = null;
+    dropdownMenu.hidden = true;
+    for (const btn of folderButtons.values()) {
+      btn.dataset.menuOpen = "false";
+      btn.setAttribute("aria-expanded", "false");
+    }
+  };
+
+  const openPreviewFolder = (folder: BookmarkNode, anchorBtn: HTMLButtonElement) => {
+    if (openFolderId === folder.id) {
+      closePreviewFolder();
+      return;
+    }
+    closePreviewFolder();
+    openFolderId = folder.id;
+    openFolderAnchor = anchorBtn;
+    anchorBtn.dataset.menuOpen = "true";
+    anchorBtn.setAttribute("aria-expanded", "true");
+
+    clearNode(dropdownMenu);
+    const children =
+      folder.children && folder.children.length > 0
+        ? folder.children.slice(0, 5)
+        : (FALLBACK_PREVIEW_ITEMS[2]?.children ?? []);
+
+    for (const child of children) {
+      if (child.type === "separator") {
+        dropdownMenu.appendChild(el("div", { className: "hb-menu-sep" }));
+        continue;
+      }
+      const iconWrap =
+        child.type === "folder"
+          ? el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, makeFolderSvg())
+          : createPreviewFavicon(child);
+
+      let hostSub = "";
+      if (child.url) {
+        try {
+          hostSub = new URL(child.url).hostname;
+        } catch {
+          hostSub = "";
+        }
+      }
+
+      const menuItem = el(
+        "button",
+        {
+          className: "hb-menu-item",
+          type: "button",
+          attrs: { role: "menuitem" },
+          on: { click: () => closePreviewFolder() },
+        },
+        iconWrap,
+        el(
+          "span",
+          { className: "hb-menu-item-text" },
+          child.title || "Untitled",
+          hostSub ? el("span", { className: "hb-menu-item-sub", text: hostSub }) : null,
+        ),
+      );
+      dropdownMenu.appendChild(menuItem);
+    }
+
+    // Position dropdown accurately under the clicked folder button in both Edge & Floating layouts
+    dropdownMenu.hidden = false;
+    positionPreviewMenu(anchorBtn);
+  };
+
+  for (const node of previewNodes) {
+    if (node.type === "folder") {
+      const childCount =
+        node.children && node.children.length > 0
+          ? node.children.filter((c) => c.type !== "separator").length
+          : 4;
+      const badge = el("span", {
+        className: "hb-folder-badge",
+        text: String(childCount),
+      });
+      folderBadges.push(badge);
+
+      const folderBtn = el(
+        "button",
+        {
+          className: "hb-item",
+          type: "button",
+          dataset: { kind: "folder", menuOpen: "false" },
+          title: `Click to preview "${node.title}" dropdown & L2 shadow`,
+          attrs: { "aria-haspopup": "menu", "aria-expanded": "false" },
+        },
+        el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, makeFolderSvg()),
+        el("span", { className: "hb-item-label", text: node.title || "Folder" }),
+        badge,
+      );
+      folderBtn.addEventListener("click", () => openPreviewFolder(node, folderBtn));
+      folderButtons.set(node.id, folderBtn);
+      itemsTrack.appendChild(folderBtn);
+    } else {
+      const bmBtn = el(
+        "button",
+        {
+          className: "hb-item",
+          type: "button",
+          dataset: { kind: "bookmark" },
+          title: node.url ? `${node.title}\n${node.url}` : node.title,
+          on: { click: () => closePreviewFolder() },
+        },
+        createPreviewFavicon(node),
+        el("span", { className: "hb-item-label", text: node.title || "Bookmark" }),
+      );
+      itemsTrack.appendChild(bmBtn);
+    }
+  }
+
+  const syncPinUi = () => {
+    barEl.dataset.pinned = previewPinned ? "true" : "false";
+    pinBtn.dataset.active = previewPinned ? "true" : "false";
+    pinBtn.setAttribute("aria-pressed", previewPinned ? "true" : "false");
+    clearNode(pinBtn);
+    pinBtn.appendChild(previewPinned ? pinFilledSvg : pinOutlineSvg);
+  };
+
+  pinBtn.addEventListener("click", () => {
+    previewPinned = !previewPinned;
+    syncPinUi();
+  });
+
+  barEl.addEventListener("dblclick", (ev) => {
+    if (ev.target === barEl || ev.target === itemsTrack || ev.target === gripStrip) {
+      previewPinned = !previewPinned;
+      syncPinUi();
+    }
+  });
+
+  // Close preview dropdown when clicking outside preview host
+  document.addEventListener("pointerdown", (ev) => {
+    if (!openFolderId) return;
+    if (!ev.composedPath().includes(shadowHost)) {
+      closePreviewFolder();
+    }
+  });
+
+  // Backdrop Switcher radiogroup
+  const backdropOpts: ReadonlyArray<readonly [PreviewBackdrop, string]> = [
+    ["light", "Light Page"],
+    ["dark", "Dark Page"],
+    ["gradient", "Gradient"],
+  ];
+  const backdropBtns = new Map<PreviewBackdrop, HTMLButtonElement>();
+  const setBackdrop = (next: PreviewBackdrop) => {
+    backdrop = next;
+    stageWrap.dataset.backdrop = next;
+    for (const [id, btn] of backdropBtns) {
+      const selected = id === next;
+      btn.setAttribute("aria-checked", selected ? "true" : "false");
+      btn.tabIndex = selected ? 0 : -1;
+    }
+  };
+
+  const backdropGroup = el("div", {
+    className: "backdrop-switcher",
+    attrs: { role: "radiogroup", "aria-label": "Preview webpage backdrop" },
+  });
+
+  for (const [id, label] of backdropOpts) {
+    const selected = id === backdrop;
+    const btn = el("button", {
+      className: "backdrop-btn",
+      type: "button",
+      text: label,
+      attrs: {
+        role: "radio",
+        "aria-checked": selected ? "true" : "false",
+        tabindex: selected ? "0" : "-1",
+      },
+      on: { click: () => setBackdrop(id) },
+    });
+    btn.addEventListener("keydown", (ev) => {
+      const idx = backdropOpts.findIndex(([optId]) => optId === id);
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (idx + 1) % backdropOpts.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (idx - 1 + backdropOpts.length) % backdropOpts.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = backdropOpts.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = backdropOpts[nextIdx];
+        if (nextOpt) {
+          setBackdrop(nextOpt[0]);
+          backdropBtns.get(nextOpt[0])?.focus();
+        }
+      }
+    });
+    backdropBtns.set(id, btn);
+    backdropGroup.appendChild(btn);
+  }
+
+  const replayReveal = (s: Settings) => {
+    if (collapsed) {
+      collapsed = false;
+      stageWrap.hidden = false;
+      previewCard.dataset.collapsed = "false";
+      collapseBtn.setAttribute("aria-expanded", "true");
+      collapseBtn.textContent = "Collapse";
+    }
+    closePreviewFolder();
+    if (revealRaf1 !== null) {
+      cancelAnimationFrame(revealRaf1);
+      revealRaf1 = null;
+    }
+    if (revealRaf2 !== null) {
+      cancelAnimationFrame(revealRaf2);
+      revealRaf2 = null;
+    }
+    if (getReducedMotion()) {
+      barEl.dataset.open = "true";
+      return;
+    }
+    const animMs = Math.max(0, s.animationMs);
+    previewRoot.style.setProperty("--hb-anim", "0ms");
+    barEl.dataset.open = "false";
+    revealRaf1 = requestAnimationFrame(() => {
+      revealRaf1 = null;
+      revealRaf2 = requestAnimationFrame(() => {
+        revealRaf2 = null;
+        previewRoot.style.setProperty("--hb-anim", `${animMs}ms`);
+        barEl.dataset.open = "true";
+      });
+    });
+  };
+
+  const testRevealBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: { click: () => replayReveal(getCurrentSettings()) },
+    },
+    svgIcon([{ tag: "polygon", attrs: { points: "6 4 20 12 6 20 6 4" } }], 11),
+    "Test Reveal",
+  );
+
+  const collapseBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Collapse",
+    attrs: { "aria-expanded": "true", "aria-controls": "hb-preview-stage" },
+    on: {
+      click: () => {
+        collapsed = !collapsed;
+        stageWrap.hidden = collapsed;
+        previewCard.dataset.collapsed = collapsed ? "true" : "false";
+        collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
+        if (collapsed) closePreviewFolder();
+      },
+    },
+  });
+
+  const previewCard = el(
+    "section",
+    {
+      className: "preview-card",
+      dataset: { collapsed: "false" },
+      attrs: { "aria-label": "Live interactive Hover Bar preview" },
+    },
+    el(
+      "div",
+      { className: "preview-head" },
+      el(
+        "div",
+        { className: "preview-meta" },
+        el("span", { className: "preview-live-dot" }),
+        summaryEl,
+      ),
+      el("div", { className: "preview-controls" }, backdropGroup, testRevealBtn, collapseBtn),
+    ),
+    stageWrap,
+  );
+
+  const update = (s: Settings) => {
+    const isDarkBar = s.themeMode === "dark" || (s.themeMode === "auto" && getPrefersDark());
+    const accentTokens = deriveAccentTokens(s.accentPreset, s.accentCustomHex, isDarkBar);
+
+    // Exact attribute parity with HoverBarUI.applyAppearance() in src/content/bar-ui.ts
+    previewRoot.dataset.preview = "true";
+    previewRoot.dataset.theme = isDarkBar ? "dark" : "light";
+    previewRoot.dataset.style = s.visualStyle;
+    previewRoot.dataset.layout = s.barLayout;
+    previewRoot.dataset.shadow = s.shadowPreset;
+    previewRoot.dataset.tint = String(s.glassTint);
+    previewRoot.dataset.density = s.density;
+    previewRoot.dataset.align = s.barAlignment;
+    previewRoot.dataset.overflowMode = s.overflowMode;
+    previewRoot.dataset.motion = s.animationMs === 0 ? "off" : "on";
+
+    const showHandle = s.showMicroHandle || s.triggerMode === "micro-handle";
+    previewRoot.dataset.hasHandle = showHandle ? "true" : "false";
+    microHandle.hidden = !showHandle;
+
+    // Exact CSS custom property parity with HoverBarUI.applyAppearance()
+    const bgAlpha = Math.max(0.55, Math.min(0.98, s.glassOpacityPct / 100));
+    const menuAlpha = Math.min(0.98, Math.round((bgAlpha + 0.07) * 100) / 100);
+    const fontSize = s.fontSizePx;
+    const lineHeight = fontSize + 4;
+    const subFontSize = Math.max(10, fontSize - 2);
+
+    previewRoot.style.setProperty("--hb-blur", `${s.glassBlurPx}px`);
+    previewRoot.style.setProperty("--hb-bg-alpha", String(bgAlpha));
+    previewRoot.style.setProperty("--hb-menu-alpha", String(menuAlpha));
+    previewRoot.style.setProperty("--hb-radius", `${s.cornerRadiusPx}px`);
+    previewRoot.style.setProperty("--hb-border-w", s.showHairlineBorder ? "1px" : "0px");
+    previewRoot.style.setProperty("--hb-font-size", `${fontSize}px`);
+    previewRoot.style.setProperty("--hb-line-height", `${lineHeight}px`);
+    previewRoot.style.setProperty("--hb-font-size-sub", `${subFontSize}px`);
+    previewRoot.style.setProperty("--hb-icon-size", `${s.iconSizePx}px`);
+    previewRoot.style.setProperty("--hb-height", `${s.barHeightPx}px`);
+    previewRoot.style.setProperty("--hb-anim", `${s.animationMs}ms`);
+    applyAccentTokensToElement(previewRoot, accentTokens, "--hb-");
+
+    workspaceBtn.hidden = !s.showWorkspaceSwitcher;
+    searchBtn.hidden = !s.showSearchButton;
+    quickBookmarkBtn.hidden = !s.showQuickBookmarkButton;
+    pinBtn.hidden = !s.showPinButton;
+
+    for (const badge of folderBadges) {
+      badge.hidden = !s.showFolderBadges;
+    }
+
+    if (openFolderAnchor && !dropdownMenu.hidden) {
+      const anchor = openFolderAnchor;
+      requestAnimationFrame(() => {
+        if (openFolderAnchor === anchor && !dropdownMenu.hidden) {
+          positionPreviewMenu(anchor);
+        }
+      });
+    }
+
+    summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${SHADOW_LABELS[s.shadowPreset]}`;
+  };
+
+  return { cardEl: previewCard, update, replayReveal };
 }
 
 async function initOptions(): Promise<void> {
@@ -51,18 +992,22 @@ async function initOptions(): Promise<void> {
   let initState: InitStatePayload;
   let folders: FolderSummary[];
   let confirmResetPending = false;
+  let confirmResetTimer: number | null = null;
   let folderFilterText = "";
+  let wsSelectedOnly = false;
   let patchQueue: Promise<void> = Promise.resolve();
   let controlCounter = 0;
   let localWriteInFlight = 0;
   let lastLocalSettingsJson = "";
+
+  const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
+  const reducedMotionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const runLocalSave = async <T>(fn: () => Promise<T>): Promise<T> => {
     localWriteInFlight++;
     try {
       return await fn();
     } finally {
-      // Keep the echo guard briefly so an async broadcast arriving right after resolution is ignored
       window.setTimeout(() => {
         localWriteInFlight = Math.max(0, localWriteInFlight - 1);
       }, 250);
@@ -71,7 +1016,7 @@ async function initOptions(): Promise<void> {
 
   try {
     const settingsRes = await sendBg<SettingsWithZoom>({ type: "GET_SETTINGS" });
-    settings = settingsRes.settings;
+    settings = sanitizeSettings(settingsRes.settings);
     initState = await sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: "" });
     folders = await sendBg<FolderSummary[]>({ type: "GET_ALL_FOLDERS" });
   } catch (err) {
@@ -87,16 +1032,40 @@ async function initOptions(): Promise<void> {
     return;
   }
 
-  // Serialize patches so rapid clicks never clobber each other (M5)
-  const patch = (partial: Partial<Settings>, rerender = false): Promise<void> => {
+  // Sync the Options UI's own accent tokens so the page reflects the user's chosen accent live
+  const syncPageAccent = (s: Settings) => {
+    const tokens = deriveAccentTokens(s.accentPreset, s.accentCustomHex, darkMedia.matches);
+    applyAccentTokensToElement(document.documentElement, tokens, "--");
+  };
+  syncPageAccent(settings);
+
+  // Zero-teardown sync registries
+  const syncControlFns: Array<(s: Settings, force: boolean) => void> = [];
+  const searchableRows: SearchableRow[] = [];
+  const searchableCards: SearchableCardMeta[] = [];
+
+  const preview = createLivePreview(
+    initState.items,
+    () => darkMedia.matches,
+    () => reducedMotionMedia.matches,
+    () => settings,
+  );
+
+  let syncAllControls = (_s: Settings, _force = false) => {};
+
+  // Serialize patches so rapid interactions never clobber each other
+  const patch = (partial: Partial<Settings>, toastMsg = "Saved"): Promise<void> => {
+    settings = sanitizeSettings({ ...settings, ...partial });
+    syncAllControls(settings, false);
+
     patchQueue = patchQueue
       .then(async () => {
-        settings = await runLocalSave(() =>
-          sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: partial }),
+        settings = sanitizeSettings(
+          await runLocalSave(() => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: partial })),
         );
         lastLocalSettingsJson = JSON.stringify(settings);
-        flash("Saved");
-        if (rerender) render();
+        syncAllControls(settings, false);
+        flash(toastMsg);
       })
       .catch((err) => {
         flash(err instanceof Error ? err.message : "Could not save settings");
@@ -104,7 +1073,7 @@ async function initOptions(): Promise<void> {
     return patchQueue;
   };
 
-  // Sync UI if settings are changed externally (from popup or another tab) without stealing focus during own edits
+  // Sync UI if settings are changed externally (popup or another tab) without tearing down focus/scroll
   chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
     if (sender.id !== chrome.runtime.id || !msg || typeof msg !== "object") return;
     const push = msg as BgPushEvent;
@@ -116,16 +1085,226 @@ async function initOptions(): Promise<void> {
         return;
       }
       settings = next;
-      render();
+      syncAllControls(settings, false);
     }
   });
 
+  darkMedia.addEventListener("change", () => {
+    syncPageAccent(settings);
+    preview.update(settings);
+    syncAllControls(settings, false);
+  });
+
+  reducedMotionMedia.addEventListener("change", () => {
+    syncAllControls(settings, false);
+  });
+
+  // ============================================================================
+  // 1. Sidebar Shell (Brand, Search, 6 Tabs with Live Badges, Playground Footer)
+  // ============================================================================
+  const initialHash = window.location.hash.replace(/^#/, "");
+  let activeTab: TabId = isTabId(initialHash) ? initialHash : "appearance";
+
+  const wsTabBadge = el("span", {
+    className: "tab-badge",
+    text: `${settings.workspaceFolderIds.length}/${MAX_WORKSPACES}`,
+  });
+  const sitesTabBadge = el("span", {
+    className: "tab-badge",
+    text: String(Object.keys(settings.siteRules).length),
+  });
+
+  const tabDefinitions: ReadonlyArray<{ id: TabId; label: string; badge?: HTMLElement }> = [
+    { id: "appearance", label: "Appearance & Shadows" },
+    { id: "behavior", label: "Behavior & Triggers" },
+    { id: "bookmarks", label: "Bookmarks & Actions" },
+    { id: "workspaces", label: "Workspaces & Folders", badge: wsTabBadge },
+    { id: "sites", label: "Per-Site Rules", badge: sitesTabBadge },
+    { id: "backup", label: "Backup & Shortcuts" },
+  ];
+
+  const tabButtons = new Map<TabId, HTMLButtonElement>();
+  const tabPanels = new Map<TabId, HTMLElement>();
+
+  const searchInput = el("input", {
+    className: "sidebar-search",
+    type: "search",
+    attrs: {
+      placeholder: "Filter settings…",
+      "aria-label": "Filter settings",
+      autocomplete: "off",
+    },
+  }) as HTMLInputElement;
+
+  const searchWrap = el(
+    "div",
+    { className: "sidebar-search-wrap", dataset: { hasValue: "false" } },
+    el(
+      "span",
+      { className: "sidebar-search-icon" },
+      svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
+          { tag: "line", attrs: { x1: "20", y1: "20", x2: "16.65", y2: "16.65" } },
+        ],
+        14,
+      ),
+    ),
+    searchInput,
+    el("span", { className: "sidebar-search-kbd", text: "/", attrs: { "aria-hidden": "true" } }),
+  );
+
+  const setActiveTab = (tabId: TabId, updateHash = true) => {
+    activeTab = tabId;
+    for (const [id, btn] of tabButtons) {
+      const selected = id === tabId;
+      btn.setAttribute("aria-selected", selected ? "true" : "false");
+      btn.tabIndex = selected ? 0 : -1;
+    }
+    for (const [id, panel] of tabPanels) {
+      panel.hidden = id !== tabId;
+    }
+    if (updateHash && window.location.hash !== `#${tabId}`) {
+      window.history.replaceState(null, "", `#${tabId}`);
+    }
+  };
+
+  window.addEventListener("hashchange", () => {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (isTabId(hash) && hash !== activeTab) {
+      setActiveTab(hash, false);
+    }
+  });
+
+  const tabList = el("div", {
+    className: "tab-list",
+    attrs: { role: "tablist", "aria-label": "Settings categories" },
+  });
+
+  for (const def of tabDefinitions) {
+    const selected = def.id === activeTab;
+    const btn = el(
+      "button",
+      {
+        className: "tab-btn",
+        id: `tab-${def.id}`,
+        type: "button",
+        attrs: {
+          role: "tab",
+          "aria-selected": selected ? "true" : "false",
+          "aria-controls": `panel-${def.id}`,
+          tabindex: selected ? "0" : "-1",
+        },
+        on: {
+          click: () => {
+            if (searchInput.value.trim()) {
+              searchInput.value = "";
+              applySettingsFilter("");
+            }
+            setActiveTab(def.id, true);
+          },
+        },
+      },
+      el("span", { className: "tab-btn-icon" }, makeTabIcon(def.id)),
+      el("span", { className: "tab-btn-label", text: def.label }),
+      def.badge ?? null,
+    );
+
+    btn.addEventListener("keydown", (ev) => {
+      const idx = TAB_ORDER.indexOf(def.id);
+      let nextIdx = -1;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
+        nextIdx = (idx + 1) % TAB_ORDER.length;
+      } else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") {
+        nextIdx = (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = TAB_ORDER.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextId = TAB_ORDER[nextIdx];
+        if (nextId) {
+          if (searchInput.value.trim()) {
+            searchInput.value = "";
+            applySettingsFilter("");
+          }
+          setActiveTab(nextId, true);
+          tabButtons.get(nextId)?.focus();
+        }
+      }
+    });
+
+    tabButtons.set(def.id, btn);
+    tabList.appendChild(btn);
+  }
+
+  const sidebar = el(
+    "aside",
+    { className: "sidebar", attrs: { "aria-label": "Settings navigation" } },
+    el(
+      "header",
+      { className: "brand-head" },
+      el(
+        "div",
+        { className: "brand-title-row" },
+        el("h1", { text: "Hover Bar" }),
+        el("span", {
+          className: "version-chip",
+          text: `v${chrome.runtime.getManifest().version}`,
+        }),
+      ),
+      el("p", { className: "brand-sub", text: "OnHover Bookmarks Bar" }),
+      el(
+        "span",
+        { className: "pill" },
+        el("span", { className: "pill-dot", attrs: { "aria-hidden": "true" } }),
+        initState.wasmActive ? "Rust/WASM Background Engine Active" : "TS Fallback Engine Active",
+      ),
+    ),
+    searchWrap,
+    tabList,
+    el(
+      "div",
+      { className: "sidebar-footer" },
+      el("p", {
+        className: "sidebar-hint",
+        text: "Press Ctrl+Shift+B (Cmd+Shift+B on Mac) to hide Chrome's native bar.",
+      }),
+      el(
+        "button",
+        {
+          className: "btn btn-playground",
+          type: "button",
+          on: {
+            click: () => {
+              void sendBg<boolean>({ type: "OPEN_WELCOME" }).catch(() => {
+                flash("Could not open Playground");
+              });
+            },
+          },
+        },
+        "Open Playground",
+      ),
+    ),
+  );
+
+  // ============================================================================
+  // 2. Reusable Zero-Teardown Control Builders
+  // ============================================================================
+  const registerCard = (panelId: TabId, cardEl: HTMLElement, staticKeywords = "") => {
+    searchableCards.push({ panelId, cardEl, staticKeywords: staticKeywords.toLowerCase() });
+  };
+
   const makeSelectRow = <K extends keyof Settings>(
+    panelId: TabId,
+    cardEl: HTMLElement,
     label: string,
     desc: string,
     key: K,
-    options: Array<[string, string]>,
-    opts?: { dimmed?: boolean; rerenderOnChange?: boolean },
+    options: ReadonlyArray<readonly [string, string]>,
+    opts?: { keywords?: string; isDimmed?: (s: Settings) => boolean },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
     const select = el("select", { id }) as HTMLSelectElement;
@@ -134,26 +1313,53 @@ async function initOptions(): Promise<void> {
     }
     select.value = String(settings[key]);
     select.addEventListener("change", () => {
-      void patch({ [key]: select.value } as Partial<Settings>, Boolean(opts?.rerenderOnChange));
+      void patch({ [key]: select.value } as Partial<Settings>);
     });
-    return el(
+
+    const labelEl = el("label", { className: "row-label", text: label, attrs: { for: id } });
+    const descEl = el("span", { className: "row-desc", text: desc });
+    const rowEl = el(
       "div",
-      { className: "row", dataset: opts?.dimmed ? { dimmed: "true" } : undefined },
-      el(
-        "div",
-        { className: "row-info" },
-        el("label", { className: "row-label", text: label, attrs: { for: id } }),
-        el("span", { className: "row-desc", text: desc }),
-      ),
+      { className: "row" },
+      el("div", { className: "row-info" }, labelEl, descEl),
       select,
     );
+
+    syncControlFns.push((s, force) => {
+      if (force || document.activeElement !== select) {
+        select.value = String(s[key]);
+      }
+      if (opts?.isDimmed) {
+        rowEl.dataset.dimmed = opts.isDimmed(s) ? "true" : "false";
+      }
+    });
+
+    searchableRows.push({
+      panelId,
+      cardEl,
+      rowEl,
+      labelEl,
+      originalLabel: label,
+      descEl,
+      originalDesc: desc,
+      keywords:
+        `${label} ${desc} ${options.map((o) => o[1]).join(" ")} ${opts?.keywords ?? ""}`.toLowerCase(),
+    });
+
+    return rowEl;
   };
 
   const makeToggleRow = (
+    panelId: TabId,
+    cardEl: HTMLElement,
     label: string,
     desc: string,
     key: keyof Settings,
-    opts?: { dimmed?: boolean; rerenderOnChange?: boolean },
+    opts?: {
+      keywords?: string;
+      isDimmed?: (s: Settings) => boolean;
+      dynamicDesc?: (s: Settings) => string;
+    },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
     const checkbox = el("input", {
@@ -164,26 +1370,53 @@ async function initOptions(): Promise<void> {
     }) as HTMLInputElement;
     checkbox.checked = Boolean(settings[key]);
     checkbox.addEventListener("change", () => {
-      void patch({ [key]: checkbox.checked } as Partial<Settings>, Boolean(opts?.rerenderOnChange));
+      void patch({ [key]: checkbox.checked } as Partial<Settings>);
     });
-    return el(
+
+    const labelEl = el("span", { className: "row-label", text: label });
+    const initialDesc = opts?.dynamicDesc ? opts.dynamicDesc(settings) : desc;
+    const descEl = el("span", { className: "row-desc", text: initialDesc });
+    const rowEl = el(
       "label",
-      {
-        className: "row row-toggle",
-        attrs: { for: id },
-        dataset: opts?.dimmed ? { dimmed: "true" } : undefined,
-      },
-      el(
-        "div",
-        { className: "row-info" },
-        el("span", { className: "row-label", text: label }),
-        el("span", { className: "row-desc", text: desc }),
-      ),
+      { className: "row row-toggle", attrs: { for: id } },
+      el("div", { className: "row-info" }, labelEl, descEl),
       checkbox,
     );
+
+    const searchEntry: SearchableRow = {
+      panelId,
+      cardEl,
+      rowEl,
+      labelEl,
+      originalLabel: label,
+      descEl,
+      originalDesc: initialDesc,
+      keywords: `${label} ${desc} ${opts?.keywords ?? ""}`.toLowerCase(),
+    };
+    searchableRows.push(searchEntry);
+
+    syncControlFns.push((s, force) => {
+      if (force || document.activeElement !== checkbox) {
+        checkbox.checked = Boolean(s[key]);
+      }
+      if (opts?.isDimmed) {
+        rowEl.dataset.dimmed = opts.isDimmed(s) ? "true" : "false";
+      }
+      if (opts?.dynamicDesc) {
+        const nextDesc = opts.dynamicDesc(s);
+        searchEntry.originalDesc = nextDesc;
+        if (!searchInput.value.trim()) {
+          descEl.textContent = nextDesc;
+        }
+      }
+    });
+
+    return rowEl;
   };
 
   const makeRangeRow = (
+    panelId: TabId,
+    cardEl: HTMLElement,
     label: string,
     desc: string,
     key: keyof Settings,
@@ -191,313 +1424,1209 @@ async function initOptions(): Promise<void> {
     max: number,
     step: number,
     unit: string,
-    opts?: { dimmed?: boolean },
+    opts?: {
+      keywords?: string;
+      isDimmed?: (s: Settings) => boolean;
+      dynamicDesc?: (s: Settings) => string;
+      toSlider?: (settingVal: number) => number;
+      fromSlider?: (sliderVal: number) => number;
+      formatValue?: (settingVal: number) => string;
+    },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
+    const toSlider = opts?.toSlider ?? ((v: number) => v);
+    const fromSlider = opts?.fromSlider ?? ((v: number) => v);
+    const formatValue = opts?.formatValue ?? ((v: number) => `${v}${unit}`);
+
+    const currentSettingVal = Number(settings[key]);
     const input = el("input", {
       id,
       type: "range",
-      attrs: { min: String(min), max: String(max), step: String(step) },
-    }) as HTMLInputElement;
-    input.value = String(settings[key]);
-    const valEl = el("span", { className: "range-val", text: `${input.value}${unit}` });
-    input.addEventListener("input", () => {
-      valEl.textContent = `${input.value}${unit}`;
-    });
-    input.addEventListener("change", () => {
-      void patch({ [key]: Number(input.value) } as Partial<Settings>);
-    });
-    return el(
-      "div",
-      { className: "row", dataset: opts?.dimmed ? { dimmed: "true" } : undefined },
-      el(
-        "div",
-        { className: "row-info" },
-        el("label", { className: "row-label", text: label, attrs: { for: id } }),
-        el("span", { className: "row-desc", text: desc }),
-      ),
-      el("div", { className: "range-wrap" }, input, valEl),
-    );
-  };
-
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  const render = () => {
-    controlCounter = 0;
-    clearNode(app);
-
-    app.appendChild(
-      el(
-        "header",
-        { className: "hero" },
-        el(
-          "div",
-          {},
-          el("h1", { text: "Hover Bar — OnHover Bookmarks Bar" }),
-          el("p", {
-            text: "All settings sync live across open tabs. Press Ctrl+Shift+B (Cmd+Shift+B on Mac) to hide Chrome's native bar.",
-          }),
-        ),
-        el("span", {
-          className: "pill",
-          text: initState.wasmActive
-            ? "Rust/WASM Background Engine Active"
-            : "TS Fallback Engine Active",
-        }),
-      ),
-    );
-
-    // 1. Reveal & Drag-Bar Pinning
-    const isEdgeBump = settings.triggerMode === "edge-bump";
-    const isMicroMode = settings.triggerMode === "micro-handle";
-    app.appendChild(
-      el(
-        "section",
-        { className: "card" },
-        el("h2", { text: "Reveal, Hover Intent & Drag-Bar Pinning" }),
-        makeSelectRow(
-          "Trigger Mode",
-          "How Hover Bar reveals at the top of web pages.",
-          "triggerMode",
-          [
-            ["smart-dwell", "Smart Dwell (Default — filters tab-bar sweeps)"],
-            ["micro-handle", "Micro-Handle Drag Pill (always-visible pull-down pill)"],
-            ["edge-bump", "Edge Bump (Instant 0ms reveal)"],
-            ["modifier-hover", "Modifier + Hover (Hold modifier key at top edge)"],
-          ],
-          { rerenderOnChange: true },
-        ),
-        makeToggleRow(
-          "Show Top-Center Micro-Grip Handle",
-          isMicroMode
-            ? "Always visible while Micro-Handle trigger mode is active."
-            : "Show a subtle 44px pull-down/double-click handle when hidden.",
-          "showMicroHandle",
-          { dimmed: isMicroMode },
-        ),
-        makeToggleRow(
-          "Double-Click Bar / Grip Strip to Pin & Hide",
-          "Double-click empty space on the bar or its bottom grip strip to lock it open or tuck it away.",
-          "doubleClickPin",
-        ),
-        makeSelectRow(
-          "Pin Scope",
-          "Choose whether pinning applies only to the active tab or across all tabs.",
-          "pinScope",
-          [
-            ["tab", "Current Tab Only"],
-            ["global", "Global (All Tabs)"],
-          ],
-        ),
-        makeSelectRow(
-          "Modifier Key",
-          "Used for Modifier + Hover mode and per-site rules.",
-          "modifierKey",
-          [
-            ["alt", "Alt / Option"],
-            ["ctrl", "Ctrl"],
-            ["shift", "Shift"],
-            ["meta", "Cmd / Super"],
-          ],
-        ),
-        makeRangeRow(
-          "Hover Dwell Delay",
-          isEdgeBump
-            ? "Not used in instant Edge Bump mode."
-            : "Time cursor rests at top edge before revealing.",
-          "dwellMs",
-          0,
-          1000,
-          10,
-          "ms",
-          { dimmed: isEdgeBump },
-        ),
-        makeRangeRow(
-          "Hide Grace Delay",
-          "Delay before tucking away after cursor leaves the bar.",
-          "closeDelayMs",
-          80,
-          1500,
-          20,
-          "ms",
-        ),
-        makeRangeRow(
-          "Top Trigger Zone",
-          "Height of passive top-edge detection strip.",
-          "triggerZonePx",
-          2,
-          16,
-          1,
-          "px",
-        ),
-        makeToggleRow(
-          "Suppress in Fullscreen Video & Games",
-          "Never reveal when a video or presentation is fullscreen (even if pinned).",
-          "suppressInFullscreen",
-        ),
-      ),
-    );
-
-    // 2. Appearance & Density
-    app.appendChild(
-      el(
-        "section",
-        { className: "card" },
-        el("h2", { text: "Visual Style & Density" }),
-        makeSelectRow(
-          "Visual Style",
-          "Native opaque chrome or translucent frosted glass.",
-          "visualStyle",
-          [
-            ["native", "Native Browser Match (Default)"],
-            ["glass", "Frosted Glass (Backdrop Blur)"],
-          ],
-        ),
-        makeSelectRow("Theme", "Follow system Light/Dark or force a theme.", "themeMode", [
-          ["auto", "Auto (Follow System Light / Dark)"],
-          ["light", "Light"],
-          ["dark", "Dark"],
-        ]),
-        makeSelectRow(
-          "Bookmark Density",
-          "Control how many bookmarks fit before overflowing to ».",
-          "density",
-          [
-            ["native", "Native (Icon + Title — Default)"],
-            ["compact", "Compact (Shortened Titles)"],
-            ["icon-only", "Icon-Only (Fits 2–3× More Bookmarks)"],
-            ["adaptive", "Adaptive (Auto-Shrinks Labels Before Overflow)"],
-          ],
-        ),
-        makeRangeRow(
-          "Bar Height",
-          "Vertical thickness of the bookmarks bar.",
-          "barHeightPx",
-          28,
-          44,
-          1,
-          "px",
-        ),
-        makeRangeRow(
-          "Slide Animation Speed",
-          reducedMotion
-            ? "System Reduce Motion is active — animations are disabled automatically."
-            : "Set to 0ms for instant motion-free reveal.",
-          "animationMs",
-          0,
-          400,
-          15,
-          "ms",
-          { dimmed: reducedMotion },
-        ),
-      ),
-    );
-
-    // 3. Folders, Workspaces & Controls (shows ALL folders with search filter + X/12 limit)
-    const rootOptions: Array<[string, string]> = [
-      ["", "Browser Default (Bookmarks Bar)"],
-      ...folders.map((f): [string, string] => [f.id, `${f.path} (${f.childCount})`]),
-    ];
-
-    const wsCountEl = el("span", {
-      className: "row-desc",
-      text: `Selected ${settings.workspaceFolderIds.length} / ${MAX_WORKSPACES} workspace folders`,
-    });
-    const wsFilterInput = el("input", {
-      className: "ws-filter",
-      type: "search",
       attrs: {
-        placeholder: "Filter folders…",
-        "aria-label": "Filter workspace folders",
+        min: String(min),
+        max: String(max),
+        step: String(step),
+        "aria-valuetext": formatValue(currentSettingVal),
       },
     }) as HTMLInputElement;
-    wsFilterInput.value = folderFilterText;
+    input.value = String(toSlider(currentSettingVal));
+    const valEl = el("span", { className: "range-val", text: formatValue(currentSettingVal) });
 
-    const wsGrid = el("div", { className: "workspace-grid" });
-    const renderWorkspaceGrid = () => {
-      clearNode(wsGrid);
-      const q = folderFilterText.trim().toLowerCase();
-      const selectedSet = new Set(settings.workspaceFolderIds);
-      const atLimit = selectedSet.size >= MAX_WORKSPACES;
-      wsCountEl.textContent = `Selected ${selectedSet.size} / ${MAX_WORKSPACES} workspace folders`;
-
-      const filtered = q
-        ? folders.filter(
-            (f) => f.title.toLowerCase().includes(q) || f.path.toLowerCase().includes(q),
-          )
-        : folders;
-
-      for (const folder of filtered) {
-        const checked = selectedSet.has(folder.id);
-        const cb = el("input", { type: "checkbox" }) as HTMLInputElement;
-        cb.checked = checked;
-        cb.disabled = !checked && atLimit;
-        cb.addEventListener("change", () => {
-          const next = new Set(settings.workspaceFolderIds);
-          if (cb.checked) {
-            if (next.size < MAX_WORKSPACES) next.add(folder.id);
-          } else {
-            next.delete(folder.id);
-          }
-          settings = { ...settings, workspaceFolderIds: Array.from(next) };
-          renderWorkspaceGrid();
-          void patch({ workspaceFolderIds: settings.workspaceFolderIds });
-        });
-        wsGrid.appendChild(
-          el(
-            "label",
-            { className: "check-chip", title: folder.path },
-            cb,
-            el("span", { text: folder.title }),
-          ),
-        );
-      }
-    };
-    wsFilterInput.addEventListener("input", () => {
-      folderFilterText = wsFilterInput.value;
-      renderWorkspaceGrid();
+    // 60fps live preview scrubbing on `input` (zero RPC overhead while dragging!)
+    input.addEventListener("input", () => {
+      const mapped = fromSlider(Number(input.value));
+      const formatted = formatValue(mapped);
+      valEl.textContent = formatted;
+      input.setAttribute("aria-valuetext", formatted);
+      const draft: Settings = { ...settings, [key]: mapped };
+      preview.update(draft);
+      syncPresetCards(draft);
     });
-    renderWorkspaceGrid();
 
-    app.appendChild(
+    // Commit persisted setting on `change`
+    input.addEventListener("change", () => {
+      const mapped = fromSlider(Number(input.value));
+      void patch({ [key]: mapped } as Partial<Settings>);
+    });
+
+    const labelEl = el("label", { className: "row-label", text: label, attrs: { for: id } });
+    const initialDesc = opts?.dynamicDesc ? opts.dynamicDesc(settings) : desc;
+    const descEl = el("span", { className: "row-desc", text: initialDesc });
+    const rowEl = el(
+      "div",
+      { className: "row" },
+      el("div", { className: "row-info" }, labelEl, descEl),
+      el("div", { className: "range-wrap" }, input, valEl),
+    );
+
+    const searchEntry: SearchableRow = {
+      panelId,
+      cardEl,
+      rowEl,
+      labelEl,
+      originalLabel: label,
+      descEl,
+      originalDesc: initialDesc,
+      keywords: `${label} ${desc} ${opts?.keywords ?? ""}`.toLowerCase(),
+    };
+    searchableRows.push(searchEntry);
+
+    syncControlFns.push((s, force) => {
+      const val = Number(s[key]);
+      if (force || document.activeElement !== input) {
+        input.value = String(toSlider(val));
+      }
+      const formatted = formatValue(val);
+      valEl.textContent = formatted;
+      input.setAttribute("aria-valuetext", formatted);
+      if (opts?.isDimmed) {
+        rowEl.dataset.dimmed = opts.isDimmed(s) ? "true" : "false";
+      }
+      if (opts?.dynamicDesc) {
+        const nextDesc = opts.dynamicDesc(s);
+        searchEntry.originalDesc = nextDesc;
+        if (!searchInput.value.trim()) {
+          descEl.textContent = nextDesc;
+        }
+      }
+    });
+
+    return rowEl;
+  };
+
+  // ============================================================================
+  // 3. Tab Panel 1: Appearance & Shadows
+  // ============================================================================
+  const appearancePanel = el("section", {
+    className: "tab-panel",
+    id: "panel-appearance",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-appearance" },
+  });
+  tabPanels.set("appearance", appearancePanel);
+
+  // 3A. 5 Curated 1-Click Visual Presets
+  const presetCardBtns = new Map<string, HTMLButtonElement>();
+  const syncPresetCards = (s: Settings) => {
+    let anyChecked = false;
+    for (const preset of CURATED_VISUAL_PRESETS) {
+      const btn = presetCardBtns.get(preset.id);
+      if (!btn) continue;
+      const active = matchesPreset(s, preset);
+      if (active) anyChecked = true;
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+      btn.tabIndex = active ? 0 : -1;
+    }
+    if (!anyChecked) {
+      const first = CURATED_VISUAL_PRESETS[0];
+      const firstBtn = first ? presetCardBtns.get(first.id) : undefined;
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+  };
+
+  const presetGrid = el("div", {
+    className: "preset-grid",
+    attrs: { role: "radiogroup", "aria-label": "Curated visual presets" },
+  });
+
+  for (let i = 0; i < CURATED_VISUAL_PRESETS.length; i++) {
+    const preset = CURATED_VISUAL_PRESETS[i];
+    if (!preset) continue;
+    const thumb = el(
+      "div",
+      {
+        className: "preset-thumb",
+        dataset: { preset: preset.id },
+        attrs: { "aria-hidden": "true" },
+      },
       el(
-        "section",
-        { className: "card" },
-        el("h2", { text: "Folders, Workspaces & Bar Controls" }),
-        makeSelectRow(
-          "Primary Bookmarks Bar Folder",
-          "Pick a custom root folder (especially helpful on Vivaldi or multi-profile setups).",
-          "rootFolderId",
-          rootOptions,
-        ),
-        el("div", { className: "ws-toolbar" }, wsCountEl, wsFilterInput),
-        wsGrid,
-        makeToggleRow(
-          "Show Workspace Switcher Pill",
-          "Switch between selected folders right on the bar.",
-          "showWorkspaceSwitcher",
-        ),
-        makeToggleRow(
-          "Show Inline Search Button (/)",
-          "Search across all bookmarks via Rust/WASM fuzzy engine.",
-          "showSearchButton",
-        ),
-        makeToggleRow(
-          "Show Quick Bookmark Button (+ / ★)",
-          "Bookmark or edit the current page in one click.",
-          "showQuickBookmarkButton",
-        ),
-        makeToggleRow(
-          "Show Pin Button",
-          "Quick pin/unpin button on the right side of the bar.",
-          "showPinButton",
-        ),
+        "div",
+        { className: "preset-thumb-bar" },
+        el("span", { className: "preset-thumb-dot" }),
+        el("span", { className: "preset-thumb-pill" }),
+        el("span", { className: "preset-thumb-dot" }),
+        el("span", { className: "preset-thumb-pill" }),
+        el("span", { className: "preset-thumb-dot" }),
       ),
     );
 
-    // 4. Per-Site Rules (wrapped in <form> so Enter submits cleanly!)
-    const rulesList = el("div", { className: "rules-list" });
-    const entries = Object.entries(settings.siteRules);
+    const btn = el(
+      "button",
+      {
+        className: "preset-card",
+        type: "button",
+        attrs: { role: "radio", "aria-checked": "false", tabindex: i === 0 ? "0" : "-1" },
+        on: {
+          click: () => {
+            void patch(preset.patch, `Applied "${preset.name}" preset`);
+          },
+        },
+      },
+      el("span", { className: "preset-check", attrs: { "aria-hidden": "true" } }, makeCheckSvg(11)),
+      thumb,
+      el("span", { className: "preset-name", text: preset.name }),
+      el("span", { className: "preset-tag", text: preset.tagline }),
+    );
+
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % CURATED_VISUAL_PRESETS.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + CURATED_VISUAL_PRESETS.length) % CURATED_VISUAL_PRESETS.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = CURATED_VISUAL_PRESETS.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextPreset = CURATED_VISUAL_PRESETS[nextIdx];
+        if (nextPreset) {
+          void patch(nextPreset.patch, `Applied "${nextPreset.name}" preset`);
+          presetCardBtns.get(nextPreset.id)?.focus();
+        }
+      }
+    });
+
+    presetCardBtns.set(preset.id, btn);
+    presetGrid.appendChild(btn);
+  }
+
+  const presetsCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Curated Visual Presets" }),
+      el("span", { className: "card-sub", text: "One-click polished looks" }),
+    ),
+    presetGrid,
+  );
+  registerCard(
+    "appearance",
+    presetsCard,
+    `curated presets ${CURATED_VISUAL_PRESETS.map((p) => `${p.name} ${p.tagline}`).join(" ")}`,
+  );
+  syncControlFns.push((s) => syncPresetCards(s));
+  appearancePanel.appendChild(presetsCard);
+
+  // 3B. Layout, Surface & Shadows Card
+  const surfaceCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Layout, Surface & Shadows" }),
+      el("span", { className: "card-sub", text: "Geometry, material & elevation" }),
+    ),
+  );
+  registerCard("appearance", surfaceCard);
+  surfaceCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      surfaceCard,
+      "Bar Layout",
+      "Attach flush to the top viewport edge or float as an inset pill dock.",
+      "barLayout",
+      [
+        ["edge", "Edge-Attached"],
+        ["floating", "Floating Pill"],
+      ],
+      { keywords: "dock pill inset edge floating layout" },
+    ),
+  );
+  surfaceCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      surfaceCard,
+      "Visual Style",
+      "Opaque native chrome, frosted translucent glass, or high-contrast ink.",
+      "visualStyle",
+      [
+        ["native", "Native"],
+        ["glass", "Frosted Glass"],
+        ["high-contrast", "High-Contrast"],
+      ],
+      { keywords: "material frosted blur opacity contrast" },
+    ),
+  );
+  surfaceCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      surfaceCard,
+      "Theme",
+      "Follow system Light/Dark preference or lock to a specific theme.",
+      "themeMode",
+      [
+        ["auto", "Auto (Follow System)"],
+        ["light", "Light"],
+        ["dark", "Dark"],
+      ],
+      { keywords: "color scheme dark mode light mode" },
+    ),
+  );
+  surfaceCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      surfaceCard,
+      "Drop Shadow Preset",
+      "Tune depth and elevation for both the bar and open folder dropdowns.",
+      "shadowPreset",
+      [
+        ["none", "None"],
+        ["subtle", "Subtle"],
+        ["elevated", "Elevated"],
+        ["floating", "Floating"],
+        ["glow", "Accent Glow"],
+      ],
+      { keywords: "elevation depth glow shadow" },
+    ),
+  );
+  appearancePanel.appendChild(surfaceCard);
+
+  // 3C. Accent Color & Glass Surface Card
+  const accentGlassCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Accent Color & Frosted Glass" }),
+      el("span", { className: "card-sub", text: "WCAG AA verified tokens & translucency" }),
+    ),
+  );
+  registerCard("appearance", accentGlassCard);
+
+  // Accent Color Picker (7 Swatches + Custom Color + Hex + Live WCAG Contrast Badge)
+  const swatchBtns = new Map<Exclude<AccentPreset, "custom">, HTMLButtonElement>();
+  const swatchGroup = el("div", {
+    className: "swatch-group",
+    attrs: { role: "radiogroup", "aria-label": "Accent color presets" },
+  });
+
+  for (let i = 0; i < ACCENT_PRESET_OPTIONS.length; i++) {
+    const opt = ACCENT_PRESET_OPTIONS[i];
+    if (!opt) continue;
+    const btn = el(
+      "button",
+      {
+        className: "accent-swatch",
+        type: "button",
+        title: opt.label,
+        attrs: {
+          role: "radio",
+          "aria-label": opt.label,
+          "aria-checked": settings.accentPreset === opt.id ? "true" : "false",
+          tabindex: settings.accentPreset === opt.id ? "0" : "-1",
+        },
+        on: {
+          click: () => {
+            void patch({ accentPreset: opt.id }, `Accent set to ${opt.label}`);
+          },
+        },
+      },
+      makeCheckSvg(13),
+    );
+    btn.style.setProperty("--swatch", opt.swatchHex);
+
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % ACCENT_PRESET_OPTIONS.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + ACCENT_PRESET_OPTIONS.length) % ACCENT_PRESET_OPTIONS.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = ACCENT_PRESET_OPTIONS.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = ACCENT_PRESET_OPTIONS[nextIdx];
+        if (nextOpt) {
+          void patch({ accentPreset: nextOpt.id }, `Accent set to ${nextOpt.label}`);
+          swatchBtns.get(nextOpt.id)?.focus();
+        }
+      }
+    });
+
+    swatchBtns.set(opt.id, btn);
+    swatchGroup.appendChild(btn);
+  }
+
+  const colorInput = el("input", {
+    type: "color",
+    attrs: { "aria-label": "Custom accent color picker" },
+  }) as HTMLInputElement;
+  colorInput.value = sanitizeAccentHex(settings.accentCustomHex);
+
+  const colorWell = el(
+    "label",
+    {
+      className: "color-well",
+      title: "Choose custom accent color",
+      dataset: { active: settings.accentPreset === "custom" ? "true" : "false" },
+    },
+    colorInput,
+  );
+
+  const hexInput = el("input", {
+    className: "hex-input",
+    type: "text",
+    attrs: {
+      maxlength: "7",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "#1a73e8",
+      "aria-label": "Custom accent hex code",
+    },
+  }) as HTMLInputElement;
+  hexInput.value = sanitizeAccentHex(settings.accentCustomHex);
+
+  const contrastBadge = el("span", {
+    className: "contrast-badge",
+    attrs: { "aria-live": "polite" },
+  });
+
+  const updateContrastBadge = (
+    preset: AccentPreset,
+    customHex: string,
+    themeMode: Settings["themeMode"] = settings.themeMode,
+  ) => {
+    const isDark = themeMode === "dark" || (themeMode === "auto" && darkMedia.matches);
+    const tokens = deriveAccentTokens(preset, customHex, isDark);
+    const minRatio = Math.min(tokens.fgContrast, tokens.textContrast);
+    const grade = minRatio >= 7.0 ? "AAA" : "AA";
+    contrastBadge.textContent = `${grade} ${minRatio.toFixed(1)}:1`;
+    contrastBadge.title = `Button contrast: ${tokens.fgContrast.toFixed(1)}:1 · Text contrast: ${tokens.textContrast.toFixed(1)}:1`;
+  };
+
+  // 60fps live accent scrubbing on custom color input
+  colorInput.addEventListener("input", () => {
+    const hex = sanitizeAccentHex(colorInput.value);
+    hexInput.value = hex;
+    colorWell.dataset.active = "true";
+    for (const btn of swatchBtns.values()) {
+      btn.setAttribute("aria-checked", "false");
+    }
+    const draft: Settings = { ...settings, accentPreset: "custom", accentCustomHex: hex };
+    syncPageAccent(draft);
+    preview.update(draft);
+    updateContrastBadge("custom", hex, draft.themeMode);
+  });
+
+  colorInput.addEventListener("change", () => {
+    const hex = sanitizeAccentHex(colorInput.value);
+    void patch({ accentPreset: "custom", accentCustomHex: hex }, "Custom accent saved");
+  });
+
+  const commitHexInput = () => {
+    const raw = hexInput.value.trim();
+    const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+    const valid = sanitizeAccentHex(withHash, "");
+    if (!valid) {
+      hexInput.value = sanitizeAccentHex(settings.accentCustomHex);
+      flash("Enter a valid hex color (e.g., #4f46e5)");
+      return;
+    }
+    hexInput.value = valid;
+    colorInput.value = valid;
+    void patch({ accentPreset: "custom", accentCustomHex: valid }, "Custom accent saved");
+  };
+
+  hexInput.addEventListener("input", () => {
+    const raw = hexInput.value.trim();
+    const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+    const valid = sanitizeAccentHex(withHash, "");
+    if (valid) {
+      colorInput.value = valid;
+      const draft: Settings = { ...settings, accentPreset: "custom", accentCustomHex: valid };
+      syncPageAccent(draft);
+      preview.update(draft);
+      updateContrastBadge("custom", valid, draft.themeMode);
+    }
+  });
+  hexInput.addEventListener("change", commitHexInput);
+  hexInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      commitHexInput();
+    }
+  });
+
+  const accentLabelEl = el("span", { className: "row-label", text: "Accent Color" });
+  const accentDescEl = el("span", {
+    className: "row-desc",
+    text: "Pick an accessible swatch or any custom hex — contrast is automatically guaranteed.",
+  });
+  const accentRow = el(
+    "div",
+    { className: "row row-accent" },
+    el("div", { className: "row-info" }, accentLabelEl, accentDescEl),
+    el(
+      "div",
+      { className: "accent-controls" },
+      swatchGroup,
+      el("div", { className: "custom-accent-wrap" }, colorWell, hexInput, contrastBadge),
+    ),
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: accentGlassCard,
+    rowEl: accentRow,
+    labelEl: accentLabelEl,
+    originalLabel: "Accent Color",
+    descEl: accentDescEl,
+    originalDesc:
+      "Pick an accessible swatch or any custom hex — contrast is automatically guaranteed.",
+    keywords:
+      "accent color swatch custom hex wcag contrast blue indigo emerald violet rose amber slate",
+  });
+
+  syncControlFns.push((s, force) => {
+    let anySwatchActive = false;
+    for (const [id, btn] of swatchBtns) {
+      const checked = s.accentPreset === id;
+      if (checked) anySwatchActive = true;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anySwatchActive) {
+      const firstSwatch = ACCENT_PRESET_OPTIONS[0];
+      const firstBtn = firstSwatch ? swatchBtns.get(firstSwatch.id) : undefined;
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+    const cleanHex = sanitizeAccentHex(s.accentCustomHex);
+    colorWell.dataset.active = s.accentPreset === "custom" ? "true" : "false";
+    if (force || document.activeElement !== colorInput) {
+      colorInput.value = cleanHex;
+    }
+    if (force || document.activeElement !== hexInput) {
+      hexInput.value = cleanHex;
+    }
+    updateContrastBadge(s.accentPreset, cleanHex, s.themeMode);
+  });
+
+  accentGlassCard.appendChild(accentRow);
+
+  const notGlass = (s: Settings) => s.visualStyle !== "glass";
+  accentGlassCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      accentGlassCard,
+      "Glass Blur",
+      "Backdrop blur strength when Frosted Glass visual style is selected.",
+      "glassBlurPx",
+      0,
+      32,
+      1,
+      "px",
+      { keywords: "frosted glass backdrop blur", isDimmed: notGlass },
+    ),
+  );
+  accentGlassCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      accentGlassCard,
+      "Glass Opacity",
+      "Surface translucency for Frosted Glass bar and dropdown menus.",
+      "glassOpacityPct",
+      55,
+      98,
+      1,
+      "%",
+      { keywords: "frosted glass transparency alpha opacity", isDimmed: notGlass },
+    ),
+  );
+  accentGlassCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      accentGlassCard,
+      "Subtle Accent Glass Tint",
+      "Infuse the frosted glass surface with a soft sheen of your accent color.",
+      "glassTint",
+      { keywords: "frosted glass tint sheen accent", isDimmed: notGlass },
+    ),
+  );
+  accentGlassCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      accentGlassCard,
+      "Show Hairline Border",
+      "Draw a crisp 1px edge border around the bar for clean separation.",
+      "showHairlineBorder",
+      { keywords: "hairline border outline edge" },
+    ),
+  );
+  accentGlassCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      accentGlassCard,
+      "Corner Radius",
+      "Roundness of the floating pill dock, bottom bar edges, and menus.",
+      "cornerRadiusPx",
+      0,
+      22,
+      1,
+      "px",
+      { keywords: "rounded corners border radius pill" },
+    ),
+  );
+  appearancePanel.appendChild(accentGlassCard);
+
+  // 3D. Density, Alignment & Sizing Card
+  const sizingCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Density, Alignment & Sizing" }),
+      el("span", { className: "card-sub", text: "Fine-tune proportions & motion" }),
+    ),
+  );
+  registerCard("appearance", sizingCard);
+  sizingCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      sizingCard,
+      "Bookmark Density",
+      "Control how many bookmarks fit before overflowing.",
+      "density",
+      [
+        ["native", "Native (Icon + Title)"],
+        ["compact", "Compact (Shortened Titles)"],
+        ["icon-only", "Icon-Only (Fits 2–3× More)"],
+        ["adaptive", "Adaptive (Auto-Shrinks Labels)"],
+      ],
+      { keywords: "compact icon only adaptive spacing" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      sizingCard,
+      "Bar Alignment",
+      "Horizontal alignment of bookmark items inside the bar.",
+      "barAlignment",
+      [
+        ["left", "Left"],
+        ["center", "Center"],
+        ["space-between", "Space Between"],
+      ],
+      { keywords: "align left center justify" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeSelectRow(
+      "appearance",
+      sizingCard,
+      "Overflow Mode",
+      "Choose how bookmarks beyond the visible width are accessed.",
+      "overflowMode",
+      [
+        ["menu", "Overflow Menu »"],
+        ["scroll", "Horizontal Wheel Scroll"],
+      ],
+      { keywords: "overflow scroll wheel menu chevron" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Bar Height",
+      "Vertical thickness of the bookmarks bar.",
+      "barHeightPx",
+      28,
+      44,
+      1,
+      "px",
+      { keywords: "height thickness size" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Font Size",
+      "Label typography size for bookmark titles and menus.",
+      "fontSizePx",
+      11,
+      15,
+      1,
+      "px",
+      { keywords: "font text typography size" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Icon Size",
+      "Favicon and folder icon dimensions inside the bar.",
+      "iconSizePx",
+      14,
+      20,
+      1,
+      "px",
+      { keywords: "favicon icon size" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Slide Animation Speed",
+      "Set to 0ms for instant motion-free reveal.",
+      "animationMs",
+      0,
+      400,
+      15,
+      "ms",
+      {
+        keywords: "animation speed slide motion transition",
+        isDimmed: () => reducedMotionMedia.matches,
+        dynamicDesc: () =>
+          reducedMotionMedia.matches
+            ? "System Reduce Motion is active — animations are disabled automatically."
+            : "Set to 0ms for instant motion-free reveal.",
+      },
+    ),
+  );
+  appearancePanel.appendChild(sizingCard);
+
+  // ============================================================================
+  // 4. Tab Panel 2: Behavior & Triggers
+  // ============================================================================
+  const behaviorPanel = el("section", {
+    className: "tab-panel",
+    id: "panel-behavior",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-behavior" },
+  });
+  tabPanels.set("behavior", behaviorPanel);
+
+  const triggerCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Reveal, Hover Intent & Pinning" }),
+      el("span", { className: "card-sub", text: "Control how & when Hover Bar opens" }),
+    ),
+  );
+  registerCard("behavior", triggerCard);
+
+  triggerCard.appendChild(
+    makeSelectRow(
+      "behavior",
+      triggerCard,
+      "Trigger Mode",
+      "How Hover Bar reveals at the top edge of web pages.",
+      "triggerMode",
+      [
+        ["smart-dwell", "Smart Dwell (Default — filters tab-bar sweeps)"],
+        ["micro-handle", "Micro-Handle Drag Pill (always-visible pull-down pill)"],
+        ["edge-bump", "Edge Bump (Instant 0ms reveal)"],
+        ["modifier-hover", "Modifier + Hover (Hold modifier key at top edge)"],
+      ],
+      { keywords: "trigger reveal hover intent smart dwell micro handle edge bump modifier" },
+    ),
+  );
+  triggerCard.appendChild(
+    makeToggleRow(
+      "behavior",
+      triggerCard,
+      "Show Micro-Grip Handle",
+      "Show a subtle 44px pull-down/double-click handle at the top center when hidden.",
+      "showMicroHandle",
+      {
+        keywords: "micro handle grip pill pull down",
+        isDimmed: (s) => s.triggerMode === "micro-handle",
+        dynamicDesc: (s) =>
+          s.triggerMode === "micro-handle"
+            ? "Always visible while Micro-Handle trigger mode is active."
+            : "Show a subtle 44px pull-down/double-click handle at the top center when hidden.",
+      },
+    ),
+  );
+  triggerCard.appendChild(
+    makeToggleRow(
+      "behavior",
+      triggerCard,
+      "Double-Click Pin",
+      "Double-click empty bar space or the bottom grip strip to lock it open or tuck it away.",
+      "doubleClickPin",
+      { keywords: "double click pin lock grip strip" },
+    ),
+  );
+  triggerCard.appendChild(
+    makeSelectRow(
+      "behavior",
+      triggerCard,
+      "Pin Scope",
+      "Choose whether pinning applies only to the active tab or across all tabs.",
+      "pinScope",
+      [
+        ["tab", "Current Tab Only"],
+        ["global", "Global (All Tabs)"],
+      ],
+      { keywords: "pin scope tab global" },
+    ),
+  );
+  triggerCard.appendChild(
+    makeSelectRow(
+      "behavior",
+      triggerCard,
+      "Modifier Key",
+      "Used for Modifier + Hover trigger mode and per-site rules.",
+      "modifierKey",
+      [
+        ["alt", "Alt / Option"],
+        ["ctrl", "Ctrl"],
+        ["shift", "Shift"],
+        ["meta", "Cmd / Super"],
+      ],
+      { keywords: "modifier key alt ctrl shift cmd meta" },
+    ),
+  );
+  triggerCard.appendChild(
+    makeRangeRow(
+      "behavior",
+      triggerCard,
+      "Dwell Delay",
+      "Time cursor rests at the top edge before revealing.",
+      "dwellMs",
+      0,
+      1000,
+      10,
+      "ms",
+      {
+        keywords: "hover dwell delay timing",
+        isDimmed: (s) => s.triggerMode === "edge-bump",
+        dynamicDesc: (s) =>
+          s.triggerMode === "edge-bump"
+            ? "Not used in instant Edge Bump mode."
+            : "Time cursor rests at the top edge before revealing.",
+      },
+    ),
+  );
+  triggerCard.appendChild(
+    makeRangeRow(
+      "behavior",
+      triggerCard,
+      "Hide Grace Delay",
+      "Delay before tucking away after cursor leaves the bar.",
+      "closeDelayMs",
+      80,
+      1500,
+      20,
+      "ms",
+      { keywords: "close delay grace hide timeout" },
+    ),
+  );
+  triggerCard.appendChild(
+    makeRangeRow(
+      "behavior",
+      triggerCard,
+      "Top Trigger Zone",
+      "Height of the passive top-edge detection strip.",
+      "triggerZonePx",
+      2,
+      16,
+      1,
+      "px",
+      { keywords: "trigger zone edge strip height" },
+    ),
+  );
+  triggerCard.appendChild(
+    makeToggleRow(
+      "behavior",
+      triggerCard,
+      "Suppress in Fullscreen",
+      "Never reveal when a video, presentation, or game is fullscreen (even if pinned).",
+      "suppressInFullscreen",
+      { keywords: "fullscreen video games suppress" },
+    ),
+  );
+  behaviorPanel.appendChild(triggerCard);
+
+  // ============================================================================
+  // 5. Tab Panel 3: Bookmarks & Actions
+  // ============================================================================
+  const bookmarksPanel = el("section", {
+    className: "tab-panel",
+    id: "panel-bookmarks",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-bookmarks" },
+  });
+  tabPanels.set("bookmarks", bookmarksPanel);
+
+  const clicksCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Clicks, Tooltips & Search Behavior" }),
+      el("span", { className: "card-sub", text: "Customize opening behavior & ranking" }),
+    ),
+  );
+  registerCard("bookmarks", clicksCard);
+
+  clicksCard.appendChild(
+    makeSelectRow(
+      "bookmarks",
+      clicksCard,
+      "Default Click Action",
+      "Choose how left-clicking a bookmark opens its destination (Ctrl/Cmd smartly inverts).",
+      "defaultClickAction",
+      [
+        ["current", "Current Tab"],
+        ["background", "New Background Tab"],
+        ["foreground", "New Foreground Tab"],
+      ],
+      { keywords: "click open tab background foreground disposition" },
+    ),
+  );
+  clicksCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      clicksCard,
+      "Auto-Hide After Background Open",
+      "Tuck the bar away automatically after opening a bookmark in a background tab.",
+      "autoHideOnBackgroundOpen",
+      { keywords: "auto hide background tab close" },
+    ),
+  );
+  clicksCard.appendChild(
+    makeRangeRow(
+      "bookmarks",
+      clicksCard,
+      "Bulk-Open Warning Threshold",
+      "Prompt before opening many bookmarks from a folder at once (slide to left for Off).",
+      "bulkOpenWarnThreshold",
+      2,
+      50,
+      1,
+      " tabs",
+      {
+        keywords: "bulk open all folder warning threshold confirm tabs",
+        toSlider: (val) => (val === 0 ? 2 : Math.max(3, Math.min(50, val))),
+        fromSlider: (sliderVal) => (sliderVal <= 2 ? 0 : sliderVal),
+        formatValue: (val) => (val === 0 ? "Off" : `${val} tabs`),
+      },
+    ),
+  );
+  clicksCard.appendChild(
+    makeSelectRow(
+      "bookmarks",
+      clicksCard,
+      "Bookmark Tooltips",
+      "Control what appears when hovering a bookmark item.",
+      "tooltipMode",
+      [
+        ["title-and-url", "Title & URL"],
+        ["title-only", "Title Only"],
+        ["off", "Off"],
+      ],
+      { keywords: "tooltip hover title url" },
+    ),
+  );
+  clicksCard.appendChild(
+    makeSelectRow(
+      "bookmarks",
+      clicksCard,
+      "Quick Bookmark Click Mode",
+      "Save immediately to the current folder or prompt to choose a destination folder.",
+      "quickBookmarkMode",
+      [
+        ["instant", "Instant Save"],
+        ["choose-folder", "Choose Folder"],
+      ],
+      { keywords: "quick bookmark save star plus folder" },
+    ),
+  );
+  clicksCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      clicksCard,
+      "Smart Frecency Search Ranking",
+      "Boost frequently and recently opened bookmarks higher in Rust/WASM search results.",
+      "frecencyRanking",
+      { keywords: "frecency smart ranking search history boost" },
+    ),
+  );
+  bookmarksPanel.appendChild(clicksCard);
+
+  const barControlsCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Bar Buttons & Indicators" }),
+      el("span", { className: "card-sub", text: "Show or hide chrome elements on the bar" }),
+    ),
+  );
+  registerCard("bookmarks", barControlsCard);
+
+  barControlsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      barControlsCard,
+      "Show Folder Item-Count Badges",
+      "Display a compact numeric pill next to folders showing how many items are inside.",
+      "showFolderBadges",
+      { keywords: "folder badges count indicator" },
+    ),
+  );
+  barControlsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      barControlsCard,
+      "Show Workspace Switcher Pill",
+      "Switch between selected workspace folders right on the left side of the bar.",
+      "showWorkspaceSwitcher",
+      { keywords: "workspace switcher pill folders" },
+    ),
+  );
+  barControlsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      barControlsCard,
+      "Show Inline Search Button (/)",
+      "Search across all bookmarks via the Rust/WASM fuzzy engine.",
+      "showSearchButton",
+      { keywords: "inline search button slash fuzzy" },
+    ),
+  );
+  barControlsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      barControlsCard,
+      "Show Quick Bookmark Button (+ / ★)",
+      "Bookmark or edit the current page in one click.",
+      "showQuickBookmarkButton",
+      { keywords: "quick bookmark button plus star" },
+    ),
+  );
+  barControlsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      barControlsCard,
+      "Show Pin Button",
+      "Quick pin/unpin button on the right side of the bar.",
+      "showPinButton",
+      { keywords: "pin button lock" },
+    ),
+  );
+  bookmarksPanel.appendChild(barControlsCard);
+
+  // ============================================================================
+  // 6. Tab Panel 4: Workspaces & Folders
+  // ============================================================================
+  const workspacesPanel = el("section", {
+    className: "tab-panel",
+    id: "panel-workspaces",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-workspaces" },
+  });
+  tabPanels.set("workspaces", workspacesPanel);
+
+  const rootFolderCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Primary Bookmarks Bar Folder" }),
+      el("span", { className: "card-sub", text: "Choose your root bar source" }),
+    ),
+  );
+  registerCard("workspaces", rootFolderCard);
+
+  const rootOptions: Array<[string, string]> = [
+    ["", "Browser Default (Bookmarks Bar)"],
+    ...folders.map((f): [string, string] => [f.id, `${f.path} (${f.childCount})`]),
+  ];
+  rootFolderCard.appendChild(
+    makeSelectRow(
+      "workspaces",
+      rootFolderCard,
+      "Primary Bookmarks Bar Folder",
+      "Pick a custom root folder (helpful on Vivaldi or multi-profile setups).",
+      "rootFolderId",
+      rootOptions,
+      { keywords: "root folder primary bookmarks bar vivaldi profile" },
+    ),
+  );
+  workspacesPanel.appendChild(rootFolderCard);
+
+  const wsCountEl = el("span", { className: "row-desc" });
+  const wsFilterInput = el("input", {
+    className: "ws-filter",
+    type: "search",
+    attrs: {
+      placeholder: "Filter folders…",
+      "aria-label": "Filter workspace folders",
+    },
+  }) as HTMLInputElement;
+
+  const wsSelectedOnlyBtn = el("button", {
+    className: "chip-toggle",
+    type: "button",
+    text: "Selected only",
+    attrs: { "aria-pressed": "false" },
+    on: {
+      click: () => {
+        wsSelectedOnly = !wsSelectedOnly;
+        wsSelectedOnlyBtn.setAttribute("aria-pressed", wsSelectedOnly ? "true" : "false");
+        renderWorkspaceGrid();
+      },
+    },
+  });
+
+  const wsClearBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Clear",
+    on: {
+      click: () => {
+        if (settings.workspaceFolderIds.length === 0) return;
+        wsSelectedOnly = false;
+        wsSelectedOnlyBtn.setAttribute("aria-pressed", "false");
+        void patch({ workspaceFolderIds: [] }, "Cleared workspace folders");
+      },
+    },
+  });
+
+  const wsGrid = el("div", { className: "workspace-grid" });
+
+  const renderWorkspaceGrid = () => {
+    clearNode(wsGrid);
+    const q = folderFilterText.trim().toLowerCase();
+    const selectedSet = new Set(settings.workspaceFolderIds);
+    const atLimit = selectedSet.size >= MAX_WORKSPACES;
+    wsCountEl.textContent = `Selected ${selectedSet.size} / ${MAX_WORKSPACES} workspace folders`;
+    wsTabBadge.textContent = `${selectedSet.size}/${MAX_WORKSPACES}`;
+    wsClearBtn.disabled = selectedSet.size === 0;
+
+    const filtered = folders.filter((f) => {
+      if (wsSelectedOnly && !selectedSet.has(f.id)) return false;
+      if (!q) return true;
+      return f.title.toLowerCase().includes(q) || f.path.toLowerCase().includes(q);
+    });
+
+    if (filtered.length === 0) {
+      wsGrid.appendChild(
+        el("div", {
+          className: "row-desc",
+          text: wsSelectedOnly
+            ? "No workspace folders selected yet."
+            : "No bookmark folders match your filter.",
+        }),
+      );
+      return;
+    }
+
+    for (const folder of filtered) {
+      const checked = selectedSet.has(folder.id);
+      const cb = el("input", { type: "checkbox" }) as HTMLInputElement;
+      cb.checked = checked;
+      cb.disabled = !checked && atLimit;
+      cb.addEventListener("change", () => {
+        const next = new Set(settings.workspaceFolderIds);
+        if (cb.checked) {
+          if (next.size < MAX_WORKSPACES) next.add(folder.id);
+        } else {
+          next.delete(folder.id);
+        }
+        void patch({ workspaceFolderIds: Array.from(next) });
+      });
+
+      wsGrid.appendChild(
+        el(
+          "label",
+          { className: "check-chip", title: folder.path },
+          cb,
+          el("span", { className: "check-chip-title", text: folder.title }),
+          el("span", { className: "check-chip-count", text: String(folder.childCount) }),
+        ),
+      );
+    }
+  };
+
+  wsFilterInput.addEventListener("input", () => {
+    folderFilterText = wsFilterInput.value;
+    renderWorkspaceGrid();
+  });
+
+  const wsPickerCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Workspace Folder Picker" }),
+      el("span", {
+        className: "card-sub",
+        text: `Pin up to ${MAX_WORKSPACES} folders to the switcher`,
+      }),
+    ),
+    el(
+      "div",
+      { className: "ws-toolbar" },
+      wsCountEl,
+      el("div", { className: "ws-toolbar-actions" }, wsFilterInput, wsSelectedOnlyBtn, wsClearBtn),
+    ),
+    wsGrid,
+  );
+  registerCard(
+    "workspaces",
+    wsPickerCard,
+    "workspace folders switcher picker filter selected clear",
+  );
+  syncControlFns.push(() => renderWorkspaceGrid());
+  workspacesPanel.appendChild(wsPickerCard);
+
+  // ============================================================================
+  // 7. Tab Panel 5: Per-Site Rules
+  // ============================================================================
+  const sitesPanel = el("section", {
+    className: "tab-panel",
+    id: "panel-sites",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-sites" },
+  });
+  tabPanels.set("sites", sitesPanel);
+
+  const rulesList = el("div", { className: "rules-list" });
+  const renderSiteRulesList = () => {
+    clearNode(rulesList);
+    const entries = Object.entries(settings.siteRules).sort(([a], [b]) => a.localeCompare(b));
+    sitesTabBadge.textContent = String(entries.length);
+
     if (entries.length === 0) {
       rulesList.appendChild(
         el("div", {
@@ -505,203 +2634,552 @@ async function initOptions(): Promise<void> {
           text: "No per-site overrides yet. Add a domain below (e.g., figma.com) or toggle from the toolbar popup.",
         }),
       );
-    } else {
-      for (const [host, mode] of entries) {
-        rulesList.appendChild(
-          el(
-            "div",
-            { className: "rule-item" },
-            el("span", { text: `${host} — ${SITE_MODE_LABELS[mode]}` }),
-            el("button", {
-              className: "btn btn-danger",
-              type: "button",
-              text: "Remove",
-              on: {
-                click: async () => {
-                  try {
-                    settings = await runLocalSave(() =>
-                      sendBg<Settings>({
-                        type: "SET_SITE_RULE",
-                        hostname: host,
-                        mode: "default",
-                      }),
-                    );
-                    lastLocalSettingsJson = JSON.stringify(settings);
-                    render();
-                    flash("Rule removed");
-                  } catch (err) {
-                    flash(err instanceof Error ? err.message : "Could not remove rule");
-                  }
-                },
-              },
-            }),
-          ),
-        );
-      }
+      return;
     }
 
-    const hostInput = el("input", {
-      type: "text",
-      attrs: {
-        placeholder: "e.g., figma.com or docs.google.com",
-        "aria-label": "Website domain for per-site rule",
-      },
-    }) as HTMLInputElement;
-    const modeSelect = el(
-      "select",
-      { attrs: { "aria-label": "Behavior for website domain" } },
-      el("option", { text: "Modifier + Hover", attrs: { value: "modifier-only" } }),
-      el("option", { text: "Disabled", attrs: { value: "disabled" } }),
-      el("option", { text: "Pinned Open", attrs: { value: "pinned" } }),
-    ) as HTMLSelectElement;
-
-    const addRuleForm = el(
-      "form",
-      { className: "add-rule" },
-      hostInput,
-      modeSelect,
-      el("button", { className: "btn btn-primary", type: "submit", text: "Add Rule" }),
-    );
-    addRuleForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const h = normalizeHostnameInput(hostInput.value);
-      if (!h) {
-        flash("Enter a valid domain (e.g., figma.com)");
-        return;
+    for (const [host, mode] of entries) {
+      const inlineModeSelect = el("select", {
+        attrs: { "aria-label": `Behavior for ${host}` },
+      }) as HTMLSelectElement;
+      for (const [val, label] of SITE_MODE_OPTIONS) {
+        inlineModeSelect.appendChild(el("option", { text: label, attrs: { value: val } }));
       }
-      try {
-        settings = await runLocalSave(() =>
+      inlineModeSelect.value = mode;
+      inlineModeSelect.addEventListener("change", async () => {
+        const nextMode = inlineModeSelect.value as SiteRuleMode;
+        try {
+          settings = sanitizeSettings(
+            await runLocalSave(() =>
+              sendBg<Settings>({
+                type: "SET_SITE_RULE",
+                hostname: host,
+                mode: nextMode,
+              }),
+            ),
+          );
+          lastLocalSettingsJson = JSON.stringify(settings);
+          syncAllControls(settings, false);
+          flash(`Updated rule for ${host}`);
+        } catch (err) {
+          inlineModeSelect.value = mode;
+          flash(err instanceof Error ? err.message : "Could not update rule");
+        }
+      });
+
+      const removeBtn = el("button", {
+        className: "btn btn-sm btn-danger",
+        type: "button",
+        text: "Remove",
+        on: {
+          click: async () => {
+            try {
+              settings = sanitizeSettings(
+                await runLocalSave(() =>
+                  sendBg<Settings>({
+                    type: "SET_SITE_RULE",
+                    hostname: host,
+                    mode: "default",
+                  }),
+                ),
+              );
+              lastLocalSettingsJson = JSON.stringify(settings);
+              syncAllControls(settings, false);
+              flash(`Removed rule for ${host}`);
+            } catch (err) {
+              flash(err instanceof Error ? err.message : "Could not remove rule");
+            }
+          },
+        },
+      });
+
+      rulesList.appendChild(
+        el(
+          "div",
+          { className: "rule-item" },
+          el("span", { className: "rule-host", text: host }),
+          el("div", { className: "rule-actions" }, inlineModeSelect, removeBtn),
+        ),
+      );
+    }
+  };
+
+  const hostInput = el("input", {
+    type: "text",
+    attrs: {
+      placeholder: "e.g., figma.com or docs.google.com",
+      "aria-label": "Website domain for per-site rule",
+    },
+  }) as HTMLInputElement;
+
+  const modeSelect = el("select", {
+    attrs: { "aria-label": "Behavior for website domain" },
+  }) as HTMLSelectElement;
+  for (const [val, label] of SITE_MODE_OPTIONS) {
+    modeSelect.appendChild(el("option", { text: label, attrs: { value: val } }));
+  }
+
+  const addRuleForm = el(
+    "form",
+    { className: "add-rule" },
+    hostInput,
+    modeSelect,
+    el("button", { className: "btn btn-primary", type: "submit", text: "Add Rule" }),
+  );
+  addRuleForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const h = normalizeHostnameInput(hostInput.value);
+    if (!h) {
+      flash("Enter a valid domain (e.g., figma.com)");
+      return;
+    }
+    try {
+      settings = sanitizeSettings(
+        await runLocalSave(() =>
           sendBg<Settings>({
             type: "SET_SITE_RULE",
             hostname: h,
             mode: modeSelect.value as SiteRuleMode,
           }),
+        ),
+      );
+      lastLocalSettingsJson = JSON.stringify(settings);
+      hostInput.value = "";
+      syncAllControls(settings, false);
+      flash(`Added rule for ${h}`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Could not add rule");
+    }
+  });
+
+  const siteRulesCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Per-Site Behavior Overrides" }),
+      el("span", {
+        className: "card-sub",
+        text: "Pin, require modifier, or disable on specific domains",
+      }),
+    ),
+    addRuleForm,
+    rulesList,
+  );
+  registerCard(
+    "sites",
+    siteRulesCard,
+    "per-site rules domain hostname pinned modifier disabled override",
+  );
+  syncControlFns.push(() => renderSiteRulesList());
+  sitesPanel.appendChild(siteRulesCard);
+
+  // ============================================================================
+  // 8. Tab Panel 6: Backup & Shortcuts
+  // ============================================================================
+  const backupPanel = el("section", {
+    className: "tab-panel",
+    id: "panel-backup",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-backup" },
+  });
+  tabPanels.set("backup", backupPanel);
+
+  const shortcutsTable = el("div", { className: "shortcuts-table" });
+  const renderShortcutChips = (shortcut: string): HTMLElement => {
+    const trimmed = shortcut.trim();
+    if (!trimmed) {
+      return el("span", { className: "shortcut-unset", text: "Not set" });
+    }
+    const keysWrap = el("span", { className: "shortcut-keys" });
+    const parts = trimmed.includes("+") ? trimmed.split("+") : [trimmed];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]?.trim();
+      if (!part) continue;
+      if (i > 0) keysWrap.appendChild(document.createTextNode(" + "));
+      keysWrap.appendChild(el("kbd", { text: part }));
+    }
+    return keysWrap;
+  };
+
+  const loadShortcuts = async () => {
+    clearNode(shortcutsTable);
+    try {
+      const commands =
+        typeof chrome.commands?.getAll === "function" ? await chrome.commands.getAll() : [];
+      const visible = commands.filter((c) => c.name && c.name !== "_execute_action");
+      if (visible.length === 0) {
+        shortcutsTable.appendChild(
+          el("div", {
+            className: "row-desc",
+            text: "No extension keyboard commands registered.",
+          }),
         );
-        lastLocalSettingsJson = JSON.stringify(settings);
-        hostInput.value = "";
-        render();
-        flash(`Added rule for ${h}`);
-      } catch (err) {
-        flash(err instanceof Error ? err.message : "Could not add rule");
-      }
-    });
-
-    app.appendChild(
-      el(
-        "section",
-        { className: "card" },
-        el("h2", { text: "Per-Site Rules" }),
-        rulesList,
-        addRuleForm,
-      ),
-    );
-
-    // 5. Keyboard Shortcuts, Backup, Import & Confirmed Reset
-    const fileInput = el("input", {
-      type: "file",
-      attrs: { accept: "application/json", hidden: "" },
-    }) as HTMLInputElement;
-    fileInput.addEventListener("change", async () => {
-      const file = fileInput.files?.[0];
-      fileInput.value = "";
-      if (!file) return;
-      if (file.size > MAX_IMPORT_BYTES) {
-        flash("File too large (max 256 KB)");
         return;
       }
-      try {
-        const parsed = JSON.parse(await file.text()) as unknown;
-        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-          flash("Invalid settings JSON file (expected a settings object)");
+      for (const cmd of visible) {
+        shortcutsTable.appendChild(
+          el(
+            "div",
+            { className: "shortcut-row" },
+            el("span", {
+              className: "shortcut-desc",
+              text: cmd.description || cmd.name || "Command",
+            }),
+            renderShortcutChips(cmd.shortcut || ""),
+          ),
+        );
+      }
+    } catch {
+      shortcutsTable.appendChild(
+        el("div", {
+          className: "row-desc",
+          text: "Manage shortcuts anytime at chrome://extensions/shortcuts.",
+        }),
+      );
+    }
+  };
+  void loadShortcuts();
+
+  const shortcutsCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Keyboard Shortcuts" }),
+      el("span", { className: "card-sub", text: "Live browser bindings" }),
+    ),
+    shortcutsTable,
+    el("p", {
+      className: "row-desc",
+      text: "Customize global shortcuts anytime at chrome://extensions/shortcuts. While the bar is open, press / for instant fuzzy search.",
+    }),
+  );
+  registerCard(
+    "backup",
+    shortcutsCard,
+    "keyboard shortcuts keybindings alt+b alt+shift+p commands",
+  );
+  backupPanel.appendChild(shortcutsCard);
+
+  // Backup, Import, Clear Frecency & Confirmed Reset
+  const fileInput = el("input", {
+    type: "file",
+    attrs: { accept: "application/json", hidden: "" },
+  }) as HTMLInputElement;
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      flash("File too large (max 256 KB)");
+      return;
+    }
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        flash("Invalid settings JSON file (expected a settings object)");
+        return;
+      }
+      const clean = sanitizeSettings(parsed);
+      settings = sanitizeSettings(
+        await runLocalSave(() => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: clean })),
+      );
+      lastLocalSettingsJson = JSON.stringify(settings);
+      syncAllControls(settings, true);
+      flash("Settings imported");
+    } catch {
+      flash("Invalid settings JSON file");
+    }
+  });
+
+  const resetBtn = el("button", {
+    className: "btn btn-danger",
+    type: "button",
+    text: "Reset Defaults",
+    on: {
+      click: async () => {
+        if (!confirmResetPending) {
+          confirmResetPending = true;
+          resetBtn.textContent = "Click again to confirm reset";
+          if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
+          confirmResetTimer = window.setTimeout(() => {
+            confirmResetPending = false;
+            resetBtn.textContent = "Reset Defaults";
+          }, 4000);
           return;
         }
-        const clean = sanitizeSettings(parsed);
-        settings = await runLocalSave(() =>
-          sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: clean }),
-        );
-        lastLocalSettingsJson = JSON.stringify(settings);
-        render();
-        flash("Settings imported");
-      } catch {
-        flash("Invalid settings JSON file");
-      }
-    });
-
-    const resetBtn = el("button", {
-      className: "btn btn-danger",
-      type: "button",
-      text: confirmResetPending ? "Click again to confirm reset" : "Reset Defaults",
-      on: {
-        click: async () => {
-          if (!confirmResetPending) {
-            confirmResetPending = true;
-            resetBtn.textContent = "Click again to confirm reset";
-            window.setTimeout(() => {
-              confirmResetPending = false;
-              resetBtn.textContent = "Reset Defaults";
-            }, 4000);
-            return;
-          }
-          confirmResetPending = false;
-          try {
-            settings = await runLocalSave(() =>
+        confirmResetPending = false;
+        if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
+        resetBtn.textContent = "Reset Defaults";
+        try {
+          settings = sanitizeSettings(
+            await runLocalSave(() =>
               sendBg<Settings>({
                 type: "UPDATE_SETTINGS",
                 patch: DEFAULT_SETTINGS,
               }),
-            );
-            lastLocalSettingsJson = JSON.stringify(settings);
-            render();
-            flash("Reset to defaults");
-          } catch {
-            flash("Could not reset settings");
-          }
+            ),
+          );
+          lastLocalSettingsJson = JSON.stringify(settings);
+          syncAllControls(settings, true);
+          flash("Reset to defaults");
+        } catch {
+          flash("Could not reset settings");
+        }
+      },
+    },
+  });
+
+  const clearFrecencyBtn = el("button", {
+    className: "btn",
+    type: "button",
+    text: "Clear Search Usage History",
+    on: {
+      click: async () => {
+        try {
+          await sendBg<boolean>({ type: "CLEAR_FRECENCY" });
+          flash("Cleared search usage history");
+        } catch (err) {
+          flash(err instanceof Error ? err.message : "Could not clear search history");
+        }
+      },
+    },
+  });
+
+  const backupCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Backup, Privacy & Reset" }),
+      el("span", {
+        className: "card-sub",
+        text: "Export/import JSON or clear local ranking history",
+      }),
+    ),
+    el(
+      "div",
+      { className: "btn-row" },
+      el("button", {
+        className: "btn",
+        type: "button",
+        text: "Export Settings JSON",
+        on: {
+          click: () => {
+            const blob = new Blob([JSON.stringify(settings, null, 2)], {
+              type: "application/json",
+            });
+            const url = URL.createObjectURL(blob);
+            const a = el("a", { attrs: { href: url, download: "hover-bar-settings.json" } });
+            a.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            flash("Exported hover-bar-settings.json");
+          },
+        },
+      }),
+      el("button", {
+        className: "btn",
+        type: "button",
+        text: "Import Settings JSON",
+        on: { click: () => fileInput.click() },
+      }),
+      clearFrecencyBtn,
+      resetBtn,
+      fileInput,
+    ),
+  );
+  registerCard(
+    "backup",
+    backupCard,
+    "backup export import json clear search usage history frecency reset defaults",
+  );
+  backupPanel.appendChild(backupCard);
+
+  // ============================================================================
+  // 9. Cross-Section Live Settings Filter (with Highlighting)
+  // ============================================================================
+  const filterBannerText = el("span");
+  const filterBanner = el(
+    "div",
+    { className: "filter-banner", attrs: { hidden: "" } },
+    filterBannerText,
+    el("button", {
+      className: "btn btn-sm",
+      type: "button",
+      text: "Clear filter",
+      on: {
+        click: () => {
+          searchInput.value = "";
+          applySettingsFilter("");
+          searchInput.focus();
         },
       },
-    });
+    }),
+  );
 
-    app.appendChild(
-      el(
-        "section",
-        { className: "card" },
-        el("h2", { text: "Shortcuts, Backup & Reset" }),
-        el("p", {
-          className: "row-desc",
-          text: "Customize Alt+B (Toggle Bar / Popup) and Alt+Shift+P (Pin Bar) anytime at chrome://extensions/shortcuts.",
-        }),
-        el(
-          "div",
-          { className: "btn-row" },
-          el("button", {
-            className: "btn",
-            type: "button",
-            text: "Export Settings JSON",
-            on: {
-              click: () => {
-                const blob = new Blob([JSON.stringify(settings, null, 2)], {
-                  type: "application/json",
-                });
-                const url = URL.createObjectURL(blob);
-                const a = el("a", { attrs: { href: url, download: "hover-bar-settings.json" } });
-                a.click();
-                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-              },
-            },
-          }),
-          el("button", {
-            className: "btn",
-            type: "button",
-            text: "Import Settings JSON",
-            on: { click: () => fileInput.click() },
-          }),
-          resetBtn,
-          fileInput,
-        ),
-      ),
-    );
+  const filterEmptyEl = el("div", {
+    className: "filter-empty",
+    attrs: { hidden: "" },
+  });
+
+  const applySettingsFilter = (rawQuery: string) => {
+    const query = rawQuery.trim();
+    const tokens = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length > 0);
+    searchWrap.dataset.hasValue = query.length > 0 ? "true" : "false";
+
+    if (tokens.length === 0) {
+      delete app.dataset.searching;
+      filterBanner.hidden = true;
+      filterEmptyEl.hidden = true;
+
+      for (const row of searchableRows) {
+        row.rowEl.hidden = false;
+        clearNode(row.labelEl);
+        row.labelEl.textContent = row.originalLabel;
+        if (row.descEl) {
+          clearNode(row.descEl);
+          row.descEl.textContent = row.originalDesc;
+        }
+      }
+      for (const meta of searchableCards) {
+        meta.cardEl.hidden = false;
+      }
+      for (const [id, panel] of tabPanels) {
+        delete panel.dataset.searchVisible;
+        panel.hidden = id !== activeTab;
+      }
+      return;
+    }
+
+    app.dataset.searching = "true";
+    const visibleCards = new Set<HTMLElement>();
+    const visiblePanels = new Set<TabId>();
+    let matchCount = 0;
+
+    for (const row of searchableRows) {
+      const hay = `${row.originalLabel} ${row.originalDesc} ${row.keywords}`.toLowerCase();
+      const matched = tokens.every((tok) => hay.includes(tok));
+      row.rowEl.hidden = !matched;
+      clearNode(row.labelEl);
+      if (matched) {
+        appendQueryHighlightedText(row.labelEl, row.originalLabel, query, "hb-match");
+        if (row.descEl) {
+          clearNode(row.descEl);
+          appendQueryHighlightedText(row.descEl, row.originalDesc, query, "hb-match");
+        }
+        visibleCards.add(row.cardEl);
+        visiblePanels.add(row.panelId);
+        matchCount++;
+      } else {
+        row.labelEl.textContent = row.originalLabel;
+        if (row.descEl) {
+          clearNode(row.descEl);
+          row.descEl.textContent = row.originalDesc;
+        }
+      }
+    }
+
+    // Also match dedicated non-row cards (presets, workspace picker, site rules, shortcuts, backup)
+    for (const meta of searchableCards) {
+      if (!visibleCards.has(meta.cardEl) && meta.staticKeywords) {
+        const matchedCard = tokens.every((tok) => meta.staticKeywords.includes(tok));
+        if (matchedCard) {
+          visibleCards.add(meta.cardEl);
+          visiblePanels.add(meta.panelId);
+          matchCount++;
+        }
+      }
+      meta.cardEl.hidden = !visibleCards.has(meta.cardEl);
+    }
+
+    for (const [id, panel] of tabPanels) {
+      const hasHits = visiblePanels.has(id);
+      panel.dataset.searchVisible = hasHits ? "true" : "false";
+      panel.hidden = !hasHits;
+    }
+
+    filterBanner.hidden = false;
+    filterBannerText.textContent =
+      matchCount === 1
+        ? `Showing 1 matching setting for "${query}"`
+        : `Showing ${matchCount} matching settings across ${visiblePanels.size} section${visiblePanels.size === 1 ? "" : "s"}`;
+
+    if (matchCount === 0) {
+      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "shadow", "glass", "pin", "accent", or "workspace".`;
+      filterEmptyEl.hidden = false;
+    } else {
+      filterEmptyEl.hidden = true;
+    }
   };
 
-  render();
+  searchInput.addEventListener("input", () => applySettingsFilter(searchInput.value));
+  searchInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      if (searchInput.value) {
+        searchInput.value = "";
+        applySettingsFilter("");
+      } else {
+        searchInput.blur();
+      }
+    }
+  });
+
+  // `/` focuses settings search when not typing in another field
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const target = ev.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    ev.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+  });
+
+  // ============================================================================
+  // 10. Assemble Main Column & Initial Sync
+  // ============================================================================
+  const mainCol = el(
+    "main",
+    { className: "main-col" },
+    preview.cardEl,
+    filterBanner,
+    filterEmptyEl,
+    appearancePanel,
+    behaviorPanel,
+    bookmarksPanel,
+    workspacesPanel,
+    sitesPanel,
+    backupPanel,
+  );
+
+  clearNode(app);
+  app.appendChild(sidebar);
+  app.appendChild(mainCol);
+
+  syncAllControls = (s: Settings, force = false) => {
+    syncPageAccent(s);
+    preview.update(s);
+    for (const fn of syncControlFns) {
+      fn(s, force);
+    }
+  };
+
+  setActiveTab(activeTab, false);
+  syncAllControls(settings, true);
 }
 
 void initOptions();

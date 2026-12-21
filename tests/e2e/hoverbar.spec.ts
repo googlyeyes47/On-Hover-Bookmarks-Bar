@@ -85,12 +85,14 @@ function startTortureServer(): Promise<{ server: Server; baseUrl: string }> {
 }
 
 test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blocking, XML/SVG guard, RTL, security validators, forward-move math, undo, and Rust WASM search", async () => {
-  // Verify manifest has ZERO web_accessible_resources (SEC-02) and strict extension_pages CSP
+  // Verify manifest has ZERO web_accessible_resources (SEC-02), NO "tabs" permission escalation, and strict extension_pages CSP
   const manifest = JSON.parse(readFileSync(join(EXT_PATH, "manifest.json"), "utf8")) as {
+    permissions?: string[];
     web_accessible_resources?: unknown;
     content_security_policy?: { extension_pages?: string };
   };
   expect(manifest.web_accessible_resources).toBeUndefined();
+  expect(manifest.permissions).not.toContain("tabs");
   expect(manifest.content_security_policy?.extension_pages).toContain("form-action 'none'");
   expect(manifest.content_security_policy?.extension_pages).toContain("frame-ancestors 'none'");
 
@@ -217,16 +219,28 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(rtlErrors).toEqual([]);
     await rtlPage.close();
 
-    // 4. Options page + security RPC verification (javascript: blocked, root parentId "0" blocked, tab-scope pin guard, forward move accurate, session undo works!)
+    // 4. Options page (tabbed UI + Live Preview + 1-click Floating Glass preset) + security & v1.2 RPC verification
     const optionsPage = await context.newPage();
+    const optionsErrors: string[] = [];
+    optionsPage.on("pageerror", (err) => optionsErrors.push(err.message));
     await optionsPage.goto(`chrome-extension://${extId}/options.html`, {
       waitUntil: "networkidle",
     });
     await expect(optionsPage.locator("h1")).toContainText("Hover Bar");
     await expect(optionsPage.locator(".pill")).toContainText("Rust/WASM Background Engine Active");
+    await expect(optionsPage.locator('[role="tablist"]')).toBeVisible();
+    await expect(optionsPage.locator('[role="tab"]')).toHaveCount(6);
+
+    // Click "Floating Glass" curated preset and verify settings update cleanly with zero page errors
+    await optionsPage.getByRole("radio", { name: /Floating Glass/i }).click();
+    await optionsPage.waitForTimeout(150);
+    expect(optionsErrors).toEqual([]);
 
     const rpcChecks = await optionsPage.evaluate(async () => {
       const call = (msg: unknown) => chrome.runtime.sendMessage(msg);
+
+      // Verify Floating Glass preset persisted
+      const afterPreset = await call({ type: "GET_SETTINGS" });
 
       // SEC-01: javascript: URL must be rejected
       const badCreate = await call({
@@ -262,7 +276,30 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
       const undoRes = await call({ type: "UNDO_DELETE", token: delRes.data.undoToken });
       const afterUndo = await chrome.bookmarks.getChildren("1");
 
+      // v1.2 SORT_FOLDER + Undo: puts "Work Folder" first, then A-Z, and Undo restores previous order!
+      const preSortIds = afterUndo.map((n) => n.id);
+      const sortRes = await call({ type: "SORT_FOLDER", folderId: "1", mode: "folders-first-az" });
+      const sortedChildren = await chrome.bookmarks.getChildren("1");
+      const sortedFirstTitle = sortedChildren[0]?.title ?? "";
+      const undoSortRes = await call({ type: "UNDO_DELETE", token: sortRes.data.undoToken });
+      const restoredSortIds = (await chrome.bookmarks.getChildren("1")).map((n) => n.id);
+
+      // v1.2 BOOKMARK_ALL_TABS + Undo (zero "tabs" permission — uses existing http/https host_permissions!)
+      const saveTabsRes = await call({
+        type: "BOOKMARK_ALL_TABS",
+        parentId: "1",
+        folderTitle: "E2E Saved Tabs",
+      });
+      const countAfterSaveTabs = (await chrome.bookmarks.getChildren("1")).length;
+      const undoSaveTabsRes = await call({
+        type: "UNDO_DELETE",
+        token: saveTabsRes.data.undoToken,
+      });
+      const countAfterUndoSaveTabs = (await chrome.bookmarks.getChildren("1")).length;
+
       return {
+        presetLayout: afterPreset.data?.settings?.barLayout,
+        presetShadow: afterPreset.data?.settings?.shadowPreset,
         badCreateOk: badCreate.ok,
         rootCreateOk: rootCreate.ok,
         globalPinnedWhileTabScope: pinIgnored.data?.globalPinned,
@@ -270,18 +307,38 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
         actualFirstThree: movedOrder.slice(0, 3),
         undoOk: undoRes.ok && undoRes.data?.ok,
         countAfterUndo: afterUndo.length,
+        sortOk: sortRes.ok && sortRes.data?.ok,
+        sortedFirstTitle,
+        undoSortOk: undoSortRes.ok && undoSortRes.data?.ok,
+        sortRestoredExact: JSON.stringify(restoredSortIds) === JSON.stringify(preSortIds),
+        saveTabsOk: saveTabsRes.ok && saveTabsRes.data?.createdCount >= 1,
+        countAfterSaveTabs,
+        undoSaveTabsOk: undoSaveTabsRes.ok && undoSaveTabsRes.data?.ok,
+        countAfterUndoSaveTabs,
       };
     });
 
+    expect(rpcChecks.presetLayout).toBe("floating");
+    expect(rpcChecks.presetShadow).toBe("floating");
     expect(rpcChecks.badCreateOk).toBe(false);
     expect(rpcChecks.rootCreateOk).toBe(false);
     expect(rpcChecks.globalPinnedWhileTabScope).toBe(false);
     expect(rpcChecks.actualFirstThree).toEqual(rpcChecks.expectedOrder);
     expect(rpcChecks.undoOk).toBe(true);
     expect(rpcChecks.countAfterUndo).toBe(4);
+    expect(rpcChecks.sortOk).toBe(true);
+    expect(rpcChecks.sortedFirstTitle).toBe("Work Folder");
+    expect(rpcChecks.undoSortOk).toBe(true);
+    expect(rpcChecks.sortRestoredExact).toBe(true);
+    expect(rpcChecks.saveTabsOk).toBe(true);
+    expect(rpcChecks.countAfterSaveTabs).toBe(5);
+    expect(rpcChecks.undoSaveTabsOk).toBe(true);
+    expect(rpcChecks.countAfterUndoSaveTabs).toBe(4);
 
-    // 5. Popup page: Rust WASM fuzzy search (ASCII + CJK)
+    // 5. Popup page: Rust WASM fuzzy search (ASCII + CJK) with zero-innerHTML <mark> highlights + Style drawer
     const popupPage = await context.newPage();
+    const popupErrors: string[] = [];
+    popupPage.on("pageerror", (err) => popupErrors.push(err.message));
     await popupPage.goto(`chrome-extension://${extId}/popup.html`, {
       waitUntil: "networkidle",
     });
@@ -289,9 +346,12 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     const searchInput = popupPage.locator('input[type="search"]');
     await searchInput.fill("ghpr");
     await expect(popupPage.locator(".row-title").first()).toHaveText("GitHub Pull Requests");
+    expect(await popupPage.locator("mark.hb-match").count()).toBeGreaterThan(0);
 
     await searchInput.fill("東京");
     await expect(popupPage.locator(".row-title").first()).toHaveText("東京タワー案内");
+    expect(await popupPage.locator("mark.hb-match").first().textContent()).toBe("東京");
+    expect(popupErrors).toEqual([]);
   } finally {
     await context.close();
     server.close();

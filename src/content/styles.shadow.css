@@ -21,13 +21,20 @@
   padding: 0;
 }
 
-/* Native Chrome Refresh Tokens — Light */
+/* ==========================================================================
+   Design Tokens — Light (Default)
+   ========================================================================== */
 .hb-root {
   --hb-bg: #ffffff;
-  --hb-bg-glass: rgba(248, 249, 250, 0.88);
-  --hb-menu-glass: rgba(255, 255, 255, 0.93);
+  --hb-bg-rgb: 248, 249, 250;
+  --hb-menu-bg: #ffffff;
+  --hb-menu-rgb: 255, 255, 255;
+  --hb-bg-alpha: 0.86;
+  --hb-menu-alpha: 0.93;
+  --hb-blur: 18px;
   --hb-border: rgba(0, 0, 0, 0.11);
-  --hb-specular: rgba(255, 255, 255, 0.45);
+  --hb-border-w: 1px;
+  --hb-specular: rgba(255, 255, 255, 0.55);
   --hb-text: #1f1f1f;
   --hb-text-muted: #5f6368;
   --hb-folder-color: #5f6368;
@@ -38,31 +45,64 @@
   --hb-accent-hover: #1765cc;
   --hb-accent-fg: #ffffff;
   --hb-accent-soft: rgba(26, 115, 232, 0.13);
+  --hb-accent-glow: rgba(26, 115, 232, 0.28);
   --hb-danger: #d93025;
-  --hb-menu-bg: #ffffff;
-  --hb-menu-shadow: 0 8px 26px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
-  --hb-bar-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
   --hb-input-bg: #f1f3f4;
+  --hb-badge-bg: rgba(0, 0, 0, 0.08);
+  --hb-badge-text: #5f6368;
   --hb-grip: rgba(32, 33, 36, 0.34);
   --hb-handle-core: rgba(32, 33, 36, 0.68);
   --hb-handle-halo: rgba(255, 255, 255, 0.92);
+
+  /* Layout, Typography & Geometry Tokens (px-only) */
   --hb-zoom: 1;
   --hb-height: 34px;
+  --hb-icon-size: 16px;
+  --hb-eff-height: max(var(--hb-height), calc(var(--hb-icon-size) + 12px));
+  --hb-dock-top: 0px;
+  --hb-radius: 12px;
+  --hb-menu-radius: min(var(--hb-radius), 14px);
+  --hb-item-radius: clamp(0px, calc(var(--hb-radius) * 0.75), 14px);
+  --hb-font-size: 12px;
+  --hb-line-height: 16px;
+  --hb-font-size-sub: 10px;
   --hb-anim: 150ms;
+
+  /* 3-Tier Multi-Layered Elevation Shadows (Default: Elevated — Light) */
+  --hb-shadow-bar:
+    0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.09),
+    0 8px 20px -4px rgba(0, 0, 0, 0.06);
+  --hb-shadow-menu:
+    0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px -2px rgba(0, 0, 0, 0.12),
+    0 14px 32px -4px rgba(0, 0, 0, 0.1);
+  --hb-shadow-submenu:
+    0 2px 4px rgba(0, 0, 0, 0.1), 0 10px 24px -3px rgba(0, 0, 0, 0.15),
+    0 20px 42px -6px rgba(0, 0, 0, 0.14);
+  --hb-shadow-toast:
+    0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px -2px rgba(0, 0, 0, 0.12),
+    0 12px 28px -4px rgba(0, 0, 0, 0.09);
+
+  /* Specular Bevel Identity Tokens (never comma-compose "none") */
+  --hb-bevel-bar: 0 0 0 0 transparent;
+  --hb-bevel-surface: 0 0 0 0 transparent;
+
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--hb-font-size);
+  line-height: var(--hb-line-height);
   color: var(--hb-text);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Native Chrome Refresh Tokens — Dark (WCAG AAA #202124 on #8ab4f8 = 7.6:1) */
+/* ==========================================================================
+   Design Tokens — Dark (WCAG AAA #202124 on #8ab4f8 = 7.6:1)
+   ========================================================================== */
 .hb-root[data-theme="dark"] {
   --hb-bg: #292a2d;
-  --hb-bg-glass: rgba(34, 35, 39, 0.88);
-  --hb-menu-glass: rgba(41, 42, 45, 0.93);
+  --hb-bg-rgb: 34, 35, 39;
+  --hb-menu-bg: #292a2d;
+  --hb-menu-rgb: 41, 42, 45;
   --hb-border: rgba(255, 255, 255, 0.12);
-  --hb-specular: rgba(255, 255, 255, 0.08);
+  --hb-specular: rgba(255, 255, 255, 0.09);
   --hb-text: #e8eaed;
   --hb-text-muted: #9aa0a6;
   --hb-folder-color: #bdc1c6;
@@ -73,17 +113,175 @@
   --hb-accent-hover: #aecbfa;
   --hb-accent-fg: #202124;
   --hb-accent-soft: rgba(138, 180, 248, 0.18);
+  --hb-accent-glow: rgba(138, 180, 248, 0.34);
   --hb-danger: #f28b82;
-  --hb-menu-bg: #292a2d;
-  --hb-menu-shadow: 0 10px 30px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.34);
-  --hb-bar-shadow: 0 5px 18px rgba(0, 0, 0, 0.36);
   --hb-input-bg: #202124;
+  --hb-badge-bg: rgba(255, 255, 255, 0.12);
+  --hb-badge-text: #bdc1c6;
   --hb-grip: rgba(232, 234, 237, 0.34);
   --hb-handle-core: rgba(232, 234, 237, 0.78);
   --hb-handle-halo: rgba(0, 0, 0, 0.82);
+
+  /* Dark-Mode Specular Bevels for crisp edge separation */
+  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+
+  /* Default Elevated Shadows — Dark */
+  --hb-shadow-bar:
+    0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 14px -2px rgba(0, 0, 0, 0.38),
+    0 10px 24px -4px rgba(0, 0, 0, 0.28);
+  --hb-shadow-menu:
+    0 1px 3px rgba(0, 0, 0, 0.48), 0 8px 20px -2px rgba(0, 0, 0, 0.46),
+    0 18px 38px -4px rgba(0, 0, 0, 0.36);
+  --hb-shadow-submenu:
+    0 2px 5px rgba(0, 0, 0, 0.54), 0 12px 28px -3px rgba(0, 0, 0, 0.52),
+    0 24px 48px -6px rgba(0, 0, 0, 0.42);
+  --hb-shadow-toast:
+    0 1px 3px rgba(0, 0, 0, 0.48), 0 8px 20px -2px rgba(0, 0, 0, 0.44),
+    0 16px 32px -4px rgba(0, 0, 0, 0.34);
 }
 
-/* Top-Layer popover container (uses 100% rather than 100vw to avoid scrollbar overlap) */
+/* Glass Specular Bevels */
+.hb-root[data-style="glass"] {
+  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.52);
+  --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.hb-root[data-style="glass"][data-layout="floating"] {
+  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.hb-root[data-theme="dark"][data-layout="floating"] {
+  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.hb-root[data-theme="dark"][data-style="glass"] {
+  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.hb-root[data-theme="dark"][data-style="glass"][data-layout="floating"] {
+  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ==========================================================================
+   Multi-Layered Drop Shadow Presets (none | subtle | elevated | floating | glow)
+   ========================================================================== */
+.hb-root[data-shadow="none"] {
+  --hb-shadow-bar: 0 0 0 0 transparent;
+  --hb-shadow-menu: 0 0 0 0 transparent;
+  --hb-shadow-submenu: 0 0 0 0 transparent;
+  --hb-shadow-toast: 0 0 0 0 transparent;
+}
+
+.hb-root[data-shadow="subtle"] {
+  --hb-shadow-bar: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --hb-shadow-menu: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.09);
+  --hb-shadow-submenu: 0 2px 4px rgba(0, 0, 0, 0.1), 0 8px 20px rgba(0, 0, 0, 0.12);
+  --hb-shadow-toast: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.09);
+}
+
+.hb-root[data-theme="dark"][data-shadow="subtle"] {
+  --hb-shadow-bar: 0 1px 2px rgba(0, 0, 0, 0.34), 0 3px 8px rgba(0, 0, 0, 0.24);
+  --hb-shadow-menu: 0 2px 4px rgba(0, 0, 0, 0.4), 0 6px 16px rgba(0, 0, 0, 0.34);
+  --hb-shadow-submenu: 0 2px 6px rgba(0, 0, 0, 0.46), 0 10px 24px rgba(0, 0, 0, 0.42);
+  --hb-shadow-toast: 0 2px 4px rgba(0, 0, 0, 0.4), 0 6px 16px rgba(0, 0, 0, 0.34);
+}
+
+.hb-root[data-shadow="floating"] {
+  --hb-shadow-bar:
+    0 1px 2px rgba(0, 0, 0, 0.07), 0 6px 16px -2px rgba(0, 0, 0, 0.12),
+    0 16px 36px -6px rgba(0, 0, 0, 0.11);
+  --hb-shadow-menu:
+    0 2px 4px rgba(0, 0, 0, 0.09), 0 10px 24px -3px rgba(0, 0, 0, 0.14),
+    0 24px 48px -8px rgba(0, 0, 0, 0.14);
+  --hb-shadow-submenu:
+    0 2px 6px rgba(0, 0, 0, 0.12), 0 14px 32px -4px rgba(0, 0, 0, 0.18),
+    0 30px 60px -10px rgba(0, 0, 0, 0.18);
+  --hb-shadow-toast:
+    0 2px 4px rgba(0, 0, 0, 0.09), 0 10px 24px -3px rgba(0, 0, 0, 0.14),
+    0 20px 42px -6px rgba(0, 0, 0, 0.12);
+}
+
+.hb-root[data-theme="dark"][data-shadow="floating"] {
+  --hb-shadow-bar:
+    0 1px 3px rgba(0, 0, 0, 0.48), 0 8px 22px -3px rgba(0, 0, 0, 0.48),
+    0 20px 44px -8px rgba(0, 0, 0, 0.4);
+  --hb-shadow-menu:
+    0 2px 5px rgba(0, 0, 0, 0.56), 0 12px 28px -4px rgba(0, 0, 0, 0.54),
+    0 26px 56px -8px rgba(0, 0, 0, 0.46);
+  --hb-shadow-submenu:
+    0 3px 8px rgba(0, 0, 0, 0.62), 0 16px 36px -4px rgba(0, 0, 0, 0.58),
+    0 34px 68px -10px rgba(0, 0, 0, 0.52);
+  --hb-shadow-toast:
+    0 2px 5px rgba(0, 0, 0, 0.54), 0 12px 28px -4px rgba(0, 0, 0, 0.5),
+    0 24px 48px -8px rgba(0, 0, 0, 0.42);
+}
+
+.hb-root[data-shadow="glow"] {
+  --hb-shadow-bar:
+    0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 16px -2px var(--hb-accent-glow),
+    0 10px 28px -4px var(--hb-accent-soft);
+  --hb-shadow-menu:
+    0 1px 3px rgba(0, 0, 0, 0.1), 0 8px 22px -2px var(--hb-accent-glow),
+    0 16px 38px -6px rgba(0, 0, 0, 0.1);
+  --hb-shadow-submenu:
+    0 2px 5px rgba(0, 0, 0, 0.12), 0 10px 28px -3px var(--hb-accent-glow),
+    0 22px 46px -8px rgba(0, 0, 0, 0.14);
+  --hb-shadow-toast:
+    0 1px 3px rgba(0, 0, 0, 0.1), 0 6px 18px -2px var(--hb-accent-glow),
+    0 12px 28px -4px rgba(0, 0, 0, 0.08);
+}
+
+.hb-root[data-theme="dark"][data-shadow="glow"] {
+  --hb-shadow-bar:
+    0 1px 3px rgba(0, 0, 0, 0.48), 0 4px 18px -2px var(--hb-accent-glow),
+    0 12px 32px -4px rgba(0, 0, 0, 0.36);
+  --hb-shadow-menu:
+    0 2px 5px rgba(0, 0, 0, 0.54), 0 8px 26px -2px var(--hb-accent-glow),
+    0 18px 42px -6px rgba(0, 0, 0, 0.42);
+  --hb-shadow-submenu:
+    0 2px 6px rgba(0, 0, 0, 0.6), 0 12px 32px -3px var(--hb-accent-glow),
+    0 24px 52px -8px rgba(0, 0, 0, 0.48);
+  --hb-shadow-toast:
+    0 2px 5px rgba(0, 0, 0, 0.52), 0 8px 22px -2px var(--hb-accent-glow),
+    0 14px 32px -4px rgba(0, 0, 0, 0.36);
+}
+
+/* ==========================================================================
+   High-Contrast Visual Style
+   ========================================================================== */
+.hb-root[data-style="high-contrast"] {
+  --hb-bg: #ffffff;
+  --hb-menu-bg: #ffffff;
+  --hb-border: #111111;
+  --hb-text: #000000;
+  --hb-text-muted: #202124;
+  --hb-folder-color: #111111;
+  --hb-hover: rgba(0, 0, 0, 0.12);
+  --hb-active: rgba(0, 0, 0, 0.2);
+  --hb-input-bg: #ffffff;
+  --hb-badge-bg: rgba(0, 0, 0, 0.14);
+  --hb-badge-text: #000000;
+}
+
+.hb-root[data-theme="dark"][data-style="high-contrast"] {
+  --hb-bg: #0f1012;
+  --hb-menu-bg: #0f1012;
+  --hb-border: #f1f3f4;
+  --hb-text: #ffffff;
+  --hb-text-muted: #e8eaed;
+  --hb-folder-color: #ffffff;
+  --hb-hover: rgba(255, 255, 255, 0.18);
+  --hb-active: rgba(255, 255, 255, 0.26);
+  --hb-input-bg: #000000;
+  --hb-badge-bg: rgba(255, 255, 255, 0.22);
+  --hb-badge-text: #ffffff;
+}
+
+/* ==========================================================================
+   Top-Layer Popover & Zoom Counter-Scale Stage
+   ========================================================================== */
 .hb-layer {
   position: fixed;
   inset: 0;
@@ -120,7 +318,10 @@
   transform-origin: top left;
 }
 
-/* Dual-Polarity Top-Center Micro-Grip Handle (visible on pure-white AND pure-black pages) */
+/* ==========================================================================
+   Dual-Polarity Top-Center Micro-Grip Handle
+   (Preserves halo even when data-shadow="none")
+   ========================================================================== */
 .hb-micro-handle {
   all: unset;
   box-sizing: border-box;
@@ -180,15 +381,21 @@
   display: none;
 }
 
-/* Main Floating Bookmarks Bar (pointer-events: none while closed so closing never blocks top-edge clicks) */
+/* ==========================================================================
+   Main Bookmarks Bar (Edge & Floating Pill Dock)
+   ========================================================================== */
+.hb-root[data-layout="floating"] {
+  --hb-dock-top: 8px;
+}
+
 .hb-bar {
   position: relative;
   width: 100%;
-  min-height: var(--hb-height);
-  height: var(--hb-height);
+  min-height: var(--hb-eff-height);
+  height: var(--hb-eff-height);
   background: var(--hb-bg);
-  border-bottom: 1px solid var(--hb-border);
-  box-shadow: var(--hb-bar-shadow);
+  border-bottom: var(--hb-border-w) solid var(--hb-border);
+  box-shadow: var(--hb-shadow-bar), var(--hb-bevel-bar);
   display: flex;
   align-items: center;
   gap: 2px;
@@ -196,22 +403,13 @@
   pointer-events: none;
   user-select: none;
   contain: layout style;
-  transform: translateY(-108%);
+  transform: translateY(calc(-100% - var(--hb-dock-top) - 28px));
   opacity: 0;
   visibility: hidden;
   transition:
     transform var(--hb-anim) cubic-bezier(0.2, 0.9, 0.2, 1),
     opacity var(--hb-anim) ease,
     visibility var(--hb-anim) ease;
-}
-
-.hb-root[data-style="glass"] .hb-bar {
-  background: var(--hb-bg-glass);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  box-shadow:
-    var(--hb-bar-shadow),
-    inset 0 -1px 0 var(--hb-specular);
 }
 
 .hb-bar[data-open="true"] {
@@ -223,6 +421,75 @@
 
 .hb-bar[data-pinned="true"] {
   border-bottom-color: var(--hb-accent);
+}
+
+.hb-root[data-layout="floating"] .hb-bar {
+  width: min(calc(100% - 32px), 1320px);
+  margin: var(--hb-dock-top) auto 0;
+  border-radius: var(--hb-radius);
+  border: var(--hb-border-w) solid var(--hb-border);
+  padding: 0 10px;
+}
+
+.hb-root[data-layout="floating"] .hb-bar[data-pinned="true"] {
+  border-color: var(--hb-accent);
+}
+
+/* Invisible 8px top hover-bridge so moving from viewport top edge to floating pill never triggers pointerleave */
+.hb-root[data-layout="floating"]:not([data-preview="true"]) .hb-bar[data-open="true"]::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  pointer-events: auto;
+}
+
+/* Invisible 6px bottom hover-bridge while a level-0 menu is open beneath the floating pill */
+.hb-root[data-layout="floating"]:not([data-preview="true"])
+  .hb-bar[data-open="true"][data-has-menu="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  pointer-events: auto;
+}
+
+.hb-root[data-style="glass"] .hb-bar {
+  background: rgba(var(--hb-bg-rgb), var(--hb-bg-alpha));
+  backdrop-filter: blur(var(--hb-blur)) saturate(175%);
+  -webkit-backdrop-filter: blur(var(--hb-blur)) saturate(175%);
+}
+
+.hb-root[data-preview="true"] .hb-bar {
+  position: relative;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+}
+
+.hb-root[data-motion="off"] .hb-bar {
+  transition: none;
+}
+
+.hb-root[data-style="high-contrast"] .hb-bar {
+  border-bottom: 1.5px solid var(--hb-border);
+}
+
+.hb-root[data-style="glass"][data-tint="true"] .hb-bar {
+  background: color-mix(
+    in srgb,
+    rgba(var(--hb-bg-rgb), var(--hb-bg-alpha)) 94%,
+    var(--hb-accent) 6%
+  );
+}
+
+.hb-root[data-style="high-contrast"][data-layout="floating"] .hb-bar {
+  border: 1.5px solid var(--hb-border);
 }
 
 /* Subtle Bottom Drag / Double-Click Grip Strip */
@@ -264,19 +531,21 @@
   width: 60px;
 }
 
-/* Workspace Switcher Pill */
+/* ==========================================================================
+   Workspace Switcher Pill
+   ========================================================================== */
 .hb-workspace-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: min(24px, calc(var(--hb-height) - 6px));
+  height: min(26px, calc(var(--hb-eff-height) - 6px));
   padding: 0 8px;
   border: 1px solid var(--hb-border);
-  border-radius: 999px;
+  border-radius: var(--hb-item-radius);
   background: transparent;
   color: var(--hb-text);
   font: inherit;
-  font-size: 11px;
+  font-size: max(11px, calc(var(--hb-font-size) - 1px));
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -292,6 +561,11 @@
   border-color: var(--hb-accent);
 }
 
+.hb-workspace-btn[aria-expanded="true"] {
+  background: var(--hb-accent-soft);
+  color: var(--hb-accent-text);
+}
+
 .hb-workspace-btn:focus-visible {
   outline: 2px solid var(--hb-accent);
   outline-offset: -1px;
@@ -301,9 +575,12 @@
   display: none;
 }
 
-/* Items Track (scoped --hb-item-max-w + layout/style/paint containment) */
+/* ==========================================================================
+   Items Track (Alignment, Overflow Scroll, Containment)
+   ========================================================================== */
 .hb-items {
   --hb-item-max-w: 150px;
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -314,13 +591,62 @@
   contain: layout style paint;
 }
 
+.hb-root[data-overflow-mode="scroll"] .hb-items {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.hb-root[data-overflow-mode="scroll"] .hb-items::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent flexbox left-clipping by falling back to flex-start whenever overflowing */
+.hb-root[data-align="center"] .hb-items:not([data-overflowing="true"]) {
+  justify-content: center;
+}
+
+.hb-root[data-align="space-between"] .hb-items:not([data-overflowing="true"]) {
+  justify-content: space-between;
+}
+
+.hb-root[data-overflow-mode="scroll"] .hb-items[data-scroll-left="true"][data-scroll-right="true"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+}
+
+.hb-root[data-overflow-mode="scroll"]
+  .hb-items[data-scroll-left="true"]:not([data-scroll-right="true"]) {
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+}
+
+.hb-root[data-overflow-mode="scroll"]
+  .hb-items[data-scroll-right="true"]:not([data-scroll-left="true"]) {
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+
 .hb-empty-cta {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 0 6px;
   color: var(--hb-text-muted);
-  font-size: 12px;
+  font-size: var(--hb-font-size);
   white-space: nowrap;
 }
 
@@ -345,17 +671,19 @@
   outline-offset: 1px;
 }
 
-/* Bookmark / Folder Button (fluid height prevents clipping at 28px bar height) */
+/* ==========================================================================
+   Bookmark & Folder Items, Folder Badges, Active-Page Dot
+   ========================================================================== */
 .hb-item {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: min(26px, calc(var(--hb-height) - 6px));
+  height: min(max(26px, calc(var(--hb-icon-size) + 8px)), calc(var(--hb-eff-height) - 6px));
   max-width: var(--hb-item-max-w);
   padding: 0 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--hb-item-radius);
   background: transparent;
   color: var(--hb-text);
   font: inherit;
@@ -363,12 +691,20 @@
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
-  transition: background-color 90ms ease;
+  transition:
+    background-color 90ms ease,
+    color 90ms ease,
+    box-shadow 90ms ease;
 }
 
-.hb-item:hover,
-.hb-item[data-menu-open="true"] {
+.hb-item:hover {
   background: var(--hb-hover);
+}
+
+.hb-item[data-menu-open="true"] {
+  background: var(--hb-accent-soft);
+  color: var(--hb-accent-text);
+  box-shadow: inset 0 0 0 1px var(--hb-accent-glow);
 }
 
 .hb-item:focus-visible {
@@ -379,6 +715,20 @@
 
 .hb-item:active {
   background: var(--hb-active);
+}
+
+/* Active-Page Dot on matching bookmark */
+.hb-item[data-current-page="true"]:not([data-drag-over="after"])::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--hb-accent);
+  pointer-events: none;
 }
 
 .hb-item[data-dragging="true"] {
@@ -410,8 +760,8 @@
 }
 
 .hb-item-icon {
-  width: 16px;
-  height: 16px;
+  width: var(--hb-icon-size);
+  height: var(--hb-icon-size);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -422,10 +772,15 @@
   color: var(--hb-folder-color);
 }
 
+.hb-item[data-menu-open="true"] .hb-item-icon[data-folder="true"] {
+  color: var(--hb-accent-text);
+}
+
 .hb-item-icon canvas,
-.hb-item-icon img {
-  width: 16px;
-  height: 16px;
+.hb-item-icon img,
+.hb-item-icon svg {
+  width: var(--hb-icon-size);
+  height: var(--hb-icon-size);
   border-radius: 3px;
   display: block;
 }
@@ -435,6 +790,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.hb-folder-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--hb-badge-bg);
+  color: var(--hb-badge-text);
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.hb-item[data-menu-open="true"] .hb-folder-badge,
+.hb-menu-item[data-menu-open="true"] .hb-folder-badge {
+  background: var(--hb-accent-soft);
+  color: var(--hb-accent-text);
 }
 
 .hb-item-separator {
@@ -455,7 +833,7 @@
 .hb-root[data-density="icon-only"] .hb-item {
   padding: 0 6px;
   gap: 0;
-  max-width: 30px;
+  max-width: calc(var(--hb-icon-size) + 14px);
 }
 
 .hb-root[data-density="icon-only"] .hb-item-label {
@@ -463,16 +841,18 @@
 }
 
 .hb-root[data-density="icon-only"] .hb-item[data-kind="folder"] {
-  max-width: 96px;
+  max-width: 112px;
   gap: 4px;
 }
 
 .hb-root[data-density="icon-only"] .hb-item[data-kind="folder"] .hb-item-label {
   display: inline;
-  font-size: 11px;
+  font-size: max(11px, calc(var(--hb-font-size) - 1px));
 }
 
-/* Right Action Cluster */
+/* ==========================================================================
+   Right Action Cluster & Inline Search
+   ========================================================================== */
 .hb-actions {
   display: flex;
   align-items: center;
@@ -485,10 +865,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: min(26px, calc(var(--hb-height) - 6px));
-  height: min(26px, calc(var(--hb-height) - 6px));
+  width: min(max(26px, calc(var(--hb-icon-size) + 8px)), calc(var(--hb-eff-height) - 6px));
+  height: min(max(26px, calc(var(--hb-icon-size) + 8px)), calc(var(--hb-eff-height) - 6px));
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--hb-item-radius);
   background: transparent;
   color: var(--hb-text-muted);
   cursor: pointer;
@@ -515,7 +895,7 @@
 }
 
 .hb-icon-btn[data-active="true"] {
-  color: var(--hb-accent);
+  color: var(--hb-accent-text);
   background: var(--hb-accent-soft);
 }
 
@@ -523,7 +903,6 @@
   display: none;
 }
 
-/* Inline Search Box */
 .hb-search-wrap {
   position: relative;
   display: flex;
@@ -532,7 +911,7 @@
   background: var(--hb-input-bg);
   border: 1px solid var(--hb-accent);
   border-radius: 999px;
-  height: min(24px, calc(var(--hb-height) - 8px));
+  height: min(26px, calc(var(--hb-eff-height) - 8px));
   padding: 0 9px;
   width: 214px;
   flex-shrink: 0;
@@ -549,14 +928,27 @@
   background: transparent;
   color: var(--hb-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--hb-font-size);
 }
 
 .hb-search-input::placeholder {
   color: var(--hb-text-muted);
 }
 
-/* Floating Menus (scaled max-height works cleanly at 300% zoom) */
+/* ==========================================================================
+   Floating Menus (L2 top-level & L3 nested submenus / context menus)
+   ========================================================================== */
+@keyframes hb-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .hb-menu {
   position: fixed;
   min-width: 196px;
@@ -567,18 +959,63 @@
   scrollbar-width: thin;
   scrollbar-color: var(--hb-grip) transparent;
   background: var(--hb-menu-bg);
-  border: 1px solid var(--hb-border);
-  border-radius: 10px;
-  box-shadow: var(--hb-menu-shadow);
+  border: var(--hb-border-w) solid var(--hb-border);
+  border-radius: var(--hb-menu-radius);
+  box-shadow: var(--hb-shadow-menu), var(--hb-bevel-surface);
   padding: 5px;
   pointer-events: auto;
   color: var(--hb-text);
+  animation: hb-menu-in var(--hb-anim) cubic-bezier(0.2, 0.9, 0.2, 1);
+  transform-origin: top center;
+}
+
+/* Level-0 dropdown top 6px hover-bridge */
+.hb-menu[data-level="0"]::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  pointer-events: auto;
+}
+
+/* L3 Elevation Tier: Nested submenus & context menus */
+.hb-menu[data-level="sub"],
+.hb-menu[data-context="true"] {
+  box-shadow: var(--hb-shadow-submenu), var(--hb-bevel-surface);
+}
+
+.hb-root[data-shadow="none"] .hb-menu {
+  border: 1px solid var(--hb-border);
 }
 
 .hb-root[data-style="glass"] .hb-menu {
-  background: var(--hb-menu-glass);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(var(--hb-menu-rgb), var(--hb-menu-alpha));
+  backdrop-filter: blur(var(--hb-blur)) saturate(175%);
+  -webkit-backdrop-filter: blur(var(--hb-blur)) saturate(175%);
+}
+
+.hb-root[data-preview="true"] .hb-menu {
+  position: relative;
+  pointer-events: auto;
+  animation: none;
+}
+
+.hb-root[data-motion="off"] .hb-menu {
+  animation: none;
+}
+
+.hb-root[data-style="high-contrast"] .hb-menu {
+  border: 1.5px solid var(--hb-border);
+}
+
+.hb-root[data-style="glass"][data-tint="true"] .hb-menu {
+  background: color-mix(
+    in srgb,
+    rgba(var(--hb-menu-rgb), var(--hb-menu-alpha)) 95%,
+    var(--hb-accent) 5%
+  );
 }
 
 .hb-menu-item {
@@ -589,19 +1026,32 @@
   gap: 8px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: max(0px, calc(var(--hb-menu-radius) - 4px));
   background: transparent;
   color: var(--hb-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 80ms ease,
+    color 80ms ease,
+    box-shadow 80ms ease;
 }
 
 .hb-menu-item:hover,
-.hb-menu-item[data-selected="true"],
-.hb-menu-item[data-menu-open="true"] {
+.hb-menu-item[data-selected="true"] {
   background: var(--hb-hover);
+}
+
+.hb-menu-item[data-menu-open="true"] {
+  background: var(--hb-accent-soft);
+  color: var(--hb-accent-text);
+  box-shadow: inset 0 0 0 1px var(--hb-accent-glow);
+}
+
+.hb-menu-item[data-menu-open="true"] .hb-item-icon[data-folder="true"] {
+  color: var(--hb-accent-text);
 }
 
 .hb-menu-item:focus-visible {
@@ -651,10 +1101,19 @@
 
 .hb-menu-item-sub {
   display: block;
-  font-size: 10px;
+  font-size: var(--hb-font-size-sub);
+  line-height: calc(var(--hb-font-size-sub) + 4px);
   color: var(--hb-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.hb-match {
+  background: var(--hb-accent-soft);
+  color: var(--hb-accent-text);
+  font-weight: 600;
+  border-radius: 3px;
+  padding: 0 2px;
 }
 
 .hb-menu-chevron {
@@ -671,32 +1130,50 @@
 .hb-menu-empty {
   padding: 10px 12px;
   color: var(--hb-text-muted);
-  font-size: 12px;
+  font-size: var(--hb-font-size);
   text-align: center;
 }
 
-/* Undo / Status Toast */
+/* ==========================================================================
+   Undo / Status Toast (L2 Elevation Tier)
+   ========================================================================== */
 .hb-toast {
   position: fixed;
-  top: calc(var(--hb-height) + 10px);
+  top: calc(max(var(--hb-height), calc(var(--hb-icon-size) + 12px)) + var(--hb-dock-top) + 10px);
   right: 14px;
   display: inline-flex;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border-radius: 9px;
+  border-radius: var(--hb-menu-radius);
   background: var(--hb-menu-bg);
-  border: 1px solid var(--hb-border);
-  box-shadow: var(--hb-menu-shadow);
+  border: var(--hb-border-w) solid var(--hb-border);
+  box-shadow: var(--hb-shadow-toast), var(--hb-bevel-surface);
   color: var(--hb-text);
-  font-size: 12px;
+  font-size: var(--hb-font-size);
   pointer-events: auto;
 }
 
+.hb-root[data-shadow="none"] .hb-toast {
+  border: 1px solid var(--hb-border);
+}
+
 .hb-root[data-style="glass"] .hb-toast {
-  background: var(--hb-menu-glass);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(var(--hb-menu-rgb), var(--hb-menu-alpha));
+  backdrop-filter: blur(var(--hb-blur)) saturate(175%);
+  -webkit-backdrop-filter: blur(var(--hb-blur)) saturate(175%);
+}
+
+.hb-root[data-style="high-contrast"] .hb-toast {
+  border: 1.5px solid var(--hb-border);
+}
+
+.hb-root[data-style="glass"][data-tint="true"] .hb-toast {
+  background: color-mix(
+    in srgb,
+    rgba(var(--hb-menu-rgb), var(--hb-menu-alpha)) 95%,
+    var(--hb-accent) 5%
+  );
 }
 
 .hb-toast[hidden] {
@@ -723,7 +1200,9 @@
   outline-offset: 2px;
 }
 
-/* Shadow DOM Modal Dialog (zoom-scaled + showModal() beats host modals; hidden when closed!) */
+/* ==========================================================================
+   Shadow DOM Modal Dialog (L3 Elevation Tier; P0 non-blocking invariant!)
+   ========================================================================== */
 dialog.hb-dialog:not([open]) {
   display: none;
 }
@@ -739,12 +1218,13 @@ dialog.hb-dialog[open] {
   background: var(--hb-menu-bg);
   color: var(--hb-text);
   border: 1px solid var(--hb-border);
-  border-radius: 12px;
-  box-shadow: var(--hb-menu-shadow);
+  border-radius: var(--hb-menu-radius);
+  box-shadow: var(--hb-shadow-submenu), var(--hb-bevel-surface);
   padding: 16px;
   pointer-events: auto;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
+  line-height: 18px;
 }
 
 .hb-root[data-zoomed="true"] dialog.hb-dialog[open] {
@@ -758,6 +1238,7 @@ dialog.hb-dialog::backdrop {
 
 .hb-dialog-title {
   font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   margin-bottom: 12px;
 }
@@ -765,7 +1246,7 @@ dialog.hb-dialog::backdrop {
 .hb-dialog-body {
   font-size: 13px;
   color: var(--hb-text-muted);
-  line-height: 1.5;
+  line-height: 20px;
   margin-bottom: 14px;
 }
 
@@ -791,11 +1272,13 @@ dialog.hb-dialog::backdrop {
 
 .hb-field label {
   font-size: 11px;
+  line-height: 15px;
   color: var(--hb-text-muted);
   font-weight: 500;
 }
 
-.hb-field input {
+.hb-field input,
+.hb-field select {
   width: 100%;
   height: 32px;
   padding: 0 10px;
@@ -806,7 +1289,8 @@ dialog.hb-dialog::backdrop {
   font: inherit;
 }
 
-.hb-field input:focus-visible {
+.hb-field input:focus-visible,
+.hb-field select:focus-visible {
   outline: 2px solid var(--hb-accent);
   border-color: var(--hb-accent);
 }
@@ -851,7 +1335,25 @@ dialog.hb-dialog::backdrop {
   border-color: var(--hb-accent-hover);
 }
 
-/* Accessibility: Reduced Motion */
+/* ==========================================================================
+   High-Contrast Component Overrides (placed after base rules for clean cascade)
+   ========================================================================== */
+.hb-root[data-style="high-contrast"] dialog.hb-dialog[open] {
+  border: 1.5px solid var(--hb-border);
+}
+
+.hb-root[data-style="high-contrast"] .hb-item:hover,
+.hb-root[data-style="high-contrast"] .hb-menu-item:hover,
+.hb-root[data-style="high-contrast"] .hb-icon-btn:hover,
+.hb-root[data-style="high-contrast"] .hb-workspace-btn:hover {
+  outline: 1.5px solid var(--hb-border);
+  outline-offset: -1.5px;
+}
+
+/* ==========================================================================
+   Accessibility Media Queries
+   ========================================================================== */
+
 @media (prefers-reduced-motion: reduce) {
   .hb-root {
     --hb-anim: 0ms !important;
@@ -860,35 +1362,43 @@ dialog.hb-dialog::backdrop {
     transform: none !important;
     transition: none !important;
   }
+  .hb-menu {
+    animation: none !important;
+  }
   .hb-micro-handle,
   .hb-micro-handle::after,
   .hb-grip-strip::after,
   .hb-workspace-btn,
   .hb-item,
+  .hb-menu-item,
   .hb-icon-btn {
     transition: none !important;
   }
 }
 
-/* Accessibility: Reduced Transparency */
 @media (prefers-reduced-transparency: reduce) {
-  .hb-root[data-style="glass"] .hb-bar {
+  .hb-root[data-style="glass"] .hb-bar,
+  .hb-root[data-style="glass"][data-tint="true"] .hb-bar {
     background: var(--hb-bg);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
   .hb-root[data-style="glass"] .hb-menu,
-  .hb-root[data-style="glass"] .hb-toast {
+  .hb-root[data-style="glass"][data-tint="true"] .hb-menu,
+  .hb-root[data-style="glass"] .hb-toast,
+  .hb-root[data-style="glass"][data-tint="true"] .hb-toast {
     background: var(--hb-menu-bg);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 }
 
-/* Accessibility: Windows High Contrast / Forced Colors */
 @media (forced-colors: active) {
   .hb-bar {
     border-bottom: 2px solid CanvasText;
+  }
+  .hb-root[data-layout="floating"] .hb-bar {
+    border: 2px solid CanvasText;
   }
   .hb-menu,
   .hb-toast,
@@ -899,10 +1409,22 @@ dialog.hb-dialog::backdrop {
     background: CanvasText;
     border: 1px solid Canvas;
   }
+  .hb-match {
+    background: Mark;
+    color: MarkText;
+  }
+  .hb-folder-badge {
+    border: 1px solid CanvasText;
+  }
+  .hb-item[data-current-page="true"]:not([data-drag-over="after"])::after {
+    background: Highlight;
+  }
   .hb-item:hover,
   .hb-item:focus-visible,
+  .hb-item[data-menu-open="true"],
   .hb-menu-item:hover,
   .hb-menu-item:focus-visible,
+  .hb-menu-item[data-menu-open="true"],
   .hb-icon-btn:focus-visible,
   .hb-workspace-btn:focus-visible {
     outline: 2px solid Highlight;

@@ -1,8 +1,10 @@
+import type { HighlightRange } from "./types";
+
 /**
  * Zero-dependency host wrapper for the Rust/WASM engine (crates/hoverbar-core).
  * - Loaded ONCE in the Background Service Worker (zero WASM memory in tabs).
  * - Uses WebAssembly.instantiateStreaming + 4KB disjoint scratch buffer (zero allocs for small calls).
- * - Uses JS ICU toLowerCase() + UTF-8 safe byte truncation before WASM encoding.
+ * - Uses length-preserving ICU toLowerCase() + 1:1 TSV sanitization so UTF-16 highlight spans align 100%.
  * - Guards all WASM pointers/bounds and recovers cleanly with re-index flag on RuntimeError.
  */
 
@@ -11,11 +13,15 @@ export interface IndexableBookmark {
   title: string;
   url: string;
   folderPath: string;
+  boost?: number;
 }
 
 export interface WasmSearchHit {
   id: string;
   score: number;
+  titleMatches: HighlightRange[];
+  folderMatches: HighlightRange[];
+  urlMatches: HighlightRange[];
 }
 
 interface HoverBarWasmExports extends WebAssembly.Exports {
@@ -27,15 +33,29 @@ interface HoverBarWasmExports extends WebAssembly.Exports {
   result_ptr(): number;
   result_len(): number;
   index_bookmarks(ptr: number, len: number): number;
+  set_entry_boost(idPtr: number, idLen: number, boost: number): number;
   search_bookmarks(ptr: number, len: number, limit: number): number;
   normalize_url(ptr: number, len: number): number;
 }
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const MAX_FRECENCY_BOOST = 120;
 
+// 1-to-1 character replacement preserves exact UTF-16 offsets for highlight spans
 function sanitizeTsv(s: string): string {
-  return s.replace(/[\t\r\n]+/g, " ");
+  return s.replace(/[\t\r\n]/g, " ");
+}
+
+function toLengthPreservingLower(s: string): string {
+  const lower = s.toLowerCase();
+  if (lower.length === s.length) return lower;
+  let out = "";
+  for (const ch of s) {
+    const l = ch.toLowerCase();
+    out += l.length === ch.length ? l : ch;
+  }
+  return out;
 }
 
 function truncateUtf8Bytes(input: string, maxBytes: number): string {
@@ -46,6 +66,72 @@ function truncateUtf8Bytes(input: string, maxBytes: number): string {
     end--;
   }
   return decoder.decode(encoded.subarray(0, end));
+}
+
+function parseSpans(raw: string | undefined): HighlightRange[] {
+  if (!raw) return [];
+  const out: HighlightRange[] = [];
+  for (const part of raw.split(",")) {
+    const dash = part.indexOf("-");
+    if (dash <= 0) continue;
+    const s = Number.parseInt(part.slice(0, dash), 10);
+    const e = Number.parseInt(part.slice(dash + 1), 10);
+    if (Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s) {
+      out.push([s, e]);
+    }
+  }
+  return out;
+}
+
+function collectFieldSpansJs(target: string, tokens: string[]): HighlightRange[] {
+  if (!target) return [];
+  const ranges: Array<[number, number]> = [];
+  for (const tok of tokens) {
+    if (!tok || tok.length > target.length) continue;
+    const exact = target.indexOf(tok);
+    if (exact >= 0) {
+      ranges.push([exact, exact + tok.length]);
+      continue;
+    }
+    // Greedy subsequence fallback matching Rust WASM logic
+    let pos = 0;
+    const sub: Array<[number, number]> = [];
+    let ok = true;
+    for (const ch of tok) {
+      const idx = target.indexOf(ch, pos);
+      if (idx < 0) {
+        ok = false;
+        break;
+      }
+      sub.push([idx, idx + ch.length]);
+      pos = idx + ch.length;
+    }
+    if (ok) {
+      for (const r of sub) ranges.push(r);
+    }
+  }
+  if (ranges.length <= 1) return ranges;
+  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: Array<[number, number]> = [];
+  for (const r of ranges) {
+    const prev = merged[merged.length - 1];
+    if (prev && r[0] <= prev[1]) {
+      if (r[1] > prev[1]) prev[1] = r[1];
+    } else {
+      merged.push([r[0], r[1]]);
+    }
+  }
+  return merged.slice(0, 16);
+}
+
+function matchesFuzzySubsequenceJs(token: string, target: string): boolean {
+  let pos = 0;
+  for (const ch of token) {
+    const idx = target.indexOf(ch, pos);
+    if (idx < 0) return false;
+    pos = idx + ch.length;
+  }
+  return true;
 }
 
 /**
@@ -61,14 +147,19 @@ export function computeHostnameHue(hostname: string): number {
   return hash % 360;
 }
 
+interface FallbackBookmarkEntry extends IndexableBookmark {
+  titleL: string;
+  urlL: string;
+  folderL: string;
+  boostNum: number;
+}
+
 export class HoverBarWasmEngine {
   private exports: HoverBarWasmExports | null = null;
   private scratchPtr = 0;
   private scratchCap = 0;
   private needsFallbackReindex = false;
-  private fallbackEntries: Array<
-    IndexableBookmark & { titleL: string; urlL: string; folderL: string }
-  > = [];
+  private fallbackEntries: FallbackBookmarkEntry[] = [];
 
   isWasmActive(): boolean {
     return this.exports !== null;
@@ -133,6 +224,11 @@ export class HoverBarWasmEngine {
     }
   }
 
+  private static clampBoost(boost: number | undefined): number {
+    if (typeof boost !== "number" || !Number.isFinite(boost)) return 0;
+    return Math.max(0, Math.min(MAX_FRECENCY_BOOST, Math.round(boost)));
+  }
+
   indexBookmarks(entries: IndexableBookmark[]): number {
     this.needsFallbackReindex = false;
     const exp = this.exports;
@@ -141,8 +237,9 @@ export class HoverBarWasmEngine {
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
         if (!e) continue;
+        const clampedBoost = HoverBarWasmEngine.clampBoost(e.boost);
         lines[i] =
-          `${sanitizeTsv(e.id)}\t${sanitizeTsv(e.title.toLowerCase())}\t${sanitizeTsv(e.url.toLowerCase())}\t${sanitizeTsv(e.folderPath.toLowerCase())}`;
+          `${sanitizeTsv(e.id)}\t${sanitizeTsv(toLengthPreservingLower(e.title))}\t${sanitizeTsv(toLengthPreservingLower(e.url))}\t${sanitizeTsv(toLengthPreservingLower(e.folderPath))}\t${clampedBoost}`;
       }
       const tsv = lines.join("\n");
       const count = this.safeWasmCall(exp, () =>
@@ -156,15 +253,33 @@ export class HoverBarWasmEngine {
 
     this.fallbackEntries = entries.map((e) => ({
       ...e,
-      titleL: e.title.toLowerCase(),
-      urlL: e.url.toLowerCase(),
-      folderL: e.folderPath.toLowerCase(),
+      titleL: sanitizeTsv(toLengthPreservingLower(e.title)),
+      urlL: sanitizeTsv(toLengthPreservingLower(e.url)),
+      folderL: sanitizeTsv(toLengthPreservingLower(e.folderPath)),
+      boostNum: HoverBarWasmEngine.clampBoost(e.boost),
     }));
     return this.fallbackEntries.length;
   }
 
+  setEntryBoost(id: string, boost: number): void {
+    const clamped = HoverBarWasmEngine.clampBoost(boost);
+    const exp = this.exports;
+    if (exp && typeof exp.set_entry_boost === "function") {
+      this.safeWasmCall(exp, () =>
+        this.withUtf8(exp, id, (ptr, len) => exp.set_entry_boost(ptr, len, clamped)),
+      );
+      return;
+    }
+    for (const entry of this.fallbackEntries) {
+      if (entry.id === id) {
+        entry.boostNum = clamped;
+        return;
+      }
+    }
+  }
+
   searchBookmarks(query: string, limit = 25): WasmSearchHit[] {
-    const trimmed = truncateUtf8Bytes(query.trim().toLowerCase(), 1024);
+    const trimmed = truncateUtf8Bytes(toLengthPreservingLower(query.trim()), 1024);
     const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
     if (!trimmed) return [];
 
@@ -181,38 +296,54 @@ export class HoverBarWasmEngine {
         const hits: WasmSearchHit[] = [];
         for (const line of raw.split("\n")) {
           if (!line) continue;
-          const tabIdx = line.indexOf("\t");
-          if (tabIdx <= 0) continue;
-          const id = line.slice(0, tabIdx);
-          const score = Number.parseInt(line.slice(tabIdx + 1), 10);
+          const cols = line.split("\t");
+          const id = cols[0];
+          const score = Number.parseInt(cols[1] ?? "", 10);
           if (id && Number.isFinite(score)) {
-            hits.push({ id, score });
+            hits.push({
+              id,
+              score,
+              titleMatches: parseSpans(cols[2]),
+              folderMatches: parseSpans(cols[3]),
+              urlMatches: parseSpans(cols[4]),
+            });
           }
         }
         return hits;
       }
     }
 
-    // Pure TS fallback
+    // Pure TS fallback with exact boost + fuzzy + highlight parity
     const tokens = trimmed.split(/\s+/).filter(Boolean).slice(0, 16);
-    const hits: WasmSearchHit[] = [];
+    const scored: Array<{ entry: FallbackBookmarkEntry; score: number }> = [];
     for (const e of this.fallbackEntries) {
       let score = 0;
       let ok = true;
       for (const t of tokens) {
-        if (e.titleL.startsWith(t)) score += 285;
+        if (e.titleL === t) score += 360;
+        else if (e.titleL.startsWith(t)) score += 285;
         else if (e.titleL.includes(t)) score += 210;
         else if (e.urlL.includes(t)) score += 120;
         else if (e.folderL.includes(t)) score += 100;
+        else if (matchesFuzzySubsequenceJs(t, e.titleL)) score += 60;
+        else if (matchesFuzzySubsequenceJs(t, e.urlL)) score += 30;
         else {
           ok = false;
           break;
         }
       }
-      if (ok && score > 0) hits.push({ id: e.id, score });
+      if (ok && score > 0) {
+        scored.push({ entry: e, score: score + e.boostNum });
+      }
     }
-    hits.sort((a, b) => b.score - a.score);
-    return hits.slice(0, safeLimit);
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, safeLimit).map(({ entry, score }) => ({
+      id: entry.id,
+      score,
+      titleMatches: collectFieldSpansJs(entry.titleL, tokens),
+      folderMatches: collectFieldSpansJs(entry.folderL, tokens),
+      urlMatches: collectFieldSpansJs(entry.urlL, tokens),
+    }));
   }
 
   hostnameHue(hostname: string): number {

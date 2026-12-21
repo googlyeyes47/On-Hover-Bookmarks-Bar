@@ -1,5 +1,5 @@
 export type TriggerMode = "smart-dwell" | "micro-handle" | "edge-bump" | "modifier-hover";
-export type VisualStyle = "native" | "glass";
+export type VisualStyle = "native" | "glass" | "high-contrast";
 export type ThemeMode = "auto" | "light" | "dark";
 export type DensityMode = "native" | "compact" | "icon-only" | "adaptive";
 export type SiteRuleMode = "default" | "pinned" | "modifier-only" | "disabled";
@@ -7,7 +7,21 @@ export type ModifierKey = "alt" | "ctrl" | "shift" | "meta";
 export type PinScope = "tab" | "global";
 export type OpenDisposition = "current" | "background" | "foreground" | "window" | "incognito";
 
+// v1.2 Visual, Layout & Power-User Customization Types
+export type BarLayout = "edge" | "floating";
+export type ShadowPreset = "none" | "subtle" | "elevated" | "floating" | "glow";
+export type BarAlignment = "left" | "center" | "space-between";
+export type OverflowMode = "menu" | "scroll";
+export type AccentPreset =
+  "blue" | "indigo" | "emerald" | "violet" | "rose" | "amber" | "slate" | "custom";
+export type DefaultClickAction = "current" | "background" | "foreground";
+export type TooltipMode = "title-and-url" | "title-only" | "off";
+export type QuickBookmarkMode = "instant" | "choose-folder";
+export type FolderSortMode = "folders-first-az" | "az";
+export type HighlightRange = readonly [start: number, end: number];
+
 export interface Settings {
+  // Reveal & Pinning
   triggerMode: TriggerMode;
   showMicroHandle: boolean;
   dwellMs: number;
@@ -17,18 +31,46 @@ export interface Settings {
   doubleClickPin: boolean;
   pinScope: PinScope;
   globalPinned: boolean;
+  suppressInFullscreen: boolean;
+
+  // Visual Design, Shadows & Layout
   visualStyle: VisualStyle;
   themeMode: ThemeMode;
+  barLayout: BarLayout;
+  shadowPreset: ShadowPreset;
+  accentPreset: AccentPreset;
+  accentCustomHex: string;
+  glassBlurPx: number;
+  glassOpacityPct: number;
+  glassTint: boolean;
+  showHairlineBorder: boolean;
+  cornerRadiusPx: number;
   density: DensityMode;
+  barAlignment: BarAlignment;
+  overflowMode: OverflowMode;
   barHeightPx: number;
+  fontSizePx: number;
+  iconSizePx: number;
   animationMs: number;
+
+  // Folders, Workspaces & Controls
   rootFolderId: string;
   workspaceFolderIds: string[];
   showWorkspaceSwitcher: boolean;
   showSearchButton: boolean;
   showPinButton: boolean;
   showQuickBookmarkButton: boolean;
-  suppressInFullscreen: boolean;
+  showFolderBadges: boolean;
+
+  // Clicks, Tooltips & Search Behavior
+  defaultClickAction: DefaultClickAction;
+  autoHideOnBackgroundOpen: boolean;
+  bulkOpenWarnThreshold: number;
+  tooltipMode: TooltipMode;
+  frecencyRanking: boolean;
+  quickBookmarkMode: QuickBookmarkMode;
+
+  // Per-Site Rules
   siteRules: Record<string, SiteRuleMode>;
 }
 
@@ -63,15 +105,9 @@ export interface SearchResultItem {
   faviconData?: string;
   hue: number;
   monogram: string;
-}
-
-export interface UndoSnapshot {
-  token: string;
-  label: string;
-  parentId: string;
-  index: number;
-  node: UndoBookmarkNode;
-  expiresAt: number;
+  titleMatches?: HighlightRange[];
+  folderMatches?: HighlightRange[];
+  urlMatches?: HighlightRange[];
 }
 
 export interface UndoBookmarkNode {
@@ -80,6 +116,32 @@ export interface UndoBookmarkNode {
   type: "bookmark" | "folder" | "separator";
   children?: UndoBookmarkNode[];
 }
+
+export type UndoSnapshot =
+  | {
+      kind?: "delete";
+      token: string;
+      label: string;
+      parentId: string;
+      index: number;
+      node: UndoBookmarkNode;
+      expiresAt: number;
+    }
+  | {
+      kind: "sort";
+      token: string;
+      label: string;
+      parentId: string;
+      previousOrder: string[];
+      expiresAt: number;
+    }
+  | {
+      kind: "bulk-create";
+      token: string;
+      label: string;
+      createdFolderId: string;
+      expiresAt: number;
+    };
 
 export interface SettingsWithZoom {
   settings: Settings;
@@ -98,6 +160,11 @@ export interface InitStatePayload {
   wasmActive: boolean;
 }
 
+export interface FrecencyRecord {
+  s: number;
+  t: number;
+}
+
 export type BgRequest =
   | { type: "GET_INIT_STATE"; pageUrl?: string; folderId?: string }
   | { type: "GET_SETTINGS" }
@@ -105,14 +172,26 @@ export type BgRequest =
   | { type: "UPDATE_SETTINGS"; patch: Partial<Settings> }
   | { type: "SET_SITE_RULE"; hostname: string; mode: SiteRuleMode }
   | { type: "GET_ALL_FOLDERS" }
+  | { type: "GET_BOOKMARK_FOLDERS" }
   | { type: "SEARCH_BOOKMARKS"; query: string; limit?: number }
-  | { type: "OPEN_URL"; url: string; disposition: OpenDisposition; tabId?: number }
+  | {
+      type: "OPEN_URL";
+      url: string;
+      disposition: OpenDisposition;
+      tabId?: number;
+      bookmarkId?: string;
+    }
   | { type: "OPEN_ALL"; folderId: string; inNewWindow?: boolean }
   | { type: "CREATE_BOOKMARK"; parentId?: string; index?: number; title: string; url?: string }
   | { type: "UPDATE_BOOKMARK"; id: string; title?: string; url?: string }
   | { type: "MOVE_BOOKMARK"; id: string; parentId?: string; index?: number }
   | { type: "DELETE_BOOKMARK"; id: string }
+  | { type: "SORT_FOLDER"; folderId: string; mode?: FolderSortMode }
+  | { type: "BOOKMARK_ALL_TABS"; parentId?: string; folderTitle?: string }
   | { type: "UNDO_DELETE"; token: string }
+  | { type: "CLEAR_FRECENCY" }
+  | { type: "GET_TAB_PIN_STATE"; tabId: number }
+  | { type: "TOGGLE_TAB_PIN"; tabId: number }
   | { type: "OPEN_OPTIONS" }
   | { type: "OPEN_WELCOME" };
 
@@ -121,4 +200,10 @@ export type BgPushEvent =
   | { type: "SETTINGS_UPDATED"; settings: Settings }
   | { type: "ZOOM_CHANGED"; zoom: number }
   | { type: "COMMAND_TOGGLE_BAR" }
-  | { type: "COMMAND_TOGGLE_PIN" };
+  | { type: "COMMAND_TOGGLE_PIN" }
+  | { type: "QUERY_PIN_STATE" }
+  | {
+      type: "TAB_URL_CHANGED";
+      url: string;
+      currentPageBookmark: InitStatePayload["currentPageBookmark"];
+    };

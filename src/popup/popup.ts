@@ -1,12 +1,32 @@
-import { extractHostname, resolveSiteRuleDetailed } from "../shared/defaults";
-import { clearNode, createMonogramIcon, el, svgIcon } from "../shared/dom";
+import {
+  extractHostname,
+  resolveClickDisposition,
+  resolveSiteRuleDetailed,
+} from "../shared/defaults";
+import {
+  appendHighlightedText,
+  appendQueryHighlightedText,
+  applyAccentTokensToElement,
+  clearNode,
+  createMonogramIcon,
+  deriveAccentTokens,
+  el,
+  svgIcon,
+} from "../shared/dom";
 import type {
+  BarLayout,
   BgRequest,
   BookmarkNode,
+  FolderSummary,
+  HighlightRange,
   InitStatePayload,
   OpenDisposition,
   SearchResultItem,
+  Settings,
+  ShadowPreset,
   SiteRuleMode,
+  ThemeMode,
+  VisualStyle,
 } from "../shared/types";
 
 async function sendBg<T>(req: BgRequest): Promise<T> {
@@ -15,6 +35,73 @@ async function sendBg<T>(req: BgRequest): Promise<T> {
     | { ok: false; error: string };
   if (!res?.ok) throw new Error(res && "error" in res ? res.error : "RPC error");
   return res.data;
+}
+
+function brandSvg(): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "rect", attrs: { x: "3", y: "4", width: "18", height: "5", rx: "2" } },
+      { tag: "path", attrs: { d: "M6 14h12" } },
+      { tag: "path", attrs: { d: "M9 18h6" } },
+    ],
+    15,
+    "0 0 24 24",
+    "brand-mark",
+  );
+}
+
+function slidersSvg(): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "line", attrs: { x1: "4", y1: "6", x2: "20", y2: "6" } },
+      { tag: "line", attrs: { x1: "4", y1: "12", x2: "20", y2: "12" } },
+      { tag: "line", attrs: { x1: "4", y1: "18", x2: "20", y2: "18" } },
+      { tag: "circle", attrs: { cx: "9", cy: "6", r: "2", fill: "currentColor" } },
+      { tag: "circle", attrs: { cx: "15", cy: "12", r: "2", fill: "currentColor" } },
+      { tag: "circle", attrs: { cx: "11", cy: "18", r: "2", fill: "currentColor" } },
+    ],
+    13,
+  );
+}
+
+function pinSvg(): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "path", attrs: { d: "M12 17v5" } },
+      {
+        tag: "path",
+        attrs: {
+          d: "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1v4.76z",
+        },
+      },
+    ],
+    14,
+  );
+}
+
+function searchSvg(): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
+      { tag: "line", attrs: { x1: "20", y1: "20", x2: "16.65", y2: "16.65" } },
+    ],
+    14,
+    "0 0 24 24",
+    "search-icon",
+  );
+}
+
+function infoSvg(): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
+      { tag: "line", attrs: { x1: "12", y1: "16", x2: "12", y2: "12" } },
+      { tag: "line", attrs: { x1: "12", y1: "8", x2: "12.01", y2: "8" } },
+    ],
+    15,
+    "0 0 24 24",
+    "info-banner-icon",
+  );
 }
 
 function folderSvg(): SVGSVGElement {
@@ -55,10 +142,17 @@ function faviconNode(faviconData?: string, monogram?: string, hue?: number): HTM
   return wrap;
 }
 
-function clickDisp(e: MouseEvent): OpenDisposition {
-  if (e.button === 1 || e.ctrlKey || e.metaKey) return "background";
-  if (e.shiftKey) return "window";
-  return "current";
+function appendMatchText(
+  target: HTMLElement,
+  text: string,
+  ranges: ReadonlyArray<HighlightRange> | undefined,
+  query: string,
+): void {
+  if (ranges && ranges.length > 0) {
+    appendHighlightedText(target, text, ranges, "hb-match");
+  } else {
+    appendQueryHighlightedText(target, text, query, "hb-match");
+  }
 }
 
 async function getToggleShortcutLabel(): Promise<string> {
@@ -71,6 +165,75 @@ async function getToggleShortcutLabel(): Promise<string> {
   }
 }
 
+interface SegmentedOption<V extends string> {
+  value: V;
+  label: string;
+}
+
+function buildSegmentedRow<V extends string>(
+  label: string,
+  options: ReadonlyArray<SegmentedOption<V>>,
+  initialValue: V,
+  onSelect: (value: V) => void,
+): { row: HTMLElement; sync: (activeValue: V) => void } {
+  const buttons = new Map<V, HTMLButtonElement>();
+  const group = el("div", {
+    className: "seg-group",
+    attrs: { role: "group", "aria-label": label },
+  });
+
+  for (const opt of options) {
+    const btn = el("button", {
+      className: "seg-btn",
+      type: "button",
+      text: opt.label,
+      attrs: { "aria-pressed": String(opt.value === initialValue) },
+      on: {
+        click: () => {
+          if (btn.getAttribute("aria-pressed") === "true") return;
+          onSelect(opt.value);
+        },
+      },
+    });
+    buttons.set(opt.value, btn);
+    group.appendChild(btn);
+  }
+
+  const row = el(
+    "div",
+    { className: "drawer-row" },
+    el("span", { className: "drawer-label", text: label }),
+    group,
+  );
+
+  const sync = (activeValue: V) => {
+    for (const [val, btn] of buttons.entries()) {
+      btn.setAttribute("aria-pressed", String(val === activeValue));
+    }
+  };
+
+  return { row, sync };
+}
+
+interface FolderStackEntry {
+  id: string;
+  title: string;
+  items: BookmarkNode[];
+}
+
+function findFolderInTree(nodes: BookmarkNode[], folderId: string): BookmarkNode | null {
+  for (const node of nodes) {
+    if (node.type === "folder") {
+      if (node.id === folderId) return node;
+      if (node.children) {
+        const found = findFolderInTree(node.children, folderId);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
 async function initPopup(): Promise<void> {
   const container = document.getElementById("app");
   if (!container) return;
@@ -78,14 +241,48 @@ async function initPopup(): Promise<void> {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const tabId = tab?.id;
+    const isIncognito = Boolean(tab?.incognito);
     const tabUrl = tab?.url ?? "";
+    const tabTitle = tab?.title?.trim() ?? "";
     const hostname = extractHostname(tabUrl);
     const isWebPage = tabUrl.startsWith("http://") || tabUrl.startsWith("https://");
-    const shortcutLabel = await getToggleShortcutLabel();
 
-    const init = await sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: tabUrl });
-    const folderStack: Array<{ title: string; items: BookmarkNode[] }> = [
-      { title: init.activeFolderTitle, items: init.items },
+    const [shortcutLabel, init, initialPinState] = await Promise.all([
+      getToggleShortcutLabel(),
+      sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: tabUrl }),
+      isWebPage && typeof tabId === "number"
+        ? sendBg<{ pinned: boolean; supported: boolean }>({
+            type: "GET_TAB_PIN_STATE",
+            tabId,
+          }).catch(() => ({ pinned: false, supported: false }))
+        : Promise.resolve({ pinned: false, supported: false }),
+    ]);
+
+    let currentSettings: Settings = init.settings;
+    let currentBookmark = init.currentPageBookmark;
+
+    const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncAppearance = (settings: Settings) => {
+      const isDark =
+        settings.themeMode === "dark"
+          ? true
+          : settings.themeMode === "light"
+            ? false
+            : darkMql.matches;
+      if (settings.themeMode === "auto") {
+        document.documentElement.removeAttribute("data-theme");
+      } else {
+        document.documentElement.dataset.theme = settings.themeMode;
+      }
+      const tokens = deriveAccentTokens(settings.accentPreset, settings.accentCustomHex, isDark);
+      applyAccentTokensToElement(document.documentElement, tokens, "--");
+    };
+
+    syncAppearance(currentSettings);
+    darkMql.addEventListener("change", () => syncAppearance(currentSettings));
+
+    const folderStack: FolderStackEntry[] = [
+      { id: init.activeFolderId, title: init.activeFolderTitle, items: init.items },
     ];
 
     const listEl = el("div", {
@@ -142,12 +339,23 @@ async function initPopup(): Promise<void> {
       syncActiveDescendant();
     };
 
-    const openUrlAndMaybeClose = async (url: string, disp: OpenDisposition) => {
+    const openUrlAndMaybeClose = async (
+      url: string,
+      disp: OpenDisposition,
+      bookmarkId?: string,
+    ) => {
       try {
-        await sendBg({ type: "OPEN_URL", url, disposition: disp, tabId });
+        const shouldRecordFrecency = Boolean(bookmarkId) && !isIncognito && disp !== "incognito";
+        await sendBg({
+          type: "OPEN_URL",
+          url,
+          disposition: disp,
+          tabId,
+          ...(shouldRecordFrecency ? { bookmarkId } : {}),
+        });
         if (disp === "current") window.close();
       } catch {
-        // Ignore
+        // Ignore transient RPC error
       }
     };
 
@@ -186,6 +394,10 @@ async function initPopup(): Promise<void> {
         const isFolder = item.type === "folder";
         const rowIdx = visibleRows.length;
         const isSelected = rowIdx === 0;
+        const childCount = isFolder
+          ? (item.children ?? []).filter((c) => c.type !== "separator").length
+          : 0;
+
         const row = el(
           "button",
           {
@@ -205,23 +417,42 @@ async function initPopup(): Promise<void> {
             el("span", { className: "row-title", text: item.title }),
             item.url ? el("span", { className: "row-sub", text: item.url }) : null,
           ),
-          isFolder ? el("span", { text: "›", attrs: { "aria-hidden": "true" } }) : null,
+          isFolder && currentSettings.showFolderBadges
+            ? el("span", {
+                className: "row-badge",
+                text: String(childCount),
+                attrs: { "aria-label": `${childCount} items` },
+              })
+            : null,
+          isFolder
+            ? el("span", {
+                className: "row-chevron",
+                text: "›",
+                attrs: { "aria-hidden": "true" },
+              })
+            : null,
         );
 
         const activate = (disp: OpenDisposition) => {
           if (isFolder) {
-            folderStack.push({ title: item.title, items: item.children ?? [] });
+            folderStack.push({ id: item.id, title: item.title, items: item.children ?? [] });
             renderFolder();
           } else if (item.url) {
-            void openUrlAndMaybeClose(item.url, disp);
+            void openUrlAndMaybeClose(item.url, disp, item.id);
           }
         };
 
-        row.addEventListener("click", (e) => activate(clickDisp(e)));
+        row.addEventListener("click", (e) => {
+          activate(resolveClickDisposition(e, currentSettings.defaultClickAction));
+        });
         row.addEventListener("auxclick", (e) => {
           if (e.button === 1 && !isFolder && item.url) {
             e.preventDefault();
-            void openUrlAndMaybeClose(item.url, "background");
+            void openUrlAndMaybeClose(
+              item.url,
+              resolveClickDisposition(e, currentSettings.defaultClickAction),
+              item.id,
+            );
           }
         });
 
@@ -243,7 +474,11 @@ async function initPopup(): Promise<void> {
         visibleRows = [];
         selectedIdx = 0;
         clearNode(crumbEl);
-        crumbEl.appendChild(el("span", { text: `${hits.length} results for "${query}"` }));
+        crumbEl.appendChild(
+          el("span", {
+            text: `${hits.length} ${hits.length === 1 ? "result" : "results"} for "${query}"`,
+          }),
+        );
         clearNode(listEl);
 
         if (hits.length === 0) {
@@ -254,6 +489,16 @@ async function initPopup(): Promise<void> {
         for (const hit of hits) {
           const rowIdx = visibleRows.length;
           const isSelected = rowIdx === 0;
+          const titleSpan = el("span", { className: "row-title" });
+          appendMatchText(titleSpan, hit.title, hit.titleMatches, query);
+
+          const subSpan = el("span", { className: "row-sub" });
+          if (hit.folderPath) {
+            appendMatchText(subSpan, hit.folderPath, hit.folderMatches, query);
+            subSpan.appendChild(document.createTextNode(" · "));
+          }
+          appendMatchText(subSpan, hit.url, hit.urlMatches, query);
+
           const row = el(
             "button",
             {
@@ -265,22 +510,23 @@ async function initPopup(): Promise<void> {
               dataset: { selected: String(isSelected) },
             },
             faviconNode(hit.faviconData, hit.monogram, hit.hue),
-            el(
-              "span",
-              { className: "row-text" },
-              el("span", { className: "row-title", text: hit.title }),
-              el("span", {
-                className: "row-sub",
-                text: hit.folderPath ? `${hit.folderPath} · ${hit.url}` : hit.url,
-              }),
-            ),
+            el("span", { className: "row-text" }, titleSpan, subSpan),
           );
-          const activate = (disp: OpenDisposition) => void openUrlAndMaybeClose(hit.url, disp);
-          row.addEventListener("click", (e) => activate(clickDisp(e)));
+
+          const activate = (disp: OpenDisposition) =>
+            void openUrlAndMaybeClose(hit.url, disp, hit.id);
+
+          row.addEventListener("click", (e) => {
+            activate(resolveClickDisposition(e, currentSettings.defaultClickAction));
+          });
           row.addEventListener("auxclick", (e) => {
             if (e.button === 1) {
               e.preventDefault();
-              void openUrlAndMaybeClose(hit.url, "background");
+              void openUrlAndMaybeClose(
+                hit.url,
+                resolveClickDisposition(e, currentSettings.defaultClickAction),
+                hit.id,
+              );
             }
           });
           visibleRows.push({ el: row, activate });
@@ -289,6 +535,42 @@ async function initPopup(): Promise<void> {
         syncActiveDescendant();
       } catch {
         // Ignore stale error
+      }
+    };
+
+    const refreshBookmarksView = async () => {
+      try {
+        const refreshed = await sendBg<InitStatePayload>({
+          type: "GET_INIT_STATE",
+          pageUrl: tabUrl,
+        });
+        folderStack[0] = {
+          id: refreshed.activeFolderId,
+          title: refreshed.activeFolderTitle,
+          items: refreshed.items,
+        };
+        let parentItems = refreshed.items;
+        let validDepth = 1;
+        for (let i = 1; i < folderStack.length; i++) {
+          const entry = folderStack[i];
+          if (!entry) break;
+          const found = findFolderInTree(parentItems, entry.id);
+          if (!found) break;
+          entry.title = found.title;
+          entry.items = found.children ?? [];
+          parentItems = entry.items;
+          validDepth = i + 1;
+        }
+        folderStack.length = validDepth;
+
+        const q = searchInput.value.trim();
+        if (q) {
+          void renderSearch(q);
+        } else {
+          renderFolder();
+        }
+      } catch {
+        // Ignore transient refresh failure
       }
     };
 
@@ -315,15 +597,7 @@ async function initPopup(): Promise<void> {
         const active = visibleRows[selectedIdx];
         if (active) {
           e.preventDefault();
-          const disp: OpenDisposition =
-            e.ctrlKey || e.metaKey
-              ? e.shiftKey
-                ? "foreground"
-                : "background"
-              : e.shiftKey
-                ? "window"
-                : "current";
-          active.activate(disp);
+          active.activate(resolveClickDisposition(e, currentSettings.defaultClickAction));
         }
       } else if (e.key === "Escape" && searchInput.value) {
         e.preventDefault();
@@ -336,12 +610,125 @@ async function initPopup(): Promise<void> {
       }
     });
 
+    // Quick Appearance Drawer
+    const styleDrawer = el("section", {
+      id: "hb-pop-style-drawer",
+      className: "card drawer",
+      attrs: { "aria-label": "Quick appearance settings" },
+    });
+    styleDrawer.hidden = true;
+
+    const drawerSyncFns: Array<(s: Settings) => void> = [];
+    const applySettingPatch = async (patch: Partial<Settings>) => {
+      try {
+        const updated = await sendBg<Settings>({ type: "UPDATE_SETTINGS", patch });
+        currentSettings = updated;
+        syncAppearance(currentSettings);
+        for (const fn of drawerSyncFns) fn(currentSettings);
+      } catch {
+        // Ignore transient RPC error
+      }
+    };
+
+    const themeRow = buildSegmentedRow<ThemeMode>(
+      "Theme",
+      [
+        { value: "auto", label: "Auto" },
+        { value: "light", label: "Light" },
+        { value: "dark", label: "Dark" },
+      ],
+      currentSettings.themeMode,
+      (value) => void applySettingPatch({ themeMode: value }),
+    );
+    drawerSyncFns.push((s) => themeRow.sync(s.themeMode));
+
+    const layoutRow = buildSegmentedRow<BarLayout>(
+      "Layout",
+      [
+        { value: "edge", label: "Edge" },
+        { value: "floating", label: "Floating Pill" },
+      ],
+      currentSettings.barLayout,
+      (value) => void applySettingPatch({ barLayout: value }),
+    );
+    drawerSyncFns.push((s) => layoutRow.sync(s.barLayout));
+
+    const styleRow = buildSegmentedRow<VisualStyle>(
+      "Style",
+      [
+        { value: "native", label: "Native" },
+        { value: "glass", label: "Glass" },
+        { value: "high-contrast", label: "Contrast" },
+      ],
+      currentSettings.visualStyle,
+      (value) => void applySettingPatch({ visualStyle: value }),
+    );
+    drawerSyncFns.push((s) => styleRow.sync(s.visualStyle));
+
+    const shadowRow = buildSegmentedRow<ShadowPreset>(
+      "Shadow",
+      [
+        { value: "none", label: "None" },
+        { value: "subtle", label: "Subtle" },
+        { value: "elevated", label: "Elevated" },
+        { value: "floating", label: "Floating" },
+      ],
+      currentSettings.shadowPreset,
+      (value) => void applySettingPatch({ shadowPreset: value }),
+    );
+    drawerSyncFns.push((s) => shadowRow.sync(s.shadowPreset));
+
+    const openOptions = async () => {
+      try {
+        await chrome.runtime.openOptionsPage();
+        window.close();
+      } catch {
+        // Ignore transient runtime failure
+      }
+    };
+
+    styleDrawer.appendChild(themeRow.row);
+    styleDrawer.appendChild(layoutRow.row);
+    styleDrawer.appendChild(styleRow.row);
+    styleDrawer.appendChild(shadowRow.row);
+    styleDrawer.appendChild(
+      el("button", {
+        className: "drawer-footer-btn",
+        type: "button",
+        text: "More visual presets & live preview →",
+        on: { click: () => void openOptions() },
+      }),
+    );
+
+    const styleToggleBtn = el(
+      "button",
+      {
+        className: "btn-small",
+        type: "button",
+        title: "Quick appearance presets",
+        attrs: {
+          "aria-expanded": "false",
+          "aria-controls": "hb-pop-style-drawer",
+        },
+        on: {
+          click: () => {
+            const nextOpen = styleDrawer.hidden;
+            styleDrawer.hidden = !nextOpen;
+            styleToggleBtn.setAttribute("aria-expanded", String(nextOpen));
+          },
+        },
+      },
+      slidersSvg(),
+      el("span", { text: "Style" }),
+    );
+
     const header = el(
-      "div",
+      "header",
       { className: "header" },
       el(
         "div",
         { className: "brand" },
+        brandSvg(),
         el("span", { text: "Hover Bar" }),
         el("span", {
           className: "badge",
@@ -351,6 +738,7 @@ async function initPopup(): Promise<void> {
       el(
         "div",
         { className: "header-actions" },
+        styleToggleBtn,
         el("button", {
           className: "btn-small",
           type: "button",
@@ -371,80 +759,411 @@ async function initPopup(): Promise<void> {
           className: "btn-small",
           type: "button",
           text: "Settings",
-          on: {
-            click: async () => {
-              try {
-                await chrome.runtime.openOptionsPage();
-                window.close();
-              } catch {
-                // Ignore transient runtime failure
-              }
-            },
-          },
+          on: { click: () => void openOptions() },
         }),
       ),
     );
 
-    const siteCard = el("div", { className: "site-card" });
+    // Quick Page Actions Card or Restricted Page Banner
+    let pageSection: HTMLElement;
     if (isWebPage && hostname) {
-      const resolved = resolveSiteRuleDetailed(hostname, init.settings.siteRules);
+      const pageCard = el("section", {
+        className: "card page-card",
+        attrs: { "aria-label": "Active page actions" },
+      });
+
+      // 1. Pin / Unpin Active Tab Button
+      const resolved = resolveSiteRuleDetailed(hostname, currentSettings.siteRules);
+      let currentSiteMode: SiteRuleMode = resolved.mode;
       let currentInheritedFrom = resolved.inheritedFrom;
-      const select = el(
+      let isPinned = initialPinState.pinned;
+      let pinSupported = initialPinState.supported;
+      let pinBusy = false;
+      let pinRefreshSeq = 0;
+
+      const pinLabelEl = el("span", { text: isPinned ? "Pinned" : "Pin Bar" });
+      const pinBtn = el(
+        "button",
+        {
+          className: "action-btn",
+          type: "button",
+          attrs: { "aria-pressed": String(isPinned) },
+        },
+        pinSvg(),
+        pinLabelEl,
+      );
+
+      const syncPinUi = () => {
+        const isSiteDisabled = currentSiteMode === "disabled";
+        const canPin = !isSiteDisabled && pinSupported && typeof tabId === "number";
+        const effectivePinned = canPin && isPinned;
+        pinBtn.setAttribute("aria-pressed", String(effectivePinned));
+        pinLabelEl.textContent = effectivePinned ? "Pinned" : "Pin Bar";
+        pinBtn.disabled = !canPin || pinBusy;
+        pinBtn.title = isSiteDisabled
+          ? "Hover Bar is disabled on this site"
+          : pinSupported
+            ? effectivePinned
+              ? "Unpin Hover Bar on this tab"
+              : "Pin Hover Bar open on this tab"
+            : "Reload this tab to pin Hover Bar";
+      };
+
+      const refreshPinState = async () => {
+        const seq = ++pinRefreshSeq;
+        if (!isWebPage || typeof tabId !== "number") {
+          isPinned = false;
+          pinSupported = false;
+          syncPinUi();
+          return;
+        }
+        try {
+          const next = await sendBg<{ pinned: boolean; supported: boolean }>({
+            type: "GET_TAB_PIN_STATE",
+            tabId,
+          });
+          if (seq !== pinRefreshSeq) return;
+          isPinned = next.pinned;
+          pinSupported = next.supported;
+        } catch {
+          if (seq !== pinRefreshSeq) return;
+          isPinned = false;
+          pinSupported = false;
+        }
+        syncPinUi();
+      };
+
+      syncPinUi();
+
+      pinBtn.addEventListener("click", async () => {
+        if (
+          pinBusy ||
+          currentSiteMode === "disabled" ||
+          !pinSupported ||
+          typeof tabId !== "number"
+        ) {
+          return;
+        }
+        pinBusy = true;
+        syncPinUi();
+        try {
+          const next = await sendBg<{ pinned: boolean; supported: boolean }>({
+            type: "TOGGLE_TAB_PIN",
+            tabId,
+          });
+          isPinned = next.pinned;
+          pinSupported = next.supported;
+        } catch {
+          // Ignore transient failure
+        } finally {
+          pinBusy = false;
+          syncPinUi();
+        }
+      });
+
+      // 2. Bookmark / Edit Current Page Button + Inline Quick Bookmark Editor
+      let bookmarkBusy = false;
+      let foldersCache: FolderSummary[] | null = null;
+
+      const bmEditor = el("form", {
+        id: "hb-pop-bm-editor",
+        className: "bm-editor",
+        attrs: { "aria-label": "Edit bookmark" },
+      });
+      bmEditor.hidden = true;
+
+      const bmTitleInput = el("input", {
+        id: "hb-pop-bm-title",
+        className: "bm-input",
+        type: "text",
+        attrs: { autocomplete: "off", placeholder: "Bookmark title" },
+      });
+
+      const bmFolderSelect = el("select", {
+        id: "hb-pop-bm-folder",
+        className: "bm-select",
+      });
+
+      const bmRemoveBtn = el("button", {
+        className: "btn-danger",
+        type: "button",
+        text: "Remove",
+      });
+      const bmSaveBtn = el("button", {
+        className: "btn-primary",
+        type: "submit",
+        text: "Save",
+      });
+
+      bmEditor.appendChild(
+        el(
+          "label",
+          { className: "bm-field", attrs: { for: "hb-pop-bm-title" } },
+          el("span", { className: "bm-field-label", text: "Title" }),
+          bmTitleInput,
+        ),
+      );
+      bmEditor.appendChild(
+        el(
+          "label",
+          { className: "bm-field", attrs: { for: "hb-pop-bm-folder" } },
+          el("span", { className: "bm-field-label", text: "Folder" }),
+          bmFolderSelect,
+        ),
+      );
+      bmEditor.appendChild(el("div", { className: "bm-editor-actions" }, bmRemoveBtn, bmSaveBtn));
+
+      const bookmarkBtn = el("button", {
+        className: "action-btn",
+        type: "button",
+      });
+
+      const syncBookmarkUi = () => {
+        const isBookmarked = currentBookmark !== null;
+        bookmarkBtn.textContent = isBookmarked ? "★ Edit Bookmark" : "☆ Bookmark Page";
+        bookmarkBtn.classList.toggle("is-active", isBookmarked);
+        bookmarkBtn.disabled = bookmarkBusy;
+        if (isBookmarked) {
+          bookmarkBtn.setAttribute("aria-controls", "hb-pop-bm-editor");
+          bookmarkBtn.setAttribute("aria-expanded", String(!bmEditor.hidden));
+          bookmarkBtn.title = "Edit or remove this page's bookmark";
+        } else {
+          bmEditor.hidden = true;
+          bookmarkBtn.removeAttribute("aria-controls");
+          bookmarkBtn.removeAttribute("aria-expanded");
+          bookmarkBtn.title = `Save this page to ${init.activeFolderTitle}`;
+        }
+        bmSaveBtn.disabled = bookmarkBusy;
+        bmRemoveBtn.disabled = bookmarkBusy;
+      };
+
+      const populateFoldersSelect = async (selectedParentId: string) => {
+        if (!foldersCache) {
+          clearNode(bmFolderSelect);
+          const loadingOpt = el("option", { text: "Loading folders…", attrs: { value: "" } });
+          loadingOpt.disabled = true;
+          bmFolderSelect.appendChild(loadingOpt);
+          try {
+            foldersCache = await sendBg<FolderSummary[]>({ type: "GET_ALL_FOLDERS" });
+          } catch {
+            foldersCache = [];
+          }
+        }
+        clearNode(bmFolderSelect);
+        let hasSelected = false;
+        for (const folder of foldersCache) {
+          const opt = el("option", {
+            text: folder.path || folder.title,
+            attrs: { value: folder.id },
+          });
+          if (folder.id === selectedParentId) hasSelected = true;
+          bmFolderSelect.appendChild(opt);
+        }
+        if (!hasSelected && selectedParentId) {
+          bmFolderSelect.appendChild(
+            el("option", {
+              text: init.activeFolderTitle || "Current Folder",
+              attrs: { value: selectedParentId },
+            }),
+          );
+        }
+        bmFolderSelect.value = selectedParentId;
+      };
+
+      syncBookmarkUi();
+
+      bookmarkBtn.addEventListener("click", async () => {
+        if (bookmarkBusy) return;
+        if (!currentBookmark) {
+          bookmarkBusy = true;
+          syncBookmarkUi();
+          try {
+            const created = await sendBg<BookmarkNode>({
+              type: "CREATE_BOOKMARK",
+              title: tabTitle || hostname || tabUrl,
+              url: tabUrl,
+              parentId: init.activeFolderId,
+            });
+            currentBookmark = {
+              id: created.id,
+              title: created.title,
+              url: created.url ?? tabUrl,
+              parentId: created.parentId || init.activeFolderId,
+            };
+            void refreshBookmarksView();
+          } catch {
+            // Ignore transient failure
+          } finally {
+            bookmarkBusy = false;
+            syncBookmarkUi();
+          }
+          return;
+        }
+
+        const opening = bmEditor.hidden;
+        bmEditor.hidden = !opening;
+        syncBookmarkUi();
+        if (opening) {
+          bmTitleInput.value = currentBookmark.title;
+          await populateFoldersSelect(currentBookmark.parentId);
+          bmTitleInput.focus();
+          bmTitleInput.select();
+        }
+      });
+
+      bmEditor.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          bmEditor.hidden = true;
+          syncBookmarkUi();
+          bookmarkBtn.focus();
+        }
+      });
+
+      bmEditor.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (bookmarkBusy || !currentBookmark) return;
+        const targetBookmark = currentBookmark;
+        const nextTitle = bmTitleInput.value.trim();
+        const nextParentId = bmFolderSelect.value || targetBookmark.parentId;
+        bookmarkBusy = true;
+        syncBookmarkUi();
+        try {
+          if (nextTitle !== targetBookmark.title) {
+            await sendBg<BookmarkNode>({
+              type: "UPDATE_BOOKMARK",
+              id: targetBookmark.id,
+              title: nextTitle,
+            });
+          }
+          if (nextParentId && nextParentId !== targetBookmark.parentId) {
+            await sendBg<BookmarkNode>({
+              type: "MOVE_BOOKMARK",
+              id: targetBookmark.id,
+              parentId: nextParentId,
+            });
+          }
+          currentBookmark = {
+            ...targetBookmark,
+            title: nextTitle,
+            parentId: nextParentId,
+          };
+          bmEditor.hidden = true;
+          void refreshBookmarksView();
+        } catch {
+          // Ignore transient failure
+        } finally {
+          bookmarkBusy = false;
+          syncBookmarkUi();
+          bookmarkBtn.focus();
+        }
+      });
+
+      bmRemoveBtn.addEventListener("click", async () => {
+        if (bookmarkBusy || !currentBookmark) return;
+        const targetId = currentBookmark.id;
+        bookmarkBusy = true;
+        syncBookmarkUi();
+        try {
+          await sendBg<{ ok: boolean }>({ type: "DELETE_BOOKMARK", id: targetId });
+          currentBookmark = null;
+          bmEditor.hidden = true;
+          void refreshBookmarksView();
+        } catch {
+          // Ignore transient failure
+        } finally {
+          bookmarkBusy = false;
+          syncBookmarkUi();
+          bookmarkBtn.focus();
+        }
+      });
+
+      // 3. Per-Site Rule Row (preserves exact parent-domain inheritance semantics)
+      const siteSelect = el(
         "select",
         { className: "site-select", attrs: { "aria-label": `Rule for ${hostname}` } },
         el("option", { text: "Default", attrs: { value: "default" } }),
         el("option", { text: "Pinned Open", attrs: { value: "pinned" } }),
         el("option", { text: "Modifier + Hover", attrs: { value: "modifier-only" } }),
         el("option", { text: "Disabled", attrs: { value: "disabled" } }),
-      ) as HTMLSelectElement;
-      select.value = resolved.mode;
+      );
+      siteSelect.value = resolved.mode;
+
       const inheritedLabel = el("span", {
         className: "site-inherited",
         text: currentInheritedFrom ? `Inherited from ${currentInheritedFrom}` : "",
       });
-      select.addEventListener("change", async () => {
-        const nextMode = select.value as SiteRuleMode;
+
+      siteSelect.addEventListener("change", async () => {
+        const nextMode = siteSelect.value as SiteRuleMode;
         const targetHost =
           nextMode === "default" && currentInheritedFrom ? currentInheritedFrom : hostname;
         try {
-          const updated = await sendBg<InitStatePayload["settings"]>({
+          const updated = await sendBg<Settings>({
             type: "SET_SITE_RULE",
             hostname: targetHost,
             mode: nextMode,
           });
+          currentSettings = updated;
           const nextResolved = resolveSiteRuleDetailed(hostname, updated.siteRules);
+          currentSiteMode = nextResolved.mode;
           currentInheritedFrom = nextResolved.inheritedFrom;
-          select.value = nextResolved.mode;
+          siteSelect.value = nextResolved.mode;
           inheritedLabel.textContent = currentInheritedFrom
             ? `Inherited from ${currentInheritedFrom}`
             : "";
+          syncPinUi();
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 60));
+          await refreshPinState();
         } catch {
-          // Ignore
+          // Ignore transient failure
         }
       });
-      siteCard.appendChild(
+
+      const siteRow = el(
+        "div",
+        { className: "site-row" },
         el(
           "div",
           { className: "site-meta" },
           el("span", { className: "site-host", text: hostname }),
           inheritedLabel,
         ),
+        siteSelect,
       );
-      siteCard.appendChild(select);
+
+      pageCard.appendChild(el("div", { className: "page-actions" }, pinBtn, bookmarkBtn));
+      pageCard.appendChild(bmEditor);
+      pageCard.appendChild(siteRow);
+      pageSection = pageCard;
     } else {
-      siteCard.appendChild(
-        el("span", {
-          className: "site-inherited",
-          text: `Restricted browser page — press ${shortcutLabel} anytime to open this popup.`,
-        }),
+      pageSection = el(
+        "div",
+        { className: "card info-banner", attrs: { role: "status" } },
+        infoSvg(),
+        el(
+          "span",
+          undefined,
+          "Restricted browser page — press ",
+          el("kbd", { className: "kbd", text: shortcutLabel }),
+          " anytime to open this popup.",
+        ),
       );
     }
 
+    const browserCard = el(
+      "main",
+      { className: "card browser-card" },
+      el("div", { className: "search-box" }, searchSvg(), searchInput),
+      crumbEl,
+      listEl,
+    );
+
     container.appendChild(header);
-    container.appendChild(el("div", { className: "search-box" }, searchInput));
-    container.appendChild(siteCard);
-    container.appendChild(crumbEl);
-    container.appendChild(listEl);
+    container.appendChild(styleDrawer);
+    container.appendChild(pageSection);
+    container.appendChild(browserCard);
 
     renderFolder();
     searchInput.focus();
@@ -452,7 +1171,7 @@ async function initPopup(): Promise<void> {
     clearNode(container);
     container.appendChild(
       el("div", {
-        className: "empty",
+        className: "card empty",
         text:
           err instanceof Error
             ? `Error loading Hover Bar: ${err.message}`

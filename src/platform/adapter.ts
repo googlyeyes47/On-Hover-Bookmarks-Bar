@@ -1,4 +1,4 @@
-import type { OpenDisposition, Settings, UndoSnapshot } from "../shared/types";
+import type { FrecencyRecord, OpenDisposition, Settings, UndoSnapshot } from "../shared/types";
 
 export interface RawBookmarkNode {
   id: string;
@@ -49,6 +49,8 @@ export interface PlatformAdapter {
   saveSettings(settings: Settings): Promise<void>;
   loadUndoSnapshots(): Promise<UndoSnapshot[]>;
   saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<void>;
+  loadFrecency(): Promise<Record<string, FrecencyRecord>>;
+  saveFrecency(records: Record<string, FrecencyRecord>): Promise<void>;
   getTabZoom(tabId: number): Promise<number>;
   openUrl(url: string, disposition: OpenDisposition, tabId?: number): Promise<void>;
   openUrls(urls: string[], inNewWindow?: boolean): Promise<OpenUrlsResult>;
@@ -56,4 +58,5 @@ export interface PlatformAdapter {
   injectIntoOpenTabs(): Promise<void>;
   broadcastToTabs(message: unknown): Promise<void>;
   sendToTab(tabId: number, message: unknown): Promise<boolean>;
+  queryTabResponse<T>(tabId: number, message: unknown): Promise<T | null>;
 }

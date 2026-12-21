@@ -202,4 +202,40 @@ describe("HoverIntentController", () => {
 
     vi.useRealTimers();
   });
+
+  it("auto-closes floating pill when pointer drops below top band without entering bar", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(
+      { ...DEFAULT_SETTINGS, barLayout: "floating", triggerMode: "edge-bump" },
+      "default",
+      { onShow, onHide },
+    );
+
+    ctrl.onPointerMove(sample({ clientY: 2, timestamp: 100 }));
+    expect(ctrl.getState()).toBe("visible");
+
+    // Moving horizontally within the top bar band toward the centered pill stays open
+    ctrl.onPointerMove(sample({ clientY: 20, timestamp: 150 }));
+    expect(ctrl.getState()).toBe("visible");
+
+    // Dropping straight down into page content without entering the pill schedules close
+    ctrl.onPointerMove(sample({ clientY: 160, timestamp: 200 }));
+    expect(ctrl.getState()).toBe("closing");
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs);
+    expect(onHide).toHaveBeenCalledTimes(1);
+    expect(ctrl.getState()).toBe("hidden");
+
+    // Re-open on left/right corner, then exit straight upward to browser tabs -> must schedule close
+    ctrl.onPointerMove(sample({ clientY: 2, timestamp: 500 }));
+    expect(ctrl.getState()).toBe("visible");
+    ctrl.onViewportExitTop();
+    expect(ctrl.getState()).toBe("closing");
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs);
+    expect(onHide).toHaveBeenCalledTimes(2);
+    expect(ctrl.getState()).toBe("hidden");
+
+    vi.useRealTimers();
+  });
 });
