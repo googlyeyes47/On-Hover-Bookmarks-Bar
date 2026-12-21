@@ -1,6 +1,10 @@
+import type { ParsedShortcutChord } from "../shared/shortcuts";
 import type {
   BrowserThemeColors,
+  ExtensionPowerState,
+  ExtensionProfileUndoRecord,
   FrecencyRecord,
+  NativeBridgePingResult,
   OpenDisposition,
   Settings,
   UndoSnapshot,
@@ -34,6 +38,12 @@ export interface RawInstalledExtension {
 export interface OpenUrlsResult {
   openedCount: number;
   truncated: boolean;
+}
+
+export interface NativeBridgeTriggerResult {
+  ok: boolean;
+  errorCode?: string;
+  error?: string;
 }
 
 /**
@@ -72,6 +82,17 @@ export interface PlatformAdapter {
   saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<void>;
   loadFrecency(): Promise<Record<string, FrecencyRecord>>;
   saveFrecency(records: Record<string, FrecencyRecord>): Promise<void>;
+  loadExtensionPowerState(): Promise<Partial<ExtensionPowerState>>;
+  saveExtensionPowerState(state: ExtensionPowerState): Promise<void>;
+  loadExtensionProfileUndoRecords(): Promise<ExtensionProfileUndoRecord[]>;
+  saveExtensionProfileUndoRecords(records: ExtensionProfileUndoRecord[]): Promise<void>;
+  getOwnCommandShortcuts(): Promise<string[]>;
+  hasNativeMessagingPermission(): Promise<boolean>;
+  pingNativeBridge(timeoutMs?: number): Promise<NativeBridgePingResult>;
+  triggerExtensionShortcut(
+    chord: ParsedShortcutChord,
+    timeoutMs?: number,
+  ): Promise<NativeBridgeTriggerResult>;
   getTabZoom(tabId: number): Promise<number>;
   getBrowserTheme(): Promise<BrowserThemeColors | null>;
   subscribeBrowserTheme?(onChange: (theme: BrowserThemeColors | null) => void): () => void;

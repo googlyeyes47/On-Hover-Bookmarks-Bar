@@ -1,6 +1,6 @@
 {
   "name": "hover-bar",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -12,7 +12,7 @@
     "build": "pnpm run build:chrome",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src scripts tests",
-    "test:rust": "cargo test --manifest-path crates/hoverbar-core/Cargo.toml",
+    "test:rust": "cargo test --manifest-path crates/hoverbar-core/Cargo.toml && cargo test --manifest-path crates/hoverbar-bridge/Cargo.toml",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "test": "pnpm run test:rust && pnpm run build:chrome && pnpm run test:unit"

@@ -133,6 +133,12 @@ export interface Settings {
   extensionsShowDisabled: boolean;
   extensionsSortMode: ExtensionsSortMode;
 
+  // Extensions Power Features (v1.7)
+  showPinnedExtensionsOnBar: boolean;
+  pinnedBarMaxCount: number;
+  extensionClickAction: ExtensionClickAction;
+  nativeBridgeEnabled: boolean;
+
   // Clicks, Tooltips & Search Behavior
   defaultClickAction: DefaultClickAction;
   autoHideOnBackgroundOpen: boolean;
@@ -238,6 +244,141 @@ export interface FrecencyRecord {
   t: number;
 }
 
+export type ExtensionClickAction = "smart" | "toggle" | "options";
+export type ExtensionProfileMode = "exact" | "additive";
+export type ExtensionProfileIcon =
+  | "layers"
+  | "code"
+  | "briefcase"
+  | "shield"
+  | "sparkles"
+  | "book"
+  | "gamepad"
+  | "palette"
+  | "globe"
+  | "zap"
+  | "wrench"
+  | "focus";
+
+export interface ExtensionProfile {
+  /** Stable UUID or sanitized slug (1–64 chars) */
+  id: string;
+  /** Trimmed display name (1–48 chars, control chars stripped) */
+  name: string;
+  /** Allowlisted SVG icon key */
+  icon: ExtensionProfileIcon;
+  /**
+   * "exact": enables all `extensionIds` and disables all other disableable non-self extensions.
+   * "additive": enables all `extensionIds` without disabling currently enabled extensions.
+   */
+  mode: ExtensionProfileMode;
+  /** Ordered, deduplicated, validated extension IDs (max 128, never includes selfId) */
+  extensionIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SaveExtensionProfileInput {
+  /** Omit to create; provide existing ID to update */
+  id?: string;
+  name: string;
+  icon: ExtensionProfileIcon;
+  mode: ExtensionProfileMode;
+  /** Ignored if `captureCurrentEnabled` is true */
+  extensionIds?: string[];
+  /** Snapshot currently enabled non-self extensions as the profile's extensionIds */
+  captureCurrentEnabled?: boolean;
+}
+
+export interface ExtensionPowerState {
+  version: 1;
+  /** Ordered, deduplicated, validated extension IDs (max 24) */
+  pinnedExtensionIds: string[];
+  /** Validated extensionId -> canonical chord string (e.g. "Alt+Shift+K"), max 128 */
+  extensionShortcuts: Record<string, string>;
+  /** Saved profiles (max 16) */
+  extensionProfiles: ExtensionProfile[];
+  /** Currently active/matching profile ID, or null */
+  activeExtensionProfileId: string | null;
+}
+
+export interface ExtensionProfileUndoRecord {
+  undoId: string;
+  profileId: string;
+  profileName: string;
+  /** Exact pre-apply enabled state ONLY for extensions actually mutated */
+  previousStates: Record<string, boolean>;
+  /** Restored upon Undo if that profile still exists */
+  previousActiveProfileId: string | null;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface ActiveProfileUndoSummary {
+  undoId: string;
+  profileId: string;
+  profileName: string;
+  expiresAt: number;
+}
+
+export interface ApplyExtensionProfileResult {
+  ok: true;
+  profileId: string;
+  profileName: string;
+  enabledCount: number;
+  disabledCount: number;
+  changedCount: number;
+  unchangedCount: number;
+  skippedPolicyCount: number;
+  skippedMissingCount: number;
+  failedCount: number;
+  undoId: string | null;
+  undoExpiresAt: number | null;
+  activeExtensionProfileId: string | null;
+}
+
+export interface UndoExtensionProfileResult {
+  ok: boolean;
+  expired?: boolean;
+  restoredCount: number;
+  failedCount: number;
+  activeExtensionProfileId: string | null;
+}
+
+export type NativeBridgeDisplayServer = "win32" | "cocoa" | "x11" | "wayland" | "headless";
+
+export interface NativeBridgePingResult {
+  connected: boolean;
+  permissionGranted: boolean;
+  hostVersion?: string;
+  platform?: "windows" | "macos" | "linux";
+  displayServer?: NativeBridgeDisplayServer;
+  accessibilityGranted?: boolean;
+  latencyMs?: number;
+  errorCode?: string;
+  error?: string;
+}
+
+export interface TriggerExtensionShortcutResult {
+  ok: boolean;
+  triggered: boolean;
+  chord?: string;
+  reason?:
+    | "bridge-disabled"
+    | "permission-denied"
+    | "bridge-unavailable"
+    | "accessibility-denied"
+    | "wayland-unsupported"
+    | "browser-not-focused"
+    | "no-shortcut"
+    | "extension-disabled"
+    | "rate-limited"
+    | "unsafe-chord"
+    | "timeout"
+    | "host-error";
+  error?: string;
+}
+
 export interface InstalledExtensionInfo {
   id: string;
   name: string;
@@ -254,12 +395,22 @@ export interface InstalledExtensionInfo {
   monogram: string;
   /** Base64 PNG bytes (no data: prefix) rasterized via optional offscreen document for CSP-safe <canvas> rendering. */
   iconBase64?: string;
+  /** Hydrated v1.7 convenience flag: true when in `pinnedExtensionIds`. */
+  pinned?: boolean;
+  /** Hydrated v1.7 convenience canonical shortcut chord (e.g. "Alt+Shift+K"). */
+  shortcut?: string;
 }
 
 export interface ExtensionsStatePayload {
   permissionGranted: boolean;
+  nativeBridgePermissionGranted: boolean;
   selfId: string;
   items: InstalledExtensionInfo[];
+  pinnedExtensionIds: string[];
+  extensionShortcuts: Record<string, string>;
+  extensionProfiles: ExtensionProfile[];
+  activeExtensionProfileId: string | null;
+  activeUndo: ActiveProfileUndoSummary | null;
 }
 
 export type BgRequest =
@@ -303,13 +454,23 @@ export type BgRequest =
       type: "SET_EXTENSIONS_UI_PREF";
       extensionsViewMode?: ExtensionsViewMode;
       showExtensionsButton?: boolean;
-    };
+    }
+  | { type: "TOGGLE_PIN_EXTENSION"; id: string; pinned?: boolean }
+  | { type: "CLEAR_PINNED_EXTENSIONS" }
+  | { type: "REORDER_PINNED_EXTENSIONS"; orderedIds: string[] }
+  | { type: "SET_EXTENSION_SHORTCUT"; id: string; chord: string | null; force?: boolean }
+  | { type: "SAVE_EXTENSION_PROFILE"; profile: SaveExtensionProfileInput }
+  | { type: "DELETE_EXTENSION_PROFILE"; profileId: string }
+  | { type: "APPLY_EXTENSION_PROFILE"; profileId?: string; preset?: "minimal" | "all-on" }
+  | { type: "UNDO_EXTENSION_PROFILE"; undoId: string }
+  | { type: "TRIGGER_EXTENSION_SHORTCUT"; id: string; delayMs?: number }
+  | { type: "PING_NATIVE_BRIDGE" };
 
 export type BgPushEvent =
   | { type: "BOOKMARKS_UPDATED"; revision: number }
   | { type: "SETTINGS_UPDATED"; settings: Settings }
   | { type: "BROWSER_THEME_UPDATED"; theme: BrowserThemeColors | null }
-  | { type: "EXTENSIONS_UPDATED"; permissionGranted: boolean }
+  | { type: "EXTENSIONS_UPDATED"; permissionGranted: boolean; revision?: number }
   | { type: "ZOOM_CHANGED"; zoom: number }
   | { type: "COMMAND_TOGGLE_BAR" }
   | { type: "COMMAND_TOGGLE_PIN" }

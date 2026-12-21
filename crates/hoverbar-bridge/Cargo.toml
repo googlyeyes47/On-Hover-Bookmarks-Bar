@@ -1,0 +1,24 @@
+[package]
+name = "hoverbar-bridge"
+version = "1.7.0"
+edition = "2021"
+license-file = "../../LICENSE"
+description = "Zero-dependency Rust Native Messaging Host for Hover Bar extension shortcut dispatch."
+
+[lib]
+name = "hoverbar_bridge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hoverbar-bridge"
+path = "src/main.rs"
+
+[dependencies]
+# Intentionally empty — zero external runtime or build dependencies.
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

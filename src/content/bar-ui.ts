@@ -18,10 +18,19 @@ import {
   resolveEffectiveSurfaceTokens,
   svgIcon,
 } from "../shared/dom";
+import {
+  chordFromKeyboardEvent,
+  formatShortcutChord,
+  isSafeExtensionShortcut,
+  parseShortcutChord,
+} from "../shared/shortcuts";
 import type {
+  ApplyExtensionProfileResult,
   BgRequest,
   BookmarkNode,
   BrowserThemeColors,
+  ExtensionProfile,
+  ExtensionProfileMode,
   ExtensionsStatePayload,
   FolderSummary,
   InitStatePayload,
@@ -29,6 +38,8 @@ import type {
   OpenDisposition,
   SearchResultItem,
   Settings,
+  TriggerExtensionShortcutResult,
+  UndoExtensionProfileResult,
 } from "../shared/types";
 import HOVER_BAR_CSS from "./styles.shadow.css";
 
@@ -143,6 +154,16 @@ const ICON_TEMPLATES = {
         attrs: {
           d: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z",
           fill: "currentColor",
+        },
+      },
+    ],
+    14,
+  ),
+  starOutline: svgIcon(
+    [
+      {
+        attrs: {
+          d: "M12 2.6l2.9 5.88 6.49.94-4.7 4.58 1.11 6.46L12 17.4l-5.8 3.06 1.11-6.46-4.7-4.58 6.49-.94L12 2.6z",
         },
       },
     ],
@@ -454,6 +475,8 @@ export class HoverBarUI {
   private dropLineEl: HTMLElement;
   private actionsEl: HTMLElement;
   private overflowBtn: HTMLButtonElement;
+  private pinnedExtStripEl: HTMLElement;
+  private extTooltipEl: HTMLElement;
   private extensionsBtn: HTMLButtonElement;
   private searchWrap: HTMLElement;
   private searchInput: HTMLInputElement;
@@ -499,17 +522,21 @@ export class HoverBarUI {
   private toastLeaveTimer: number | null = null;
   private toastRemainingMs = 0;
   private toastStartedAt = 0;
+  private toastForceBottom = false;
 
-  // v1.6 Extensions Drawer state & hover-intent timers
+  // v1.6–v1.7 Extensions Drawer, Profiles & Pinned Quick-Pills state
   private extensionsPanelEl: HTMLElement | null = null;
   private extensionsShellEl: HTMLElement | null = null;
   private extensionsBodyEl: HTMLElement | null = null;
   private extensionsSearchInput: HTMLInputElement | null = null;
+  private extensionsProfilesEl: HTMLElement | null = null;
+  private extensionsSaveInlineBtn: HTMLButtonElement | null = null;
   private extensionsTabsEl: HTMLElement | null = null;
   private extensionsPreviewEl: HTMLElement | null = null;
   private extensionsViewBtn: HTMLButtonElement | null = null;
   private extensionsCache: ExtensionsStatePayload | null = null;
   private extensionsFetchSeq = 0;
+  private extensionsBarFetchInFlight = false;
   private extensionsFilterTab: "all" | "enabled" | "disabled" = "all";
   private extensionsFilterQuery = "";
   private extensionsOpenedByHover = false;
@@ -525,6 +552,10 @@ export class HoverBarUI {
   private extensionsAnchorPoint: { x: number; y: number } | null = null;
   private extensionsPendingToggleIds = new Set<string>();
   private extensionsPreviewId: string | null = null;
+  private extTooltipAnchorEl: HTMLElement | null = null;
+  private extTooltipTimer: number | null = null;
+  private pinnedStripActiveExtId: string | null = null;
+  private lastPinnedStripKey = "";
 
   private barRect: DOMRect | null = null;
   private pendingPtrX = 0;
@@ -870,10 +901,21 @@ export class HoverBarUI {
       void sendBg({ type: "OPEN_OPTIONS" }).catch(() => {});
     });
 
+    this.pinnedExtStripEl = el("div", {
+      className: "hb-pinned-ext-strip",
+      attrs: { role: "group", "aria-label": "Pinned extensions", hidden: "" },
+    });
+    this.setupPinnedExtensionsStripDelegation();
+
+    this.extTooltipEl = el("div", {
+      className: "hb-ext-tooltip",
+      id: "hb-ext-tooltip",
+      attrs: { role: "tooltip", hidden: "" },
+    });
+
     this.actionsEl = el(
       "div",
       { className: "hb-actions" },
-      this.overflowBtn,
       this.extensionsBtn,
       this.searchWrap,
       this.searchBtn,
@@ -912,6 +954,8 @@ export class HoverBarUI {
       this.barSheenEl,
       this.workspaceBtn,
       this.itemsEl,
+      this.overflowBtn,
+      this.pinnedExtStripEl,
       this.actionsEl,
       gripStrip,
     );
@@ -931,8 +975,8 @@ export class HoverBarUI {
       const target = e.target instanceof Element ? e.target : null;
       // Preserve native Cut/Copy/Paste context menu inside the search box
       if (target?.closest(".hb-search-wrap")) return;
-      // Bookmark/folder items handle their own contextmenu via itemsEl delegation
-      if (target?.closest(".hb-item")) return;
+      // Bookmark/folder items & pinned extension pills handle their own contextmenu
+      if (target?.closest(".hb-item") || target?.closest(".hb-pinned-ext-pill")) return;
       e.preventDefault();
       e.stopPropagation();
       let x = e.clientX;
@@ -1017,6 +1061,7 @@ export class HoverBarUI {
     this.stage.appendChild(this.microHandle);
     this.stage.appendChild(this.bar);
     this.stage.appendChild(this.toastEl);
+    this.stage.appendChild(this.extTooltipEl);
     this.layer.appendChild(this.stage);
     this.root.appendChild(this.layer);
     this.root.appendChild(this.dialogEl);
@@ -1061,6 +1106,7 @@ export class HoverBarUI {
   private handleWindowBlur = (): void => {
     this.resetBarSpatialEffects();
     this.hideHoverPill(false);
+    this.hideExtTooltip();
     this.clearExtensionsOpenTimer();
     this.clearExtensionsCornerRaf();
   };
@@ -1070,6 +1116,7 @@ export class HoverBarUI {
       this.resetBarSpatialEffects();
       this.hideHoverPill(true);
       this.hideDropLine();
+      this.hideExtTooltip();
       this.clearExtensionsOpenTimer();
       this.clearExtensionsCloseTimer();
       this.clearExtensionsCornerRaf();
@@ -1577,9 +1624,23 @@ export class HoverBarUI {
       this.extensionsPanelEl &&
       (prev.extensionsViewMode !== settings.extensionsViewMode ||
         prev.extensionsShowDisabled !== settings.extensionsShowDisabled ||
-        prev.extensionsSortMode !== settings.extensionsSortMode)
+        prev.extensionsSortMode !== settings.extensionsSortMode ||
+        prev.extensionClickAction !== settings.extensionClickAction)
     ) {
       this.syncExtensionsPanelControlsAndBody();
+    }
+    if (!settings.showPinnedExtensionsOnBar) {
+      this.clearPinnedExtensionsStrip();
+    } else if (
+      prev.showPinnedExtensionsOnBar !== settings.showPinnedExtensionsOnBar ||
+      prev.pinnedBarMaxCount !== settings.pinnedBarMaxCount ||
+      prev.tooltipMode !== settings.tooltipMode ||
+      prev.extensionClickAction !== settings.extensionClickAction
+    ) {
+      this.lastPinnedStripKey = "";
+      if (this.isOpen) {
+        void this.ensureExtensionsStateForBar();
+      }
     }
     this.lastLayoutWidth = -1;
     if (folderConfigChanged) {
@@ -1894,7 +1955,7 @@ export class HoverBarUI {
   }
 
   private syncActionsVisibility(): void {
-    this.actionsEl.hidden = this.overflowBtn.hidden && !this.hasAnyVisibleNonOverflowAction();
+    this.actionsEl.hidden = !this.hasAnyVisibleNonOverflowAction();
   }
 
   async show(focusFirst = false, autoOpenExtensions = false): Promise<void> {
@@ -1904,6 +1965,10 @@ export class HoverBarUI {
     // Always re-promote to top of Top Layer when revealing so we beat newer host popovers
     this.ensureTopLayerOpen(true);
     this.bar.dataset.open = "true";
+
+    if (this.settings.showPinnedExtensionsOnBar) {
+      void this.ensureExtensionsStateForBar();
+    }
 
     const urlChanged = window.location.href !== this.lastFetchedUrl;
     if (!this.state || this.stateDirty || urlChanged) {
@@ -1935,6 +2000,7 @@ export class HoverBarUI {
     this.resetBarSpatialEffects();
     this.hideHoverPill(true);
     this.hideDropLine();
+    this.hideExtTooltip();
     this.closeAllMenus();
     this.closeSearch(false);
     this.bar.dataset.open = "false";
@@ -1966,6 +2032,9 @@ export class HoverBarUI {
       this.setZoom(data.zoom, false);
       this.applyAppearance();
       this.renderBarContents();
+      if (this.settings.showPinnedExtensionsOnBar && !this.extensionsCache) {
+        void this.ensureExtensionsStateForBar();
+      }
     } catch {
       // Extension context may be reloading
     }
@@ -2015,6 +2084,7 @@ export class HoverBarUI {
       this.overflowItems = [];
       this.overflowBtn.hidden = true;
       this.syncActionsVisibility();
+      this.syncPinnedStripBudget();
       delete this.itemsEl.dataset.overflowing;
       delete this.itemsEl.dataset.scrollLeft;
       delete this.itemsEl.dataset.scrollRight;
@@ -2479,26 +2549,25 @@ export class HoverBarUI {
     });
   }
 
-  private getOverflowBtnReservePx(): number {
-    const hasOther = this.hasAnyVisibleNonOverflowAction();
-    const extraGap = hasOther ? 2 : 6;
-    if (!this.overflowBtn.hidden) {
-      const measured = this.overflowBtn.offsetWidth;
-      if (measured > 0) return measured + extraGap;
-    }
+  private getActionBtnSizePx(): number {
     const lineH = this.settings.fontSizePx + 4;
     const contentH = Math.max(this.settings.iconSizePx, lineH);
     const effH = Math.max(this.settings.barHeightPx, contentH + 10);
     const itemH = Math.min(effH - 6, Math.max(contentH + 6, effH - 8));
-    const btnSize = Math.max(18, Math.min(40, Math.min(itemH, this.settings.iconSizePx + 14)));
-    return Math.ceil(btnSize) + extraGap;
+    return Math.ceil(Math.max(18, Math.min(40, Math.min(itemH, this.settings.iconSizePx + 14))));
+  }
+
+  private getOverflowBtnReservePx(): number {
+    return this.getActionBtnSizePx() + 2;
   }
 
   /**
    * Single batched Read -> Single batched Write overflow calculation.
-   * Supports both "menu" overflow and horizontal wheel "scroll" overflow with right-clipped list.
+   * Deterministic pinned-strip budget runs first using `bar.clientWidth` only (never `itemsEl`),
+   * always reserving `overflowReserve`, guaranteeing zero ResizeObserver oscillation.
    */
   private layoutItemsAndOverflow(): void {
+    this.syncPinnedStripBudget();
     if (!this.state || this.state.items.length === 0) return;
     const avail = this.itemsEl.clientWidth;
     if (avail <= 0) return;
@@ -2673,6 +2742,13 @@ export class HoverBarUI {
     const emptyCtaBtn = this.itemsEl.querySelector<HTMLElement>(".hb-empty-cta-btn");
     if (this.isFocusableTarget(emptyCtaBtn)) out.push(emptyCtaBtn);
     if (this.isFocusableTarget(this.overflowBtn)) out.push(this.overflowBtn);
+    if (!this.pinnedExtStripEl.hidden) {
+      for (const pill of this.pinnedExtStripEl.querySelectorAll<HTMLElement>(
+        ".hb-pinned-ext-pill",
+      )) {
+        if (this.isFocusableTarget(pill)) out.push(pill);
+      }
+    }
     if (this.isFocusableTarget(this.extensionsBtn)) out.push(this.extensionsBtn);
     if (this.isFocusableTarget(this.searchBtn)) out.push(this.searchBtn);
     if (this.isFocusableTarget(this.quickBookmarkBtn)) out.push(this.quickBookmarkBtn);
@@ -2692,6 +2768,15 @@ export class HoverBarUI {
       const rect = active.getBoundingClientRect();
       const x = rect.left;
       const y = rect.bottom + 4;
+      if (active.classList.contains("hb-pinned-ext-pill")) {
+        const extId = active.dataset.extId;
+        const ext = extId ? this.extensionsCache?.items.find((i) => i.id === extId) : undefined;
+        if (ext) {
+          this.hideExtTooltip();
+          this.openExtensionContextMenu(ext, x, y, active);
+          return;
+        }
+      }
       const hit = this.findItemButton(active);
       if (hit) {
         this.openItemContextMenu(hit.node, x, y, true);
@@ -2721,6 +2806,14 @@ export class HoverBarUI {
         } else if (nextEl.classList.contains("hb-item")) {
           for (const item of this.itemsEl.querySelectorAll<HTMLElement>(".hb-item")) {
             item.tabIndex = item === nextEl ? 0 : -1;
+          }
+        }
+        if (nextEl.classList.contains("hb-pinned-ext-pill")) {
+          this.pinnedStripActiveExtId = nextEl.dataset.extId ?? null;
+          for (const pill of this.pinnedExtStripEl.querySelectorAll<HTMLElement>(
+            ".hb-pinned-ext-pill",
+          )) {
+            pill.tabIndex = pill === nextEl ? 0 : -1;
           }
         }
         nextEl.focus();
@@ -2902,6 +2995,7 @@ export class HoverBarUI {
     level: number,
     focusFirst: boolean,
   ): void {
+    this.hideExtTooltip();
     this.closeContextMenu();
     this.closeSearchMenu();
     if (level === 0) this.closeExtensionsPanel(false);
@@ -3159,6 +3253,7 @@ export class HoverBarUI {
   }
 
   private openOverflowMenu(focusFirst: boolean): void {
+    this.hideExtTooltip();
     this.closeAllMenus();
     this.closeSearchMenu();
     const menu = el("div", {
@@ -3217,6 +3312,7 @@ export class HoverBarUI {
 
   private openWorkspaceMenu(focusFirst: boolean): void {
     if (!this.state) return;
+    this.hideExtTooltip();
     this.closeAllMenus();
     this.closeSearchMenu();
 
@@ -4067,6 +4163,7 @@ export class HoverBarUI {
     ariaLabel = "Bookmark actions",
     returnFocusEl?: HTMLElement | null,
   ): void {
+    this.hideExtTooltip();
     const fallbackActive = this.shadow.activeElement ?? document.activeElement;
     this.contextPrevFocusEl =
       returnFocusEl && this.isFocusableTarget(returnFocusEl)
@@ -4218,6 +4315,7 @@ export class HoverBarUI {
   }
 
   openSearch(): void {
+    this.hideExtTooltip();
     if (!this.searchWrap.hidden) {
       this.closeAllMenus();
       this.searchInput.focus();
@@ -4542,6 +4640,7 @@ export class HoverBarUI {
     if (dismissMs <= 0 || this.toastEl.hidden) {
       delete this.toastEl.dataset.leaving;
       delete this.toastEl.dataset.paused;
+      this.toastForceBottom = false;
       this.toastEl.hidden = true;
       this.closeTopLayerIfIdle(false);
       return;
@@ -4551,6 +4650,7 @@ export class HoverBarUI {
       this.toastLeaveTimer = null;
       delete this.toastEl.dataset.leaving;
       delete this.toastEl.dataset.paused;
+      this.toastForceBottom = false;
       this.toastEl.hidden = true;
       this.closeTopLayerIfIdle(false);
     }, dismissMs + 16);
@@ -4570,6 +4670,7 @@ export class HoverBarUI {
     message: string,
     action?: { label: string; onClick: () => void },
     durationMs = 5200,
+    forceBottom = false,
   ): void {
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
@@ -4579,6 +4680,7 @@ export class HoverBarUI {
       window.clearTimeout(this.toastLeaveTimer);
       this.toastLeaveTimer = null;
     }
+    this.toastForceBottom = forceBottom;
     delete this.toastEl.dataset.leaving;
     delete this.toastEl.dataset.paused;
     clearNode(this.toastEl);
@@ -4608,10 +4710,19 @@ export class HoverBarUI {
     this.scheduleToastDismiss(durationMs);
   }
 
-  private prepareDialogFocus(): void {
+  private prepareDialogFocus(preserveExtensionsPanel = false): void {
     const existingPrev = this.contextPrevFocusEl ?? this.prevFocusEl;
     this.resetBarSpatialEffects();
-    this.closeAllMenus();
+    this.hideExtTooltip();
+    if (preserveExtensionsPanel) {
+      this.closeMenusFromLevel(0);
+      this.closeContextMenu();
+      this.extensionsOpenedByHover = false;
+      this.extensionsCornerGrace = false;
+      this.clearExtensionsCloseTimer();
+    } else {
+      this.closeAllMenus();
+    }
     const activeInShadow = this.shadow.activeElement;
     if (!this.isFocusableTarget(activeInShadow) && this.isFocusableTarget(existingPrev)) {
       this.prevFocusEl = existingPrev;
@@ -4885,15 +4996,390 @@ export class HoverBarUI {
   }
 
   // =========================================================================
-  // v1.6 On-Hover Expanding Extensions List Drawer (Optional Management API)
+  // v1.6–v1.7 Extensions Drawer, Pinned Bar Strip, Profiles & Shortcut Bridge
   // =========================================================================
 
   private syncToastAnchor(): void {
-    if (this.extensionsPanelEl !== null) {
+    if (this.extensionsPanelEl !== null || this.toastForceBottom) {
       this.toastEl.dataset.anchor = "bottom";
     } else {
       delete this.toastEl.dataset.anchor;
     }
+  }
+
+  private getExtensionClickHint(ext: InstalledExtensionInfo): string {
+    const locked = !ext.mayDisable || ext.isSelf || (!ext.enabled && !ext.mayEnable);
+    const mode = this.settings.extensionClickAction;
+    if (mode === "options") {
+      return ext.hasOptions ? "Click: options" : "Click: details";
+    }
+    if (mode === "toggle") {
+      if (!locked) return ext.enabled ? "Click: disable" : "Click: enable";
+      return ext.hasOptions ? "Click: options" : "Click: details";
+    }
+    // "smart" mode
+    if (ext.shortcut) {
+      if (!ext.enabled) return locked ? "Disabled by policy" : "Disabled · Click to enable";
+      return "Click: trigger shortcut";
+    }
+    if (ext.hasOptions) return "Click: options";
+    if (!locked) return ext.enabled ? "Click: disable" : "Click: enable";
+    return "Click: details";
+  }
+
+  private clearExtTooltipTimer(): void {
+    if (this.extTooltipTimer !== null) {
+      window.clearTimeout(this.extTooltipTimer);
+      this.extTooltipTimer = null;
+    }
+  }
+
+  private hideExtTooltip(): void {
+    this.clearExtTooltipTimer();
+    if (this.extTooltipAnchorEl) {
+      this.extTooltipAnchorEl.removeAttribute("aria-describedby");
+      this.extTooltipAnchorEl = null;
+    }
+    this.extTooltipEl.hidden = true;
+  }
+
+  private showExtTooltip(ext: InstalledExtensionInfo, anchor: HTMLElement): void {
+    if (this.settings.tooltipMode === "off" || !this.isOpen || !anchor.isConnected) {
+      this.hideExtTooltip();
+      return;
+    }
+    this.clearExtTooltipTimer();
+    if (this.extTooltipAnchorEl && this.extTooltipAnchorEl !== anchor) {
+      this.extTooltipAnchorEl.removeAttribute("aria-describedby");
+    }
+    this.extTooltipAnchorEl = anchor;
+    anchor.setAttribute("aria-describedby", this.extTooltipEl.id);
+
+    clearNode(this.extTooltipEl);
+    const topRow = el(
+      "div",
+      { className: "hb-ext-tooltip-top" },
+      el("span", { className: "hb-ext-tooltip-name", text: ext.name }),
+      ext.shortcut
+        ? el("kbd", {
+            className: "hb-kbd hb-kbd-sm",
+            text: formatShortcutChord(ext.shortcut, { style: "badge" }),
+          })
+        : null,
+    );
+    const statusPrefix = !ext.enabled && !ext.shortcut ? "Disabled · " : "";
+    const hintText = `${statusPrefix}${this.getExtensionClickHint(ext)}`;
+    this.extTooltipEl.appendChild(topRow);
+    this.extTooltipEl.appendChild(el("div", { className: "hb-ext-tooltip-hint", text: hintText }));
+    this.extTooltipEl.hidden = false;
+
+    const zoom = this.zoom;
+    const stageW = this.stage.clientWidth || window.innerWidth * zoom;
+    const aRect = anchor.getBoundingClientRect();
+    const barRect = this.bar.getBoundingClientRect();
+    const tipW = this.extTooltipEl.offsetWidth;
+    const anchorCenterX = ((aRect.left + aRect.right) / 2) * zoom;
+    const left = Math.max(8, Math.min(anchorCenterX - tipW / 2, Math.max(8, stageW - tipW - 8)));
+    const top = Math.round(barRect.bottom * zoom + 6);
+    this.extTooltipEl.style.setProperty("left", `${Math.round(left)}px`);
+    this.extTooltipEl.style.setProperty("top", `${top}px`);
+  }
+
+  private scheduleExtTooltip(ext: InstalledExtensionInfo, anchor: HTMLElement): void {
+    if (this.settings.tooltipMode === "off") return;
+    this.clearExtTooltipTimer();
+    if (!this.extTooltipEl.hidden) {
+      this.showExtTooltip(ext, anchor);
+      return;
+    }
+    this.extTooltipTimer = window.setTimeout(() => {
+      this.extTooltipTimer = null;
+      if (this.isOpen && anchor.isConnected && !this.pinnedExtStripEl.hidden) {
+        this.showExtTooltip(ext, anchor);
+      }
+    }, 140);
+  }
+
+  private setupPinnedExtensionsStripDelegation(): void {
+    const resolvePill = (
+      target: EventTarget | null,
+    ): { pill: HTMLElement; ext: InstalledExtensionInfo } | null => {
+      if (!(target instanceof Element)) return null;
+      const pill = target.closest<HTMLElement>(".hb-pinned-ext-pill");
+      const extId = pill?.dataset.extId;
+      if (!pill || !extId) return null;
+      const ext = this.extensionsCache?.items.find((item) => item.id === extId);
+      if (!ext) return null;
+      return { pill, ext };
+    };
+
+    this.pinnedExtStripEl.addEventListener("click", (e) => {
+      const hit = resolvePill(e.target);
+      if (!hit) return;
+      e.stopPropagation();
+      this.hideExtTooltip();
+      void this.handleExtensionSmartClick(hit.ext, { source: "bar-pill", anchorEl: hit.pill });
+    });
+
+    this.pinnedExtStripEl.addEventListener("auxclick", (e) => {
+      if (e.button !== 1) return;
+      const hit = resolvePill(e.target);
+      if (!hit) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideExtTooltip();
+      if (hit.ext.hasOptions) {
+        void this.runExtensionAction(
+          { type: "OPEN_EXTENSION_OPTIONS", id: hit.ext.id },
+          "Could not open extension options",
+          true,
+        );
+      } else {
+        void this.runExtensionAction(
+          { type: "OPEN_EXTENSION_DETAILS", id: hit.ext.id },
+          "Could not open extension details",
+          true,
+        );
+      }
+    });
+
+    this.pinnedExtStripEl.addEventListener("contextmenu", (e) => {
+      const hit = resolvePill(e.target);
+      if (!hit) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideExtTooltip();
+      let x = e.clientX;
+      let y = e.clientY;
+      if (x === 0 && y === 0) {
+        const rect = hit.pill.getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom + 4;
+      }
+      this.openExtensionContextMenu(hit.ext, x, y, hit.pill);
+    });
+
+    this.pinnedExtStripEl.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch") return;
+      const hit = resolvePill(e.target);
+      if (hit) {
+        this.scheduleExtTooltip(hit.ext, hit.pill);
+      }
+    });
+
+    this.pinnedExtStripEl.addEventListener("pointerleave", () => {
+      this.hideExtTooltip();
+    });
+
+    this.pinnedExtStripEl.addEventListener("pointerdown", () => {
+      this.hideExtTooltip();
+    });
+
+    this.pinnedExtStripEl.addEventListener("focusin", (e) => {
+      const hit = resolvePill(e.target);
+      if (!hit) return;
+      this.pinnedStripActiveExtId = hit.ext.id;
+      for (const pill of this.pinnedExtStripEl.querySelectorAll<HTMLElement>(
+        ".hb-pinned-ext-pill",
+      )) {
+        pill.tabIndex = pill === hit.pill ? 0 : -1;
+      }
+      this.showExtTooltip(hit.ext, hit.pill);
+    });
+
+    this.pinnedExtStripEl.addEventListener("focusout", (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (!next || !this.pinnedExtStripEl.contains(next)) {
+        this.hideExtTooltip();
+      }
+    });
+  }
+
+  private clearPinnedExtensionsStrip(): void {
+    const wasVisible = !this.pinnedExtStripEl.hidden;
+    this.hideExtTooltip();
+    this.pinnedExtStripEl.hidden = true;
+    clearNode(this.pinnedExtStripEl);
+    this.lastPinnedStripKey = "";
+    if (wasVisible) {
+      this.lastLayoutWidth = -1;
+    }
+  }
+
+  private async ensureExtensionsStateForBar(force = false): Promise<void> {
+    if (!this.settings.showPinnedExtensionsOnBar) {
+      this.clearPinnedExtensionsStrip();
+      return;
+    }
+    if (!force && this.extensionsCache) {
+      this.syncPinnedStripBudget();
+      return;
+    }
+    if (!force && this.extensionsBarFetchInFlight) return;
+    this.extensionsBarFetchInFlight = true;
+    const seq = ++this.extensionsFetchSeq;
+    try {
+      const data = await sendBg<ExtensionsStatePayload>({ type: "GET_EXTENSIONS_STATE" });
+      if (seq !== this.extensionsFetchSeq) return;
+      this.extensionsCache = data;
+      this.lastPinnedStripKey = "";
+      if (this.isOpen) {
+        this.scheduleLayout(true);
+      }
+      if (this.extensionsPanelEl) {
+        this.syncExtensionsPanelControlsAndBody();
+      }
+    } catch {
+      // Ignore reload or transient errors
+    } finally {
+      if (seq === this.extensionsFetchSeq) {
+        this.extensionsBarFetchInFlight = false;
+      }
+    }
+  }
+
+  private getResolvedPinnedExtensions(): InstalledExtensionInfo[] {
+    const data = this.extensionsCache;
+    if (!data?.permissionGranted || data.pinnedExtensionIds.length === 0) return [];
+    const byId = new Map<string, InstalledExtensionInfo>();
+    for (const item of data.items) {
+      byId.set(item.id, item);
+    }
+    const out: InstalledExtensionInfo[] = [];
+    for (const id of data.pinnedExtensionIds) {
+      const ext = byId.get(id);
+      if (ext && !ext.isSelf) {
+        out.push(ext);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Deterministic pinned-extensions quick-pill budget computed strictly from `this.bar.clientWidth`
+   * (max 28% share, minimum bookmarks floor 160px/240px, always reserving `overflowReserve`) so
+   * `ResizeObserver` on `this.itemsEl` NEVER oscillates.
+   */
+  private syncPinnedStripBudget(): number {
+    const data = this.extensionsCache;
+    if (!this.settings.showPinnedExtensionsOnBar || !data?.permissionGranted) {
+      this.clearPinnedExtensionsStrip();
+      return 0;
+    }
+
+    const resolvedPinned = this.getResolvedPinnedExtensions();
+    if (resolvedPinned.length === 0) {
+      this.clearPinnedExtensionsStrip();
+      return 0;
+    }
+
+    const barWidth = this.bar.clientWidth;
+    if (barWidth <= 0) {
+      this.clearPinnedExtensionsStrip();
+      return 0;
+    }
+
+    const padX = this.settings.barPaddingXPx * 2;
+    const workspaceW = !this.workspaceBtn.hidden ? this.workspaceBtn.offsetWidth + 4 : 0;
+    const actionsW = !this.actionsEl.hidden ? this.actionsEl.offsetWidth + 6 : 0;
+    const overflowReserve = this.getOverflowBtnReservePx();
+    const bookmarksFloor =
+      this.settings.density === "compact" ||
+      this.settings.density === "icon-only" ||
+      (this.state !== null && this.state.items.length === 0)
+        ? 160
+        : 240;
+
+    const availByFloor = Math.max(
+      0,
+      barWidth - padX - workspaceW - actionsW - overflowReserve - bookmarksFloor,
+    );
+    const maxSharePx = Math.floor(barWidth * 0.28);
+    const stripBudgetPx = Math.min(maxSharePx, availByFloor);
+
+    const pillSize = this.getActionBtnSizePx();
+    const pillGap = 2;
+    const dividerOverheadPx = 11;
+    const rawFit =
+      stripBudgetPx < dividerOverheadPx + pillSize
+        ? 0
+        : Math.floor((stripBudgetPx - dividerOverheadPx + pillGap) / (pillSize + pillGap));
+
+    const budgetFit = Math.max(
+      0,
+      Math.min(resolvedPinned.length, this.settings.pinnedBarMaxCount, rawFit),
+    );
+
+    if (budgetFit === 0) {
+      this.clearPinnedExtensionsStrip();
+      return 0;
+    }
+
+    const shown = resolvedPinned.slice(0, budgetFit);
+    const renderKey = `${budgetFit}|${this.settings.extensionClickAction}|${shown
+      .map(
+        (e) =>
+          `${e.id}:${e.enabled ? "1" : "0"}:${e.shortcut ?? ""}:${e.iconBase64 ? e.iconBase64.length : 0}`,
+      )
+      .join(",")}`;
+
+    if (renderKey === this.lastPinnedStripKey && !this.pinnedExtStripEl.hidden) {
+      return budgetFit;
+    }
+    this.lastPinnedStripKey = renderKey;
+
+    const activeEl = this.shadow.activeElement;
+    const focusedExtId =
+      activeEl instanceof HTMLElement && this.pinnedExtStripEl.contains(activeEl)
+        ? (activeEl.dataset.extId ?? null)
+        : null;
+
+    if (
+      !this.pinnedStripActiveExtId ||
+      !shown.some((ext) => ext.id === this.pinnedStripActiveExtId)
+    ) {
+      this.pinnedStripActiveExtId = shown[0]?.id ?? null;
+    }
+
+    this.hideExtTooltip();
+    const frag = document.createDocumentFragment();
+    let restorePill: HTMLElement | null = null;
+    for (const ext of shown) {
+      const isTabStop = ext.id === this.pinnedStripActiveExtId;
+      const ariaParts = [ext.name];
+      if (!ext.enabled) ariaParts.push("Disabled");
+      if (ext.shortcut) {
+        ariaParts.push(`shortcut ${formatShortcutChord(ext.shortcut, { style: "aria" })}`);
+      }
+      const pill = el(
+        "button",
+        {
+          className: "hb-pinned-ext-pill",
+          type: "button",
+          dataset: { extId: ext.id, enabled: String(ext.enabled) },
+          attrs: {
+            "aria-label": ariaParts.join(", "),
+            tabindex: isTabStop ? "0" : "-1",
+          },
+        },
+        createExtensionIconCanvas(ext),
+        !ext.enabled
+          ? el("span", { className: "hb-pinned-ext-dot", attrs: { "aria-hidden": "true" } })
+          : null,
+      );
+      if (focusedExtId && ext.id === focusedExtId) {
+        restorePill = pill;
+      }
+      frag.appendChild(pill);
+    }
+
+    this.pinnedExtStripEl.replaceChildren(frag);
+    this.pinnedExtStripEl.hidden = false;
+
+    if (restorePill && this.isFocusableTarget(restorePill)) {
+      restorePill.focus({ preventScroll: true });
+    }
+    return budgetFit;
   }
 
   private clearExtensionsOpenTimer(): void {
@@ -4987,27 +5473,49 @@ export class HoverBarUI {
 
   handleExtensionsUpdated(permissionGranted: boolean): void {
     this.extensionsCache = null;
-    if (!this.extensionsPanelEl) return;
+    this.lastPinnedStripKey = "";
     if (!permissionGranted) {
-      this.extensionsCache = { permissionGranted: false, selfId: "", items: [] };
-      this.renderExtensionsPanelContents();
+      this.extensionsCache = {
+        permissionGranted: false,
+        nativeBridgePermissionGranted: false,
+        selfId: "",
+        items: [],
+        pinnedExtensionIds: [],
+        extensionShortcuts: {},
+        extensionProfiles: [],
+        activeExtensionProfileId: null,
+        activeUndo: null,
+      };
+      this.clearPinnedExtensionsStrip();
+      if (this.isOpen && this.state) {
+        this.scheduleLayout(true);
+      }
       if (this.extensionsPanelEl) {
+        this.renderExtensionsPanelContents();
         this.positionExtensionsPanel(this.extensionsPanelEl, this.extensionsAnchorPoint);
       }
       return;
     }
-    void this.refreshExtensionsStateInPlace();
+    if (this.extensionsPanelEl) {
+      void this.refreshExtensionsStateInPlace();
+    } else if (this.settings.showPinnedExtensionsOnBar && this.isOpen) {
+      void this.ensureExtensionsStateForBar(true);
+    }
   }
 
   private async refreshExtensionsStateInPlace(): Promise<void> {
     const targetPanel = this.extensionsPanelEl;
-    if (!targetPanel) return;
     const seq = ++this.extensionsFetchSeq;
     try {
       const data = await sendBg<ExtensionsStatePayload>({ type: "GET_EXTENSIONS_STATE" });
-      if (seq !== this.extensionsFetchSeq || this.extensionsPanelEl !== targetPanel) return;
-      const hadGrantedLayout = this.extensionsSearchInput !== null;
+      if (seq !== this.extensionsFetchSeq) return;
       this.extensionsCache = data;
+      this.lastPinnedStripKey = "";
+      if (this.isOpen) {
+        this.scheduleLayout(true);
+      }
+      if (!targetPanel || this.extensionsPanelEl !== targetPanel) return;
+      const hadGrantedLayout = this.extensionsSearchInput !== null;
       if (data.permissionGranted && hadGrantedLayout) {
         this.syncExtensionsPanelControlsAndBody();
       } else {
@@ -5037,6 +5545,7 @@ export class HoverBarUI {
     initialGraceMs?: number;
   }): Promise<void> {
     if (!this.isOpen) return;
+    this.hideExtTooltip();
     this.clearExtensionsOpenTimer();
     this.clearExtensionsCloseTimer();
     this.clearExtensionsCornerRaf();
@@ -5151,6 +5660,9 @@ export class HoverBarUI {
       const data = await sendBg<ExtensionsStatePayload>({ type: "GET_EXTENSIONS_STATE" });
       if (seq !== this.extensionsFetchSeq || this.extensionsPanelEl !== panel) return;
       this.extensionsCache = data;
+      if (this.settings.showPinnedExtensionsOnBar) {
+        this.scheduleLayout(true);
+      }
       this.renderExtensionsPanelContents();
       this.positionExtensionsPanel(panel, this.extensionsAnchorPoint);
       if (opts.focusFirst) {
@@ -5188,6 +5700,8 @@ export class HoverBarUI {
     this.extensionsShellEl = null;
     this.extensionsBodyEl = null;
     this.extensionsSearchInput = null;
+    this.extensionsProfilesEl = null;
+    this.extensionsSaveInlineBtn = null;
     this.extensionsTabsEl = null;
     this.extensionsPreviewEl = null;
     this.extensionsViewBtn = null;
@@ -5258,6 +5772,8 @@ export class HoverBarUI {
     clearNode(shell);
     this.extensionsBodyEl = null;
     this.extensionsSearchInput = null;
+    this.extensionsProfilesEl = null;
+    this.extensionsSaveInlineBtn = null;
     this.extensionsTabsEl = null;
     this.extensionsPreviewEl = null;
     this.extensionsViewBtn = null;
@@ -5308,7 +5824,7 @@ export class HoverBarUI {
       return;
     }
 
-    // Granted state: Header (Filter + View Mode + Tabs) + Scrollable Body + Grid Preview + Footer
+    // Granted state: Header (Filter + View Mode + Profiles Strip + Tabs) + Body + Preview + Footer
     const searchInput = el("input", {
       className: "hb-ext-search",
       type: "search",
@@ -5327,7 +5843,7 @@ export class HoverBarUI {
     searchInput.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown") {
         const firstInteractive = this.extensionsBodyEl?.querySelector<HTMLElement>(
-          '.hb-ext-tile, .hb-ext-switch:not(:disabled), .hb-ext-opt-btn, .hb-ext-row[tabindex="0"]',
+          ".hb-ext-tile, .hb-ext-row-main, .hb-ext-switch:not(:disabled)",
         );
         if (this.isFocusableTarget(firstInteractive)) {
           e.preventDefault();
@@ -5358,22 +5874,49 @@ export class HoverBarUI {
     });
     this.extensionsViewBtn = viewBtn;
 
+    const profilesEl = el("div", {
+      className: "hb-ext-profiles",
+      attrs: { role: "group", "aria-label": "Extension profiles", hidden: "" },
+    });
+    this.extensionsProfilesEl = profilesEl;
+
     const tabsEl = el("div", {
       className: "hb-ext-tabs",
       attrs: { role: "tablist", "aria-label": "Filter extensions by status" },
     });
     this.extensionsTabsEl = tabsEl;
 
+    const saveInlineBtn = el("button", {
+      className: "hb-ext-profile-save-inline",
+      type: "button",
+      text: "+ Profile",
+      title: "Save active extensions as a 1-click profile",
+      attrs: { hidden: "" },
+    });
+    saveInlineBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.openSaveProfileDialog({ mode: "create" }, saveInlineBtn);
+    });
+    this.extensionsSaveInlineBtn = saveInlineBtn;
+
+    const tabsRow = el("div", { className: "hb-ext-tabs-row" }, tabsEl, saveInlineBtn);
+
     const headerEl = el(
       "div",
       { className: "hb-ext-header" },
       el("div", { className: "hb-ext-header-row" }, searchWrap, viewBtn),
-      tabsEl,
+      profilesEl,
+      tabsRow,
     );
 
     const bodyEl = el("div", {
       className: "hb-ext-body",
+      id: "hb-ext-tabpanel",
       dataset: { view: this.settings.extensionsViewMode },
+      attrs: {
+        role: "tabpanel",
+        "aria-labelledby": `hb-ext-tab-${this.extensionsFilterTab}`,
+      },
     });
     this.extensionsBodyEl = bodyEl;
 
@@ -5431,6 +5974,661 @@ export class HoverBarUI {
     this.syncExtensionsPanelControlsAndBody();
   }
 
+  private renderExtensionsProfiles(): void {
+    const profilesEl = this.extensionsProfilesEl;
+    const inlineSaveBtn = this.extensionsSaveInlineBtn;
+    const data = this.extensionsCache;
+    if (!profilesEl || !data?.permissionGranted) return;
+
+    const activeEl = this.shadow.activeElement;
+    const focusedProfileId =
+      activeEl instanceof HTMLElement && profilesEl.contains(activeEl)
+        ? (activeEl.dataset.profileId ?? null)
+        : null;
+
+    const profiles = data.extensionProfiles;
+    clearNode(profilesEl);
+
+    if (profiles.length === 0) {
+      profilesEl.hidden = true;
+      if (inlineSaveBtn) inlineSaveBtn.hidden = false;
+      return;
+    }
+
+    profilesEl.hidden = false;
+    if (inlineSaveBtn) inlineSaveBtn.hidden = true;
+
+    const track = el("div", { className: "hb-ext-profiles-track" });
+    let restoreChip: HTMLElement | null = null;
+    for (const profile of profiles) {
+      const isActive = data.activeExtensionProfileId === profile.id;
+      const modeLabel = profile.mode === "additive" ? "additive" : "exact";
+      const chip = el(
+        "button",
+        {
+          className: "hb-ext-profile-chip",
+          type: "button",
+          title: `${profile.name} (${profile.extensionIds.length} extensions, ${modeLabel}) · Click to apply · Right-click for options`,
+          dataset: { profileId: profile.id },
+          attrs: { "aria-pressed": String(isActive) },
+        },
+        isActive
+          ? el("span", { className: "hb-ext-profile-dot", attrs: { "aria-hidden": "true" } })
+          : null,
+        el("span", { text: profile.name }),
+      );
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.applyExtensionProfile(profile);
+      });
+      chip.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        let x = e.clientX;
+        let y = e.clientY;
+        if (x === 0 && y === 0) {
+          const rect = chip.getBoundingClientRect();
+          x = rect.left;
+          y = rect.bottom + 4;
+        }
+        this.openProfileContextMenu(profile, x, y, chip);
+      });
+      if (focusedProfileId && profile.id === focusedProfileId) {
+        restoreChip = chip;
+      }
+      track.appendChild(chip);
+    }
+
+    const saveBtn = el("button", {
+      className: "hb-ext-profile-save-btn",
+      type: "button",
+      text: "+ Save",
+      title: "Save currently enabled extensions as a new profile",
+    });
+    saveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.openSaveProfileDialog({ mode: "create" }, saveBtn);
+    });
+
+    profilesEl.appendChild(track);
+    profilesEl.appendChild(saveBtn);
+
+    if (restoreChip && this.isFocusableTarget(restoreChip)) {
+      restoreChip.focus({ preventScroll: true });
+    }
+  }
+
+  private async applyExtensionProfile(profile: ExtensionProfile): Promise<void> {
+    try {
+      const res = await sendBg<ApplyExtensionProfileResult>({
+        type: "APPLY_EXTENSION_PROFILE",
+        profileId: profile.id,
+      });
+      await this.refreshExtensionsStateInPlace();
+      if (res.changedCount > 0 && res.undoId) {
+        const undoId = res.undoId;
+        const parts: string[] = [];
+        if (res.enabledCount > 0) parts.push(`${res.enabledCount} on`);
+        if (res.disabledCount > 0) parts.push(`${res.disabledCount} off`);
+        const summary = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+        this.showToast(
+          `Applied "${res.profileName}"${summary}`,
+          {
+            label: "Undo",
+            onClick: () => void this.undoExtensionProfile(undoId),
+          },
+          5000,
+          true,
+        );
+      } else {
+        this.showToast(`"${res.profileName}" already active`, undefined, 2400, true);
+      }
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : `Could not apply profile "${profile.name}"`,
+        undefined,
+        3600,
+        true,
+      );
+    }
+  }
+
+  private async undoExtensionProfile(undoId: string): Promise<void> {
+    try {
+      const res = await sendBg<UndoExtensionProfileResult>({
+        type: "UNDO_EXTENSION_PROFILE",
+        undoId,
+      });
+      if (!res.ok || res.expired) {
+        this.showToast("Undo expired", undefined, 2400, true);
+      } else {
+        await this.refreshExtensionsStateInPlace();
+        const extWord = res.restoredCount === 1 ? "extension" : "extensions";
+        this.showToast(`Restored ${res.restoredCount} ${extWord}`, undefined, 2400, true);
+      }
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : "Could not undo profile switch",
+        undefined,
+        3200,
+        true,
+      );
+    }
+  }
+
+  private openProfileContextMenu(
+    profile: ExtensionProfile,
+    clientX: number,
+    clientY: number,
+    returnFocusEl?: HTMLElement | null,
+  ): void {
+    this.closeContextMenu();
+    const actions: ContextMenuAction[] = [
+      {
+        label: "Apply Profile",
+        run: () => void this.applyExtensionProfile(profile),
+      },
+      {
+        label: "Update with Current Active",
+        run: () => void this.updateProfileWithCurrentActive(profile),
+      },
+      {
+        label: "Rename…",
+        run: () => this.openSaveProfileDialog({ mode: "rename", profile }, returnFocusEl),
+      },
+      { label: "", sep: true },
+      {
+        label: "Delete Profile",
+        danger: true,
+        run: () => void this.deleteExtensionProfile(profile),
+      },
+    ];
+    this.renderContextMenu(actions, clientX, clientY, `${profile.name} profile`, returnFocusEl);
+  }
+
+  private async updateProfileWithCurrentActive(profile: ExtensionProfile): Promise<void> {
+    try {
+      const res = await sendBg<{
+        ok: true;
+        profile: ExtensionProfile;
+        extensionProfiles: ExtensionProfile[];
+      }>({
+        type: "SAVE_EXTENSION_PROFILE",
+        profile: {
+          id: profile.id,
+          name: profile.name,
+          icon: profile.icon,
+          mode: profile.mode,
+          captureCurrentEnabled: true,
+        },
+      });
+      if (this.extensionsCache) {
+        this.extensionsCache.extensionProfiles = res.extensionProfiles;
+      }
+      this.renderExtensionsProfiles();
+      this.showToast(
+        `Updated "${res.profile.name}" (${res.profile.extensionIds.length} active)`,
+        undefined,
+        2600,
+        true,
+      );
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : "Could not update profile",
+        undefined,
+        3200,
+        true,
+      );
+    }
+  }
+
+  private async deleteExtensionProfile(profile: ExtensionProfile): Promise<void> {
+    try {
+      const res = await sendBg<{
+        ok: true;
+        profileId: string;
+        extensionProfiles: ExtensionProfile[];
+        activeExtensionProfileId: string | null;
+      }>({
+        type: "DELETE_EXTENSION_PROFILE",
+        profileId: profile.id,
+      });
+      if (this.extensionsCache) {
+        this.extensionsCache.extensionProfiles = res.extensionProfiles;
+        this.extensionsCache.activeExtensionProfileId = res.activeExtensionProfileId;
+      }
+      this.renderExtensionsProfiles();
+      this.showToast(`Deleted profile "${profile.name}"`, undefined, 2400, true);
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : "Could not delete profile",
+        undefined,
+        3200,
+        true,
+      );
+    }
+  }
+
+  private openSaveProfileDialog(
+    opts: { mode: "create" } | { mode: "rename"; profile: ExtensionProfile },
+    returnFocusEl?: HTMLElement | null,
+  ): void {
+    this.prepareDialogFocus(true);
+    if (returnFocusEl && this.isFocusableTarget(returnFocusEl)) {
+      this.prevFocusEl = returnFocusEl;
+    }
+    clearNode(this.dialogEl);
+
+    const isRename = opts.mode === "rename";
+    const headingId = "hb-profile-dialog-heading";
+    const nameInputId = "hb-profile-name";
+    const modeSelectId = "hb-profile-mode";
+    this.dialogEl.setAttribute("aria-labelledby", headingId);
+
+    const activeCount = (this.extensionsCache?.items ?? []).filter(
+      (ext) => ext.enabled && !ext.isSelf,
+    ).length;
+
+    const nameInput = el("input", {
+      id: nameInputId,
+      type: "text",
+      attrs: {
+        maxlength: "48",
+        placeholder: "e.g., Focus, Dev, Reading",
+        required: "",
+      },
+    });
+    nameInput.value = isRename ? opts.profile.name : "";
+
+    const modeSelect = el(
+      "select",
+      { id: modeSelectId },
+      el("option", {
+        text: "Exact — disable all other extensions",
+        attrs: { value: "exact" },
+      }),
+      el("option", {
+        text: "Additive — enable these, keep others on",
+        attrs: { value: "additive" },
+      }),
+    );
+    modeSelect.value = isRename ? opts.profile.mode : "exact";
+
+    const errorEl = el("div", {
+      className: "hb-dialog-error",
+      attrs: { role: "alert", hidden: "" },
+    });
+
+    const form = el(
+      "form",
+      {},
+      el("h2", {
+        className: "hb-dialog-title",
+        id: headingId,
+        text: isRename ? "Rename Extension Profile" : "Save Extension Profile",
+      }),
+      el("p", {
+        className: "hb-dialog-body",
+        text: isRename
+          ? `Update the name or switch behavior for "${opts.profile.name}".`
+          : `Capture your currently enabled extensions (${activeCount} active) as a 1-click profile.`,
+      }),
+      el(
+        "div",
+        { className: "hb-field" },
+        el("label", { text: "Profile name", attrs: { for: nameInputId } }),
+        nameInput,
+      ),
+      el(
+        "div",
+        { className: "hb-field" },
+        el("label", { text: "Switch mode", attrs: { for: modeSelectId } }),
+        modeSelect,
+      ),
+      errorEl,
+      el(
+        "div",
+        { className: "hb-dialog-actions" },
+        el("button", {
+          className: "hb-btn",
+          type: "button",
+          text: "Cancel",
+          on: { click: () => this.dialogEl.close() },
+        }),
+        el("button", {
+          className: "hb-btn hb-btn-primary",
+          type: "submit",
+          text: isRename ? "Save Changes" : "Save Profile",
+        }),
+      ),
+    );
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorEl.hidden = true;
+      errorEl.textContent = "";
+      const name = nameInput.value.trim();
+      if (!name) return;
+      const mode: ExtensionProfileMode = modeSelect.value === "additive" ? "additive" : "exact";
+
+      try {
+        const res = await sendBg<{
+          ok: true;
+          profile: ExtensionProfile;
+          extensionProfiles: ExtensionProfile[];
+        }>({
+          type: "SAVE_EXTENSION_PROFILE",
+          profile: isRename
+            ? {
+                id: opts.profile.id,
+                name,
+                icon: opts.profile.icon,
+                mode,
+                extensionIds: opts.profile.extensionIds,
+              }
+            : {
+                name,
+                icon: "layers",
+                mode,
+                captureCurrentEnabled: true,
+              },
+        });
+        this.dialogEl.close();
+        if (this.extensionsCache) {
+          this.extensionsCache.extensionProfiles = res.extensionProfiles;
+          if (!isRename) {
+            this.extensionsCache.activeExtensionProfileId = res.profile.id;
+          }
+        }
+        this.renderExtensionsProfiles();
+        this.showToast(
+          isRename ? `Renamed to "${res.profile.name}"` : `Saved profile "${res.profile.name}"`,
+          undefined,
+          2600,
+          true,
+        );
+      } catch (err) {
+        errorEl.textContent = err instanceof Error ? err.message : "Could not save profile";
+        errorEl.hidden = false;
+      }
+    });
+
+    this.ensureHostConnected();
+    this.dialogEl.appendChild(form);
+    this.hooks.onLockChange("modal", true);
+    this.dialogEl.showModal();
+    nameInput.focus();
+    if (isActiveElementInShadow(nameInput)) {
+      nameInput.select();
+    }
+  }
+
+  private openShortcutRecorderDialog(
+    ext: InstalledExtensionInfo,
+    returnFocusEl?: HTMLElement | null,
+  ): void {
+    if (ext.isSelf) return;
+    this.prepareDialogFocus(true);
+    if (returnFocusEl && this.isFocusableTarget(returnFocusEl)) {
+      this.prevFocusEl = returnFocusEl;
+    }
+    clearNode(this.dialogEl);
+
+    const headingId = "hb-shortcut-dialog-heading";
+    this.dialogEl.setAttribute("aria-labelledby", headingId);
+
+    let pendingChord: string | null = ext.shortcut ?? null;
+    let isValid = true;
+    let conflictExt: InstalledExtensionInfo | null = null;
+
+    const recorderBox = el("div", {
+      className: "hb-shortcut-recorder",
+      attrs: {
+        tabindex: "0",
+        role: "group",
+        "aria-label": "Shortcut recorder. Press a key combination, or Backspace to clear.",
+      },
+    });
+    const keysContainer = el("div", { className: "hb-shortcut-keys" });
+    recorderBox.appendChild(keysContainer);
+
+    const warnEl = el("div", {
+      className: "hb-dialog-warn",
+      attrs: { role: "status", hidden: "" },
+    });
+    const errorEl = el("div", {
+      className: "hb-dialog-error",
+      attrs: { role: "alert", hidden: "" },
+    });
+
+    const clearBtn = el("button", {
+      className: "hb-btn",
+      type: "button",
+      text: "Clear",
+    });
+    const saveBtn = el("button", {
+      className: "hb-btn hb-btn-primary",
+      type: "button",
+      text: "Save",
+    });
+
+    const renderKeyPills = (chord: string | null) => {
+      clearNode(keysContainer);
+      if (!chord) {
+        keysContainer.appendChild(
+          el("span", {
+            className: "hb-shortcut-placeholder",
+            text: "Press keys (e.g. Alt+Shift+K) · Backspace clears",
+          }),
+        );
+        return;
+      }
+      const parsed = parseShortcutChord(chord);
+      if (!parsed) {
+        keysContainer.appendChild(el("kbd", { className: "hb-kbd hb-kbd-lg", text: chord }));
+        return;
+      }
+      const formattedFull = formatShortcutChord(parsed, { style: "full" });
+      const parts = formattedFull.split("+");
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part) continue;
+        if (i > 0) {
+          keysContainer.appendChild(
+            el("span", { className: "hb-kbd-plus", text: "+", attrs: { "aria-hidden": "true" } }),
+          );
+        }
+        keysContainer.appendChild(el("kbd", { className: "hb-kbd hb-kbd-lg", text: part }));
+      }
+    };
+
+    const findConflictOwner = (canonical: string): InstalledExtensionInfo | null => {
+      const map = this.extensionsCache?.extensionShortcuts ?? {};
+      for (const [otherId, otherChord] of Object.entries(map)) {
+        if (otherId !== ext.id && otherChord === canonical) {
+          return (
+            this.extensionsCache?.items.find((item) => item.id === otherId) ?? {
+              ...ext,
+              id: otherId,
+              name: "another extension",
+              shortName: "another extension",
+            }
+          );
+        }
+      }
+      return null;
+    };
+
+    const syncRecorderUI = (errorMessage = "") => {
+      renderKeyPills(pendingChord);
+      if (errorMessage) {
+        errorEl.textContent = errorMessage;
+        errorEl.hidden = false;
+      } else {
+        errorEl.textContent = "";
+        errorEl.hidden = true;
+      }
+
+      conflictExt = pendingChord && isValid ? findConflictOwner(pendingChord) : null;
+      if (conflictExt) {
+        warnEl.textContent = `Already assigned to "${conflictExt.shortName}". Saving will reassign it to "${ext.shortName}".`;
+        warnEl.hidden = false;
+      } else {
+        warnEl.textContent = "";
+        warnEl.hidden = true;
+      }
+
+      clearBtn.disabled = pendingChord === null;
+      const isClearingSaved = pendingChord === null && Boolean(ext.shortcut);
+      saveBtn.disabled = !isValid || (pendingChord === null && !ext.shortcut);
+      saveBtn.textContent = isClearingSaved
+        ? "Remove Shortcut"
+        : conflictExt
+          ? "Reassign & Save"
+          : "Save";
+    };
+
+    const submitShortcut = async () => {
+      if (saveBtn.disabled) return;
+      saveBtn.disabled = true;
+      try {
+        const res = await sendBg<{
+          ok: true;
+          id: string;
+          chord: string | null;
+          extensionShortcuts: Record<string, string>;
+          clearedConflictId?: string;
+        }>({
+          type: "SET_EXTENSION_SHORTCUT",
+          id: ext.id,
+          chord: pendingChord,
+          force: true,
+        });
+        this.dialogEl.close();
+        if (this.extensionsCache) {
+          this.extensionsCache.extensionShortcuts = res.extensionShortcuts;
+          for (const item of this.extensionsCache.items) {
+            item.shortcut = Object.hasOwn(res.extensionShortcuts, item.id)
+              ? res.extensionShortcuts[item.id]
+              : undefined;
+          }
+        }
+        this.lastPinnedStripKey = "";
+        if (this.extensionsPanelEl) {
+          this.renderExtensionsBodyAndCounts();
+        }
+        if (this.isOpen) {
+          this.scheduleLayout(true);
+        }
+        const toastMsg = res.chord
+          ? `Saved ${formatShortcutChord(res.chord, { style: "full" })} for ${ext.shortName}`
+          : `Removed shortcut for ${ext.shortName}`;
+        this.showToast(toastMsg, undefined, 2600, true);
+      } catch (err) {
+        isValid = false;
+        syncRecorderUI(err instanceof Error ? err.message : "Could not save shortcut");
+      }
+    };
+
+    recorderBox.addEventListener("keydown", (e) => {
+      // Never trap Tab / Shift+Tab so keyboard users can always reach buttons
+      if (e.key === "Tab") return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.dialogEl.close();
+        return;
+      }
+      if (
+        (e.key === "Backspace" || e.key === "Delete") &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.shiftKey
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        pendingChord = null;
+        isValid = true;
+        syncRecorderUI();
+        return;
+      }
+      if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        void submitShortcut();
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      const raw = chordFromKeyboardEvent(e);
+      if (!raw) return; // Modifier-only press; wait for main key
+
+      const check = isSafeExtensionShortcut(raw);
+      if (!check.safe) {
+        pendingChord = raw;
+        isValid = false;
+        syncRecorderUI(check.message);
+        return;
+      }
+
+      pendingChord = check.chord.canonical;
+      isValid = true;
+      syncRecorderUI();
+    });
+
+    clearBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pendingChord = null;
+      isValid = true;
+      syncRecorderUI();
+      recorderBox.focus();
+    });
+
+    saveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void submitShortcut();
+    });
+
+    syncRecorderUI();
+
+    const content = el(
+      "div",
+      {},
+      el("h2", {
+        className: "hb-dialog-title",
+        id: headingId,
+        text: `Shortcut for ${ext.shortName}`,
+      }),
+      el("p", {
+        className: "hb-dialog-body",
+        text: "Record the shortcut assigned to this extension in chrome://extensions/shortcuts.",
+      }),
+      recorderBox,
+      warnEl,
+      errorEl,
+      el(
+        "div",
+        { className: "hb-dialog-actions" },
+        clearBtn,
+        el("button", {
+          className: "hb-btn",
+          type: "button",
+          text: "Cancel",
+          on: { click: () => this.dialogEl.close() },
+        }),
+        saveBtn,
+      ),
+    );
+
+    this.ensureHostConnected();
+    this.dialogEl.appendChild(content);
+    this.hooks.onLockChange("modal", true);
+    this.dialogEl.showModal();
+    recorderBox.focus();
+  }
+
   private syncExtensionsPanelControlsAndBody(): void {
     if (!this.extensionsCache?.permissionGranted || !this.extensionsBodyEl) return;
 
@@ -5455,6 +6653,7 @@ export class HoverBarUI {
       this.extensionsPreviewEl.hidden = this.settings.extensionsViewMode !== "grid";
     }
 
+    this.renderExtensionsProfiles();
     this.renderExtensionsBodyAndCounts();
   }
 
@@ -5487,7 +6686,8 @@ export class HoverBarUI {
       if (this.extensionsFilterTab === "enabled" && !ext.enabled) return false;
       if (this.extensionsFilterTab === "disabled" && ext.enabled) return false;
       if (queryTokens.length === 0) return true;
-      const haystack = `${ext.name} ${ext.shortName} ${ext.description} ${ext.id}`.toLowerCase();
+      const haystack =
+        `${ext.name} ${ext.shortName} ${ext.description} ${ext.id} ${ext.shortcut ?? ""}`.toLowerCase();
       for (const tok of queryTokens) {
         if (!haystack.includes(tok)) return false;
       }
@@ -5531,11 +6731,13 @@ export class HoverBarUI {
         "button",
         {
           className: "hb-ext-tab",
+          id: `hb-ext-tab-${def.id}`,
           type: "button",
           dataset: { tab: def.id },
           attrs: {
             role: "tab",
             "aria-selected": String(selected),
+            "aria-controls": "hb-ext-tabpanel",
             tabindex: selected ? "0" : "-1",
           },
         },
@@ -5579,6 +6781,10 @@ export class HoverBarUI {
         btn.focus({ preventScroll: true });
       }
     }
+    this.extensionsBodyEl?.setAttribute(
+      "aria-labelledby",
+      `hb-ext-tab-${this.extensionsFilterTab}`,
+    );
   }
 
   private updateExtensionsGridPreview(
@@ -5603,7 +6809,7 @@ export class HoverBarUI {
       previewEl.appendChild(
         el("div", {
           className: "hb-ext-preview-hint",
-          text: "Hover a tile · Click: toggle · Right-click: menu",
+          text: "Hover a tile · Right-click: menu",
         }),
       );
       return;
@@ -5613,18 +6819,19 @@ export class HoverBarUI {
     const statusLabel = ext.enabled ? "Enabled" : "Disabled";
     const versionPart = ext.version ? `v${ext.version} · ` : "";
     const metaText = `${versionPart}${statusLabel}`;
-    const locked = !ext.mayDisable || ext.isSelf || (!ext.enabled && !ext.mayEnable);
-    const hintText = locked
-      ? ext.hasOptions
-        ? "Click: options · Right-click: menu"
-        : "Click: details · Right-click: menu"
-      : "Click: toggle · Right-click: menu";
+    const hintText = `${this.getExtensionClickHint(ext)} · Right-click: menu`;
 
     previewEl.appendChild(
       el(
         "div",
         { className: "hb-ext-preview-top" },
         el("span", { className: "hb-ext-preview-name", text: ext.name }),
+        ext.shortcut
+          ? el("kbd", {
+              className: "hb-kbd hb-kbd-sm",
+              text: formatShortcutChord(ext.shortcut, { style: "badge" }),
+            })
+          : null,
         el("span", { className: "hb-ext-preview-meta", text: metaText }),
       ),
     );
@@ -5635,18 +6842,21 @@ export class HoverBarUI {
     const bodyEl = this.extensionsBodyEl;
     if (!bodyEl || !this.extensionsCache?.permissionGranted) return;
 
-    // Preserve scroll position and focused item across in-place re-renders
+    // Preserve scroll position and focused control across in-place re-renders
     const prevScrollTop = bodyEl.scrollTop;
     const active = this.shadow.activeElement;
     let restoreId: string | null = null;
-    let restoreRole: "switch" | "opt" | "tile" | "row" | null = null;
+    let restoreRole: "main" | "kbd" | "pin" | "opt" | "switch" | "tile" | "tile-pin" | null = null;
     if (active instanceof HTMLElement && bodyEl.contains(active)) {
       const container = active.closest<HTMLElement>("[data-id]");
       restoreId = container?.dataset.id ?? null;
-      if (active.classList.contains("hb-ext-switch")) restoreRole = "switch";
+      if (active.classList.contains("hb-ext-row-main")) restoreRole = "main";
+      else if (active.classList.contains("hb-ext-kbd-btn")) restoreRole = "kbd";
+      else if (active.classList.contains("hb-ext-pin-btn")) restoreRole = "pin";
       else if (active.classList.contains("hb-ext-opt-btn")) restoreRole = "opt";
+      else if (active.classList.contains("hb-ext-switch")) restoreRole = "switch";
       else if (active.classList.contains("hb-ext-tile")) restoreRole = "tile";
-      else if (active.classList.contains("hb-ext-row")) restoreRole = "row";
+      else if (active.classList.contains("hb-ext-tile-pin")) restoreRole = "tile-pin";
     }
 
     const { allCount, enabledCount, disabledCount, visible } = this.getFilteredSortedExtensions();
@@ -5671,40 +6881,89 @@ export class HoverBarUI {
       return;
     }
 
-    const frag = document.createDocumentFragment();
-    if (isGrid) {
-      for (const ext of visible) {
-        frag.appendChild(this.createExtensionTileEl(ext, query, visible.length));
-      }
-    } else {
-      for (const ext of visible) {
-        frag.appendChild(this.createExtensionRowEl(ext, query));
+    // Partition visible extensions into Pinned (ordered by pinnedExtensionIds) and All Extensions
+    const pinnedOrder = new Map<string, number>();
+    const pinnedIds = this.extensionsCache.pinnedExtensionIds;
+    for (let i = 0; i < pinnedIds.length; i++) {
+      const id = pinnedIds[i];
+      if (id) pinnedOrder.set(id, i);
+    }
+
+    const pinnedVisible: InstalledExtensionInfo[] = [];
+    const unpinnedVisible: InstalledExtensionInfo[] = [];
+    for (const ext of visible) {
+      if (!ext.isSelf && pinnedOrder.has(ext.id)) {
+        pinnedVisible.push(ext);
+      } else {
+        unpinnedVisible.push(ext);
       }
     }
+    pinnedVisible.sort((a, b) => (pinnedOrder.get(a.id) ?? 0) - (pinnedOrder.get(b.id) ?? 0));
+
+    const appendSection = (
+      frag: DocumentFragment,
+      items: InstalledExtensionInfo[],
+      heading?: string,
+    ) => {
+      if (heading) {
+        frag.appendChild(
+          el(
+            "div",
+            { className: "hb-ext-section-head", attrs: { role: "presentation" } },
+            el("span", { text: heading }),
+            el("span", { className: "hb-ext-section-count", text: String(items.length) }),
+          ),
+        );
+      }
+      for (const ext of items) {
+        frag.appendChild(
+          isGrid
+            ? this.createExtensionTileEl(ext, query, visible.length)
+            : this.createExtensionRowEl(ext, query),
+        );
+      }
+    };
+
+    const frag = document.createDocumentFragment();
+    if (pinnedVisible.length > 0) {
+      appendSection(frag, pinnedVisible, "Pinned");
+      if (unpinnedVisible.length > 0) {
+        appendSection(frag, unpinnedVisible, "All Extensions");
+      }
+    } else {
+      appendSection(frag, visible);
+    }
+
     bodyEl.appendChild(frag);
     bodyEl.scrollTop = prevScrollTop;
 
     if (isGrid) {
+      const ordered = pinnedVisible.length > 0 ? [...pinnedVisible, ...unpinnedVisible] : visible;
       const previewExt =
         (this.extensionsPreviewId
-          ? visible.find((e) => e.id === this.extensionsPreviewId)
+          ? ordered.find((e) => e.id === this.extensionsPreviewId)
           : null) ??
-        visible[0] ??
+        ordered[0] ??
         null;
-      this.updateExtensionsGridPreview(previewExt, visible.length);
+      this.updateExtensionsGridPreview(previewExt, ordered.length);
     }
 
     if (restoreId && restoreRole) {
       let target: HTMLElement | null = null;
-      for (const candidate of bodyEl.querySelectorAll<HTMLElement>("[data-id]")) {
+      const selectorMap: Record<NonNullable<typeof restoreRole>, string> = {
+        main: ".hb-ext-row-main",
+        kbd: ".hb-ext-kbd-btn",
+        pin: ".hb-ext-pin-btn",
+        opt: ".hb-ext-opt-btn",
+        switch: ".hb-ext-switch",
+        tile: ".hb-ext-tile",
+        "tile-pin": ".hb-ext-tile-pin",
+      };
+      for (const candidate of bodyEl.querySelectorAll<HTMLElement>(
+        ".hb-ext-row[data-id], .hb-ext-tile-cell[data-id]",
+      )) {
         if (candidate.dataset.id !== restoreId) continue;
-        if (restoreRole === "tile" || restoreRole === "row") {
-          target = candidate;
-        } else if (restoreRole === "switch") {
-          target = candidate.querySelector<HTMLElement>(".hb-ext-switch");
-        } else if (restoreRole === "opt") {
-          target = candidate.querySelector<HTMLElement>(".hb-ext-opt-btn");
-        }
+        target = candidate.querySelector<HTMLElement>(selectorMap[restoreRole]);
         break;
       }
       if (this.isFocusableTarget(target)) {
@@ -5717,6 +6976,7 @@ export class HoverBarUI {
     const locked = !ext.mayDisable || ext.isSelf;
     const canToggle = !locked && (ext.enabled || ext.mayEnable);
     const isPending = this.extensionsPendingToggleIds.has(ext.id);
+    const isPinned = Boolean(ext.pinned && !ext.isSelf);
 
     const nameEl = el("span", { className: "hb-ext-name" });
     appendQueryHighlightedText(nameEl, ext.name, query, "hb-match");
@@ -5748,6 +7008,73 @@ export class HoverBarUI {
       nameLine,
       badgeEl ? el("div", { className: "hb-ext-badges" }, badgeEl) : null,
     );
+
+    const rowTooltip = ext.description
+      ? `${ext.name}${ext.version ? ` v${ext.version}` : ""}\n${ext.description}`
+      : `${ext.name}${ext.version ? ` v${ext.version}` : ""}`;
+
+    // Strict WAI-ARIA 1.2: clickable main area is a sibling <button> to .hb-ext-row-actions (ZERO nested buttons!)
+    const mainBtn = el(
+      "button",
+      {
+        className: "hb-ext-row-main",
+        type: "button",
+        title: rowTooltip,
+        attrs: {
+          "aria-label": `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"}${!ext.mayDisable ? ", managed" : ""}). ${this.getExtensionClickHint(ext)}`,
+        },
+      },
+      createExtensionIconCanvas(ext),
+      infoEl,
+    );
+    mainBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void this.handleExtensionSmartClick(ext, { source: "drawer-list", anchorEl: mainBtn });
+    });
+
+    let kbdBtn: HTMLButtonElement | null = null;
+    if (ext.shortcut && !ext.isSelf) {
+      const badgeLabel = formatShortcutChord(ext.shortcut, { style: "badge" });
+      const spoken = formatShortcutChord(ext.shortcut, { style: "aria" });
+      kbdBtn = el(
+        "button",
+        {
+          className: "hb-ext-kbd-btn",
+          type: "button",
+          title: `Shortcut: ${formatShortcutChord(ext.shortcut, { style: "full" })} (click to edit)`,
+          attrs: { "aria-label": `Edit shortcut ${spoken} for ${ext.name}` },
+        },
+        el("kbd", { className: "hb-kbd", text: badgeLabel }),
+      );
+      kbdBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.openShortcutRecorderDialog(ext, kbdBtn);
+      });
+    }
+
+    let pinBtn: HTMLButtonElement | null = null;
+    if (!ext.isSelf) {
+      const pinLabel = isPinned
+        ? `Unpin ${ext.name} from favorites`
+        : `Pin ${ext.name} to favorites`;
+      pinBtn = el(
+        "button",
+        {
+          className: "hb-ext-pin-btn",
+          type: "button",
+          title: isPinned ? `Unpin ${ext.shortName}` : `Pin ${ext.shortName} to favorites`,
+          attrs: {
+            "aria-pressed": String(isPinned),
+            "aria-label": pinLabel,
+          },
+        },
+        cloneIcon(isPinned ? "starFilled" : "starOutline"),
+      );
+      pinBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.togglePinExtension(ext);
+      });
+    }
 
     let optBtn: HTMLButtonElement | null = null;
     if (ext.hasOptions) {
@@ -5802,27 +7129,14 @@ export class HoverBarUI {
       void this.toggleExtensionEnabled(ext);
     });
 
-    const rowTooltip = ext.description
-      ? `${ext.name}${ext.version ? ` v${ext.version}` : ""}\n${ext.description}`
-      : `${ext.name}${ext.version ? ` v${ext.version}` : ""}`;
-
-    const rowFocusable = !canToggle && !ext.hasOptions;
     const row = el(
       "div",
       {
         className: "hb-ext-row",
-        title: rowTooltip,
-        dataset: { id: ext.id, enabled: String(ext.enabled) },
-        attrs: rowFocusable
-          ? {
-              tabindex: "0",
-              "aria-label": `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"}${!ext.mayDisable ? ", managed" : ""})`,
-            }
-          : undefined,
+        dataset: { id: ext.id, enabled: String(ext.enabled), pinned: String(isPinned) },
       },
-      createExtensionIconCanvas(ext),
-      infoEl,
-      el("div", { className: "hb-ext-row-actions" }, optBtn, switchBtn),
+      mainBtn,
+      el("div", { className: "hb-ext-row-actions" }, kbdBtn, pinBtn, optBtn, switchBtn),
     );
 
     row.addEventListener("contextmenu", (e) => {
@@ -5835,10 +7149,7 @@ export class HoverBarUI {
         x = rect.left + 12;
         y = rect.bottom + 2;
       }
-      const returnFocusEl =
-        row.querySelector<HTMLElement>(".hb-ext-switch:not(:disabled), .hb-ext-opt-btn") ??
-        (row.tabIndex >= 0 ? row : this.extensionsSearchInput);
-      this.openExtensionContextMenu(ext, x, y, returnFocusEl);
+      this.openExtensionContextMenu(ext, x, y, mainBtn);
     });
 
     return row;
@@ -5849,6 +7160,7 @@ export class HoverBarUI {
     query: string,
     totalCount: number,
   ): HTMLElement {
+    const isPinned = Boolean(ext.pinned && !ext.isSelf);
     const iconWrap = el(
       "span",
       { className: "hb-ext-tile-icon-wrap", attrs: { "aria-hidden": "true" } },
@@ -5859,18 +7171,29 @@ export class HoverBarUI {
     const nameSpan = el("span", { className: "hb-ext-tile-name" });
     appendQueryHighlightedText(nameSpan, ext.shortName || ext.name, query, "hb-match");
 
+    const kbdEl = ext.shortcut
+      ? el("kbd", {
+          className: "hb-kbd hb-kbd-tile",
+          text: formatShortcutChord(ext.shortcut, { style: "badge" }),
+          attrs: { "aria-hidden": "true" },
+        })
+      : null;
+
+    const ariaLabel = ext.shortcut
+      ? `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"}, shortcut ${formatShortcutChord(ext.shortcut, { style: "aria" })})`
+      : `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"})`;
+
     const tile = el(
       "button",
       {
         className: "hb-ext-tile",
         type: "button",
         dataset: { id: ext.id, enabled: String(ext.enabled) },
-        attrs: {
-          "aria-label": `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"})`,
-        },
+        attrs: { "aria-label": ariaLabel },
       },
       iconWrap,
       nameSpan,
+      kbdEl,
     );
 
     const showPreview = () => this.updateExtensionsGridPreview(ext, totalCount);
@@ -5879,24 +7202,7 @@ export class HoverBarUI {
 
     tile.addEventListener("click", (e) => {
       e.stopPropagation();
-      const locked = !ext.mayDisable || ext.isSelf || (!ext.enabled && !ext.mayEnable);
-      if (locked) {
-        if (ext.hasOptions) {
-          void this.runExtensionAction(
-            { type: "OPEN_EXTENSION_OPTIONS", id: ext.id },
-            "Could not open extension options",
-            true,
-          );
-        } else {
-          void this.runExtensionAction(
-            { type: "OPEN_EXTENSION_DETAILS", id: ext.id },
-            "Could not open extension details",
-            true,
-          );
-        }
-        return;
-      }
-      void this.toggleExtensionEnabled(ext);
+      void this.handleExtensionSmartClick(ext, { source: "drawer-grid", anchorEl: tile });
     });
 
     tile.addEventListener("contextmenu", (e) => {
@@ -5912,7 +7218,244 @@ export class HoverBarUI {
       this.openExtensionContextMenu(ext, x, y, tile);
     });
 
-    return tile;
+    let tilePinBtn: HTMLButtonElement | null = null;
+    if (!ext.isSelf) {
+      tilePinBtn = el(
+        "button",
+        {
+          className: "hb-ext-tile-pin",
+          type: "button",
+          title: isPinned ? `Unpin ${ext.shortName}` : `Pin ${ext.shortName} to favorites`,
+          attrs: {
+            "aria-pressed": String(isPinned),
+            "aria-label": isPinned
+              ? `Unpin ${ext.name} from favorites`
+              : `Pin ${ext.name} to favorites`,
+          },
+        },
+        cloneIcon(isPinned ? "starFilled" : "starOutline"),
+      );
+      tilePinBtn.addEventListener("pointerenter", showPreview);
+      tilePinBtn.addEventListener("focus", showPreview);
+      tilePinBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.togglePinExtension(ext);
+      });
+    }
+
+    // Strict WAI-ARIA 1.2: sibling .hb-ext-tile and .hb-ext-tile-pin inside .hb-ext-tile-cell (ZERO nested buttons!)
+    return el(
+      "div",
+      {
+        className: "hb-ext-tile-cell",
+        dataset: { id: ext.id, enabled: String(ext.enabled), pinned: String(isPinned) },
+      },
+      tile,
+      tilePinBtn,
+    );
+  }
+
+  private async togglePinExtension(ext: InstalledExtensionInfo): Promise<void> {
+    if (ext.isSelf || !this.extensionsCache) return;
+    const prevPinnedIds = [...this.extensionsCache.pinnedExtensionIds];
+    const wasPinned = prevPinnedIds.includes(ext.id);
+    const optimisticIds = wasPinned
+      ? prevPinnedIds.filter((id) => id !== ext.id)
+      : [...prevPinnedIds, ext.id];
+
+    this.extensionsCache.pinnedExtensionIds = optimisticIds;
+    ext.pinned = !wasPinned;
+    this.lastPinnedStripKey = "";
+    if (this.extensionsPanelEl) {
+      this.renderExtensionsBodyAndCounts();
+    }
+    if (this.isOpen) {
+      this.scheduleLayout(true);
+    }
+
+    try {
+      const res = await sendBg<{
+        ok: true;
+        id: string;
+        pinned: boolean;
+        pinnedExtensionIds: string[];
+      }>({
+        type: "TOGGLE_PIN_EXTENSION",
+        id: ext.id,
+        pinned: !wasPinned,
+      });
+      if (this.extensionsCache) {
+        const pinnedSet = new Set(res.pinnedExtensionIds);
+        this.extensionsCache.pinnedExtensionIds = res.pinnedExtensionIds;
+        for (const item of this.extensionsCache.items) {
+          item.pinned = !item.isSelf && pinnedSet.has(item.id);
+        }
+      }
+      this.lastPinnedStripKey = "";
+      if (this.extensionsPanelEl) {
+        this.renderExtensionsBodyAndCounts();
+      }
+      if (this.isOpen) {
+        this.scheduleLayout(true);
+      }
+    } catch (err) {
+      if (this.extensionsCache) {
+        const prevSet = new Set(prevPinnedIds);
+        this.extensionsCache.pinnedExtensionIds = prevPinnedIds;
+        for (const item of this.extensionsCache.items) {
+          item.pinned = !item.isSelf && prevSet.has(item.id);
+        }
+      }
+      this.lastPinnedStripKey = "";
+      if (this.extensionsPanelEl) {
+        this.renderExtensionsBodyAndCounts();
+      }
+      if (this.isOpen) {
+        this.scheduleLayout(true);
+      }
+      this.showToast(
+        err instanceof Error ? err.message : "Could not update favorite pin",
+        undefined,
+        3200,
+        true,
+      );
+    }
+  }
+
+  private async handleExtensionSmartClick(
+    ext: InstalledExtensionInfo,
+    _opts: { source: "bar-pill" | "drawer-list" | "drawer-grid"; anchorEl?: HTMLElement },
+  ): Promise<void> {
+    const locked = !ext.mayDisable || ext.isSelf || (!ext.enabled && !ext.mayEnable);
+    const mode = this.settings.extensionClickAction;
+
+    if (mode === "options") {
+      if (ext.hasOptions) {
+        await this.runExtensionAction(
+          { type: "OPEN_EXTENSION_OPTIONS", id: ext.id },
+          "Could not open extension options",
+          true,
+        );
+      } else {
+        await this.runExtensionAction(
+          { type: "OPEN_EXTENSION_DETAILS", id: ext.id },
+          "Could not open extension details",
+          true,
+        );
+      }
+      return;
+    }
+
+    if (mode === "toggle") {
+      if (!locked) {
+        await this.toggleExtensionEnabled(ext);
+      } else if (ext.hasOptions) {
+        await this.runExtensionAction(
+          { type: "OPEN_EXTENSION_OPTIONS", id: ext.id },
+          "Could not open extension options",
+          true,
+        );
+      } else {
+        await this.runExtensionAction(
+          { type: "OPEN_EXTENSION_DETAILS", id: ext.id },
+          "Could not open extension details",
+          true,
+        );
+      }
+      return;
+    }
+
+    // "smart" mode (default)
+    if (ext.shortcut) {
+      if (!ext.enabled) {
+        if (!locked) {
+          this.showToast(
+            `"${ext.shortName}" is disabled`,
+            {
+              label: "Enable",
+              onClick: () => void this.toggleExtensionEnabled(ext),
+            },
+            4500,
+            true,
+          );
+        } else {
+          this.showToast(`"${ext.shortName}" is disabled by policy`, undefined, 3000, true);
+        }
+        return;
+      }
+      await this.triggerExtensionShortcutFlow(ext);
+      return;
+    }
+
+    if (ext.hasOptions) {
+      await this.runExtensionAction(
+        { type: "OPEN_EXTENSION_OPTIONS", id: ext.id },
+        "Could not open extension options",
+        true,
+      );
+      return;
+    }
+
+    if (!locked) {
+      await this.toggleExtensionEnabled(ext);
+    } else {
+      await this.runExtensionAction(
+        { type: "OPEN_EXTENSION_DETAILS", id: ext.id },
+        "Could not open extension details",
+        true,
+      );
+    }
+  }
+
+  private async triggerExtensionShortcutFlow(ext: InstalledExtensionInfo): Promise<void> {
+    try {
+      const res = await sendBg<TriggerExtensionShortcutResult>({
+        type: "TRIGGER_EXTENSION_SHORTCUT",
+        id: ext.id,
+      });
+      if (res.triggered) {
+        this.hideExtTooltip();
+        this.closeExtensionsPanel(false);
+        if (!this.isPinned) {
+          this.hooks.onRequestHide();
+        }
+        return;
+      }
+      const bridgeFallbackReasons = new Set<TriggerExtensionShortcutResult["reason"]>([
+        "bridge-disabled",
+        "permission-denied",
+        "bridge-unavailable",
+        "accessibility-denied",
+        "wayland-unsupported",
+      ]);
+      if (bridgeFallbackReasons.has(res.reason)) {
+        const formatted = formatShortcutChord(res.chord || ext.shortcut || "", { style: "full" });
+        this.showToast(
+          `Press ${formatted} — or set up Native Shortcut Bridge`,
+          {
+            label: "Setup",
+            onClick: () => {
+              this.closeExtensionsPanel(false);
+              void sendBg({
+                type: "OPEN_OPTIONS_SECTION",
+                hash: "#extensions-bridge",
+              }).catch(() => {});
+            },
+          },
+          5200,
+          true,
+        );
+        return;
+      }
+      this.showToast(res.error || "Could not trigger extension shortcut", undefined, 3600, true);
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : "Could not trigger extension shortcut",
+        undefined,
+        3600,
+        true,
+      );
+    }
   }
 
   private async toggleExtensionEnabled(ext: InstalledExtensionInfo): Promise<void> {
@@ -5924,7 +7467,13 @@ export class HoverBarUI {
     const prevEnabled = ext.enabled;
     this.extensionsPendingToggleIds.add(ext.id);
     ext.enabled = nextEnabled;
-    this.renderExtensionsBodyAndCounts();
+    this.lastPinnedStripKey = "";
+    if (this.extensionsPanelEl) {
+      this.renderExtensionsBodyAndCounts();
+    }
+    if (this.isOpen) {
+      this.syncPinnedStripBudget();
+    }
 
     try {
       await sendBg<{ ok: boolean; id: string; enabled: boolean }>({
@@ -5941,8 +7490,12 @@ export class HoverBarUI {
       );
     } finally {
       this.extensionsPendingToggleIds.delete(ext.id);
+      this.lastPinnedStripKey = "";
       if (this.extensionsPanelEl) {
         this.renderExtensionsBodyAndCounts();
+      }
+      if (this.isOpen) {
+        this.syncPinnedStripBudget();
       }
     }
   }
@@ -5974,8 +7527,38 @@ export class HoverBarUI {
     this.closeContextMenu();
     const locked = !ext.mayDisable || ext.isSelf;
     const cannotToggle = locked || (!ext.enabled && !ext.mayEnable);
+    const isPinned = Boolean(ext.pinned && !ext.isSelf);
 
     const actions: ContextMenuAction[] = [
+      ...(ext.shortcut && !ext.isSelf
+        ? [
+            {
+              label: "Trigger Shortcut",
+              icon: "shortcuts" as const,
+              shortcut: formatShortcutChord(ext.shortcut, { style: "badge" }),
+              disabled: !ext.enabled,
+              ...(!ext.enabled
+                ? { title: "Enable extension to trigger its shortcut" }
+                : { run: () => void this.triggerExtensionShortcutFlow(ext) }),
+            },
+          ]
+        : []),
+      ...(!ext.isSelf
+        ? [
+            {
+              label: isPinned ? "Unpin Favorite" : "Pin to Favorites",
+              icon: (isPinned ? "starFilled" : "starOutline") as "starFilled" | "starOutline",
+              iconActive: isPinned,
+              run: () => void this.togglePinExtension(ext),
+            },
+            {
+              label: ext.shortcut ? "Edit Shortcut…" : "Assign Shortcut…",
+              icon: "shortcuts" as const,
+              run: () => this.openShortcutRecorderDialog(ext, returnFocusEl),
+            },
+            { label: "", sep: true },
+          ]
+        : []),
       {
         label: ext.enabled ? "Disable" : "Enable",
         disabled: cannotToggle,
@@ -6063,8 +7646,44 @@ export class HoverBarUI {
 
   private handleExtensionsPanelKeyDown(e: KeyboardEvent): void {
     const active = this.shadow.activeElement;
-    if (!(active instanceof HTMLElement) || !this.extensionsBodyEl) return;
-    if (!this.extensionsBodyEl.contains(active)) return;
+    if (!(active instanceof HTMLElement)) return;
+
+    // Profile chip Shift+F10 / ContextMenu & horizontal arrow navigation
+    if (this.extensionsProfilesEl?.contains(active)) {
+      if (active.classList.contains("hb-ext-profile-chip")) {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          const profileId = active.dataset.profileId;
+          const profile = profileId
+            ? this.extensionsCache?.extensionProfiles.find((p) => p.id === profileId)
+            : undefined;
+          if (profile) {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = active.getBoundingClientRect();
+            this.openProfileContextMenu(profile, rect.left, rect.bottom + 4, active);
+          }
+          return;
+        }
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          const chips = Array.from(
+            this.extensionsProfilesEl.querySelectorAll<HTMLElement>(".hb-ext-profile-chip"),
+          );
+          const idx = chips.indexOf(active);
+          if (idx >= 0 && chips.length > 1) {
+            e.preventDefault();
+            e.stopPropagation();
+            const nextIdx =
+              e.key === "ArrowRight"
+                ? (idx + 1) % chips.length
+                : (idx - 1 + chips.length) % chips.length;
+            chips[nextIdx]?.focus();
+          }
+        }
+      }
+      return;
+    }
+
+    if (!this.extensionsBodyEl?.contains(active)) return;
 
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       const container = active.closest<HTMLElement>("[data-id]");
@@ -6089,7 +7708,10 @@ export class HoverBarUI {
         return;
       }
       const tiles = Array.from(this.extensionsBodyEl.querySelectorAll<HTMLElement>(".hb-ext-tile"));
-      const idx = tiles.indexOf(active);
+      const currentTile = active.classList.contains("hb-ext-tile")
+        ? active
+        : (active.closest(".hb-ext-tile-cell")?.querySelector<HTMLElement>(".hb-ext-tile") ?? null);
+      const idx = currentTile ? tiles.indexOf(currentTile) : -1;
       if (idx < 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -6120,12 +7742,22 @@ export class HoverBarUI {
         this.extensionsSearchInput.focus();
         return;
       }
+      const preferredSel = active.classList.contains("hb-ext-switch")
+        ? ".hb-ext-switch:not(:disabled)"
+        : active.classList.contains("hb-ext-pin-btn")
+          ? ".hb-ext-pin-btn"
+          : active.classList.contains("hb-ext-opt-btn")
+            ? ".hb-ext-opt-btn"
+            : active.classList.contains("hb-ext-kbd-btn")
+              ? ".hb-ext-kbd-btn"
+              : ".hb-ext-row-main";
       const step = e.key === "ArrowDown" ? 1 : -1;
       for (let i = idx + step; i >= 0 && i < rows.length; i += step) {
         const nextRow = rows[i];
         const nextTarget =
-          nextRow?.querySelector<HTMLElement>(".hb-ext-switch:not(:disabled), .hb-ext-opt-btn") ??
-          (nextRow && nextRow.tabIndex >= 0 ? nextRow : null);
+          nextRow?.querySelector<HTMLElement>(preferredSel) ??
+          nextRow?.querySelector<HTMLElement>(".hb-ext-row-main") ??
+          null;
         if (this.isFocusableTarget(nextTarget)) {
           nextTarget.focus();
           return;
@@ -6174,6 +7806,7 @@ export class HoverBarUI {
   private handleEscapeKey(e: KeyboardEvent): void {
     if (!this.isOpen || this.dialogEl.open) return;
     e.preventDefault();
+    this.hideExtTooltip();
     if (!this.searchWrap.hidden) {
       this.closeSearch(true);
       return;
@@ -6258,6 +7891,7 @@ export class HoverBarUI {
     this.resetBarSpatialEffects();
     this.hideHoverPill(true);
     this.hideDropLine();
+    this.hideExtTooltip();
     this.clearStarPop();
     this.clearPinAnim();
     this.closeExtensionsPanel(false);
@@ -6271,6 +7905,7 @@ export class HoverBarUI {
     if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     if (this.toastLeaveTimer !== null) window.clearTimeout(this.toastLeaveTimer);
+    if (this.extTooltipTimer !== null) window.clearTimeout(this.extTooltipTimer);
     this.host.remove();
   }
 }

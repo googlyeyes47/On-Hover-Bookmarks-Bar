@@ -4,9 +4,15 @@ import {
   BROWSER_THEME_PRESETS,
   CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
+  EXTENSION_PROFILE_ICONS,
+  MAX_EXTENSION_PROFILES,
+  MAX_PINNED_BAR_COUNT,
+  MAX_PINNED_EXTENSIONS,
   MAX_THEME_IMPORT_BYTES,
+  MIN_PINNED_BAR_COUNT,
   matchesSizePreset,
   matchesVisualPreset,
+  NATIVE_BRIDGE_HOST_NAME,
   normalizeHostnameInput,
   parseChromeThemeManifest,
   SIZE_PRESETS,
@@ -32,24 +38,42 @@ import {
   sampleScreenHex,
   svgIcon,
 } from "../shared/dom";
+import {
+  chordFromKeyboardEvent,
+  detectShortcutPlatform,
+  formatShortcutChord,
+  isSafeExtensionShortcut,
+  parseShortcutChord,
+} from "../shared/shortcuts";
 import type {
   AccentPreset,
+  ApplyExtensionProfileResult,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
   BrowserThemeColors,
   BrowserThemePresetId,
+  ExtensionProfile,
+  ExtensionProfileIcon,
+  ExtensionProfileMode,
+  ExtensionsStatePayload,
   FolderSummary,
   InitStatePayload,
+  InstalledExtensionInfo,
+  NativeBridgePingResult,
   Settings,
   SettingsWithZoom,
   SiteRuleMode,
+  UndoExtensionProfileResult,
 } from "../shared/types";
+import PREVIEW_LAYOUT_CSS from "./preview.shadow.css";
 
 const MAX_IMPORT_BYTES = 256 * 1024;
 const MAX_WORKSPACES = 12;
 
 type TabId = "appearance" | "behavior" | "bookmarks" | "workspaces" | "sites" | "backup";
+type ExtSubTabId = "general" | "pinned" | "profiles" | "bridge";
+type BridgeOsTab = "macos" | "linux" | "windows";
 type PreviewBackdrop = "light" | "dark" | "mesh" | "paper";
 
 const TAB_ORDER: readonly TabId[] = [
@@ -60,6 +84,45 @@ const TAB_ORDER: readonly TabId[] = [
   "sites",
   "backup",
 ];
+
+const EXT_SUBTAB_ORDER: readonly ExtSubTabId[] = ["general", "pinned", "profiles", "bridge"];
+
+const EXT_SUBTAB_CRUMBS: Record<ExtSubTabId, string> = {
+  general: "Extensions › General & Pills",
+  pinned: "Extensions › Pinned & Shortcuts",
+  profiles: "Extensions › Profiles",
+  bridge: "Extensions › Native Shortcut Bridge",
+};
+
+const RAW_PROFILE_PICKER_ICONS: ReadonlyArray<{ id: ExtensionProfileIcon; label: string }> = [
+  { id: "layers", label: "Layers" },
+  { id: "code", label: "Code" },
+  { id: "briefcase", label: "Work" },
+  { id: "shield", label: "Shield" },
+  { id: "sparkles", label: "Sparkles" },
+  { id: "book", label: "Reading" },
+  { id: "palette", label: "Design" },
+  { id: "zap", label: "Performance" },
+];
+
+const PROFILE_PICKER_ICONS: ReadonlyArray<{ id: ExtensionProfileIcon; label: string }> =
+  RAW_PROFILE_PICKER_ICONS.filter((item) => EXTENSION_PROFILE_ICONS.has(item.id));
+
+function parseExtensionsHash(rawHash: string): ExtSubTabId | null {
+  switch (rawHash) {
+    case "extensions":
+    case "extensions-general":
+      return "general";
+    case "extensions-pinned":
+      return "pinned";
+    case "extensions-profiles":
+      return "profiles";
+    case "extensions-bridge":
+      return "bridge";
+    default:
+      return null;
+  }
+}
 
 const SITE_MODE_OPTIONS: ReadonlyArray<readonly [Exclude<SiteRuleMode, "default">, string]> = [
   ["modifier-only", "Modifier + Hover"],
@@ -206,6 +269,8 @@ interface PreviewSampleExtension {
   monogram: string;
   hue: number;
   enabled: boolean;
+  pinned: boolean;
+  shortcut?: string;
 }
 
 const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
@@ -216,6 +281,8 @@ const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
     monogram: "U",
     hue: 356,
     enabled: true,
+    pinned: true,
+    shortcut: "Alt+Shift+U",
   },
   {
     id: "preview-ext-bitwarden",
@@ -224,6 +291,8 @@ const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
     monogram: "B",
     hue: 214,
     enabled: true,
+    pinned: true,
+    shortcut: "Alt+Shift+L",
   },
   {
     id: "preview-ext-react",
@@ -232,6 +301,8 @@ const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
     monogram: "R",
     hue: 192,
     enabled: true,
+    pinned: true,
+    shortcut: "Alt+Shift+R",
   },
   {
     id: "preview-ext-darkreader",
@@ -240,6 +311,8 @@ const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
     monogram: "D",
     hue: 248,
     enabled: false,
+    pinned: true,
+    shortcut: "Alt+Shift+D",
   },
   {
     id: "preview-ext-json",
@@ -247,342 +320,102 @@ const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
     shortName: "JSON Viewer",
     monogram: "J",
     hue: 152,
+    enabled: true,
+    pinned: true,
+  },
+  {
+    id: "preview-ext-colorzilla",
+    name: "Color Picker",
+    shortName: "Color",
+    monogram: "C",
+    hue: 32,
+    enabled: true,
+    pinned: true,
+    shortcut: "Alt+Shift+C",
+  },
+  {
+    id: "preview-ext-vimium",
+    name: "Vimium",
+    shortName: "Vimium",
+    monogram: "V",
+    hue: 128,
+    enabled: true,
+    pinned: true,
+  },
+  {
+    id: "preview-ext-refined",
+    name: "Refined GitHub",
+    shortName: "GitHub+",
+    monogram: "G",
+    hue: 222,
+    enabled: true,
+    pinned: true,
+  },
+  {
+    id: "preview-ext-obsidian",
+    name: "Web Clipper",
+    shortName: "Clipper",
+    monogram: "W",
+    hue: 274,
+    enabled: true,
+    pinned: true,
+    shortcut: "Alt+Shift+W",
+  },
+  {
+    id: "preview-ext-grammar",
+    name: "LanguageTool",
+    shortName: "Grammar",
+    monogram: "L",
+    hue: 200,
     enabled: false,
+    pinned: true,
+  },
+  {
+    id: "preview-ext-sponsor",
+    name: "SponsorBlock",
+    shortName: "Sponsor",
+    monogram: "S",
+    hue: 6,
+    enabled: true,
+    pinned: true,
+  },
+  {
+    id: "preview-ext-translate",
+    name: "Quick Translate",
+    shortName: "Translate",
+    monogram: "T",
+    hue: 174,
+    enabled: true,
+    pinned: true,
   },
 ];
 
-/**
- * Minimal preview positioning helper adopted alongside HOVER_BAR_CSS via Constructable Stylesheets
- * (100% CSP `style-src 'self'` compliant; reuses all real HOVER_BAR_CSS visual tokens & selectors).
- */
-const PREVIEW_LAYOUT_CSS = `
-:host {
-  display: block !important;
-  position: relative !important;
-  top: auto !important;
-  left: auto !important;
-  width: 100% !important;
-  height: auto !important;
-  min-height: 124px !important;
-  z-index: auto !important;
-  pointer-events: auto !important;
-  overflow: visible !important;
+interface PreviewSampleProfile {
+  id: string;
+  name: string;
+  enabledIds: readonly string[] | "all";
 }
-.hb-root[data-preview="true"] {
-  position: relative;
-  width: 100%;
-  min-height: 124px;
-  padding-bottom: 10px;
-}
-.hb-root[data-preview="true"] .hb-preview-clip {
-  position: relative;
-  width: 100%;
-  overflow: visible;
-  clip-path: inset(0 -48px -340px -48px);
-}
-.hb-root[data-preview="true"] .hb-micro-handle {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-}
-.hb-root[data-preview="true"][data-has-handle="true"] .hb-bar {
-  margin-top: 10px;
-}
-.hb-root[data-preview="true"][data-layout="floating"][data-has-handle="true"] .hb-bar {
-  margin-top: 16px;
-}
-.hb-root[data-preview="true"] .hb-bar[data-open="false"] {
-  opacity: 0;
-  visibility: hidden;
-  transform: var(--hb-bar-closed-transform);
-}
-.hb-root[data-preview="true"] .hb-bar[data-open="true"] {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-}
-.hb-root[data-preview="true"] .hb-folder-badge[hidden],
-.hb-root[data-preview="true"] .hb-actions[hidden],
-.hb-root[data-preview="true"] .hb-icon-btn[hidden],
-.hb-root[data-preview="true"] .hb-workspace-btn[hidden] {
-  display: none;
-}
-.hb-root[data-preview="true"] .hb-menu {
-  position: absolute;
-  top: calc(var(--hb-eff-height) + 6px);
-  left: var(--hb-preview-menu-left, 12px);
-  z-index: 10;
-}
-.hb-root[data-preview="true"][data-layout="floating"] .hb-menu {
-  top: calc(var(--hb-eff-height) + var(--hb-dock-top, 8px) + 6px);
-}
-.hb-root[data-preview="true"][data-has-handle="true"] .hb-menu {
-  top: calc(var(--hb-eff-height) + 16px);
-}
-.hb-root[data-preview="true"][data-layout="floating"][data-has-handle="true"] .hb-menu {
-  top: calc(var(--hb-eff-height) + 22px);
-}
-.hb-root[data-preview="true"] .hb-menu[hidden] {
-  display: none;
-}
-.hb-root[data-preview="true"] .hb-preview-ctx-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--hb-menu-text-muted);
-}
-.hb-root[data-preview="true"] .hb-menu-item:is(:hover, :focus-visible) .hb-preview-ctx-icon {
-  color: var(--hb-menu-text);
-}
-.hb-root[data-preview="true"] .hb-preview-ctx-kbd {
-  margin-left: auto;
-  padding-left: 12px;
-  flex-shrink: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: max(10px, calc(var(--hb-font-size) - 2px));
-  color: var(--hb-menu-text-muted);
-}
-.hb-root[data-preview="true"] .hb-menu-item:disabled {
-  cursor: default;
-  color: var(--hb-menu-text-muted);
-  opacity: 0.78;
-}
-.hb-root[data-preview="true"] .hb-menu-item:disabled:hover,
-.hb-root[data-preview="true"] .hb-menu-item:disabled:active {
-  background: transparent;
-  box-shadow: none;
-}
-.hb-root[data-preview="true"] .hb-menu[data-extensions="true"] {
-  width: 248px;
-  min-width: 248px;
-  max-width: 276px;
-  padding: 6px;
-}
-.hb-root[data-preview="true"] .hb-menu[data-extensions="true"][data-view="grid"] {
-  width: 268px;
-  min-width: 268px;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 3px 6px 6px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--hb-menu-border);
-  font-size: max(11px, calc(var(--hb-font-size) - 1px));
-  font-weight: 650;
-  color: var(--hb-menu-text);
-}
-.hb-root[data-preview="true"] .hb-preview-ext-count {
-  font-size: max(10px, calc(var(--hb-font-size) - 2px));
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--hb-menu-text-muted);
-}
-.hb-root[data-preview="true"] .hb-preview-ext-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 5px 7px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--hb-menu-text);
-  font: inherit;
-  font-size: var(--hb-font-size);
-  text-align: left;
-  cursor: pointer;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-row:hover,
-.hb-root[data-preview="true"] .hb-preview-ext-row:focus-visible {
-  background: var(--hb-menu-hover);
-  outline: none;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-row:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--hb-menu-accent, var(--hb-accent));
-}
-.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="false"] .hb-preview-ext-icon,
-.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="false"] .hb-preview-ext-name {
-  opacity: 0.56;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-icon {
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-switch {
-  position: relative;
-  width: 26px;
-  height: 15px;
-  border-radius: 999px;
-  background: var(--hb-menu-border);
-  flex-shrink: 0;
-  transition: background-color 120ms ease;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: transform 120ms ease;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch {
-  background: var(--hb-menu-accent, var(--hb-accent));
-}
-.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch::after {
-  transform: translateX(11px);
-}
-.hb-root[data-preview="true"] .hb-preview-ext-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 8px 4px 7px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--hb-menu-text);
-  font: inherit;
-  cursor: pointer;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile:hover,
-.hb-root[data-preview="true"] .hb-preview-ext-tile:focus-visible {
-  background: var(--hb-menu-hover);
-  border-color: var(--hb-menu-border);
-  outline: none;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--hb-menu-accent, var(--hb-accent));
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="false"] .hb-preview-ext-tile-icon,
-.hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="false"] .hb-preview-ext-tile-name {
-  opacity: 0.5;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile-icon {
-  position: relative;
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-dot {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1.5px solid var(--hb-menu-bg);
-  background: var(--hb-menu-text-muted);
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="true"] .hb-preview-ext-dot {
-  background: var(--hb-menu-accent, var(--hb-accent));
-}
-.hb-root[data-preview="true"] .hb-preview-ext-tile-name {
-  max-width: 100%;
-  font-size: max(10px, calc(var(--hb-font-size) - 2px));
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hb-root[data-preview="true"] .hb-preview-ext-empty {
-  padding: 12px 8px;
-  text-align: center;
-  font-size: max(11px, calc(var(--hb-font-size) - 1px));
-  color: var(--hb-menu-text-muted);
-}
-.hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-switch,
-.hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-switch::after {
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hb-root[data-preview="true"] .hb-preview-ext-switch,
-  .hb-root[data-preview="true"] .hb-preview-ext-switch::after {
-    transition: none;
-  }
-}
-@media (forced-colors: active) {
-  .hb-root[data-preview="true"] .hb-menu-item:disabled {
-    color: GrayText;
-    opacity: 1;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-head {
-    border-bottom-color: CanvasText;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-row:hover,
-  .hb-root[data-preview="true"] .hb-preview-ext-row:focus-visible,
-  .hb-root[data-preview="true"] .hb-preview-ext-tile:hover,
-  .hb-root[data-preview="true"] .hb-preview-ext-tile:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-    box-shadow: none;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="false"] .hb-preview-ext-name,
-  .hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="false"] .hb-preview-ext-tile-name {
-    color: GrayText;
-    opacity: 1;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-switch {
-    forced-color-adjust: none;
-    background: Canvas;
-    border: 1px solid CanvasText;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-switch::after {
-    background: CanvasText;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch {
-    background: Highlight;
-    border-color: Highlight;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch::after {
-    background: HighlightText;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-dot {
-    forced-color-adjust: none;
-    border-color: Canvas;
-    background: GrayText;
-  }
-  .hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="true"] .hb-preview-ext-dot {
-    background: Highlight;
-  }
-}
-`;
+
+const SAMPLE_PREVIEW_PROFILES: readonly PreviewSampleProfile[] = [
+  { id: "sample-all", name: "All On", enabledIds: "all" },
+  {
+    id: "sample-focus",
+    name: "Focus",
+    enabledIds: ["preview-ext-ublock", "preview-ext-bitwarden", "preview-ext-darkreader"],
+  },
+  {
+    id: "sample-dev",
+    name: "Dev",
+    enabledIds: [
+      "preview-ext-ublock",
+      "preview-ext-bitwarden",
+      "preview-ext-react",
+      "preview-ext-json",
+      "preview-ext-colorzilla",
+      "preview-ext-refined",
+    ],
+  },
+];
 
 async function sendBg<T>(req: BgRequest): Promise<T> {
   const res = (await chrome.runtime.sendMessage(req)) as
@@ -758,6 +591,212 @@ function makeCheckSvg(size = 12): SVGSVGElement {
   return svgIcon([{ tag: "polyline", attrs: { points: "20 6 9 17 4 12" } }], size);
 }
 
+function makeStarSvg(filled: boolean, size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        tag: "polygon",
+        attrs: {
+          points:
+            "12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2",
+          fill: filled ? "currentColor" : "none",
+        },
+      },
+    ],
+    size,
+  );
+}
+
+function makeArrowUpSvg(size = 12): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "line", attrs: { x1: "12", y1: "19", x2: "12", y2: "5" } },
+      { tag: "polyline", attrs: { points: "5 12 12 5 19 12" } },
+    ],
+    size,
+  );
+}
+
+function makeArrowDownSvg(size = 12): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "line", attrs: { x1: "12", y1: "5", x2: "12", y2: "19" } },
+      { tag: "polyline", attrs: { points: "19 12 12 19 5 12" } },
+    ],
+    size,
+  );
+}
+
+function makeCloseSvg(size = 12): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "line", attrs: { x1: "18", y1: "6", x2: "6", y2: "18" } },
+      { tag: "line", attrs: { x1: "6", y1: "6", x2: "18", y2: "18" } },
+    ],
+    size,
+  );
+}
+
+function makeExternalLinkSvg(size = 12): SVGSVGElement {
+  return svgIcon(
+    [
+      { attrs: { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" } },
+      { tag: "polyline", attrs: { points: "15 3 21 3 21 9" } },
+      { tag: "line", attrs: { x1: "10", y1: "14", x2: "21", y2: "3" } },
+    ],
+    size,
+  );
+}
+
+function makeCopySvg(size = 13): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "rect", attrs: { x: "9", y: "9", width: "13", height: "13", rx: "2" } },
+      { attrs: { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" } },
+    ],
+    size,
+  );
+}
+
+function makeProfileIconSvg(icon: ExtensionProfileIcon, size = 14): SVGSVGElement {
+  switch (icon) {
+    case "code":
+      return svgIcon(
+        [
+          { tag: "polyline", attrs: { points: "16 18 22 12 16 6" } },
+          { tag: "polyline", attrs: { points: "8 6 2 12 8 18" } },
+        ],
+        size,
+      );
+    case "briefcase":
+      return svgIcon(
+        [
+          { tag: "rect", attrs: { x: "2", y: "7", width: "20", height: "14", rx: "2" } },
+          { attrs: { d: "M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" } },
+        ],
+        size,
+      );
+    case "shield":
+      return svgIcon([{ attrs: { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" } }], size);
+    case "sparkles":
+      return svgIcon(
+        [
+          { attrs: { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" } },
+          { attrs: { d: "M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" } },
+        ],
+        size,
+      );
+    case "book":
+      return svgIcon(
+        [
+          { attrs: { d: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20" } },
+          { attrs: { d: "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" } },
+        ],
+        size,
+      );
+    case "palette":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
+          { tag: "circle", attrs: { cx: "9", cy: "10", r: "1" } },
+          { tag: "circle", attrs: { cx: "15", cy: "10", r: "1" } },
+          { tag: "circle", attrs: { cx: "12", cy: "15", r: "1" } },
+        ],
+        size,
+      );
+    case "zap":
+      return svgIcon([{ attrs: { d: "M13 2L3 14h9l-1 8 10-12h-9l1-8z" } }], size);
+    case "gamepad":
+      return svgIcon(
+        [
+          { tag: "rect", attrs: { x: "2", y: "6", width: "20", height: "12", rx: "4" } },
+          { tag: "line", attrs: { x1: "6", y1: "12", x2: "10", y2: "12" } },
+          { tag: "line", attrs: { x1: "8", y1: "10", x2: "8", y2: "14" } },
+          { tag: "circle", attrs: { cx: "16", cy: "11", r: "1" } },
+          { tag: "circle", attrs: { cx: "18", cy: "13", r: "1" } },
+        ],
+        size,
+      );
+    case "globe":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
+          { tag: "line", attrs: { x1: "3", y1: "12", x2: "21", y2: "12" } },
+          { attrs: { d: "M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" } },
+        ],
+        size,
+      );
+    case "wrench":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+            },
+          },
+        ],
+        size,
+      );
+    case "focus":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "8" } },
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+        ],
+        size,
+      );
+    default:
+      return svgIcon(
+        [
+          { tag: "polygon", attrs: { points: "12 2 2 7 12 12 22 7 12 2" } },
+          { tag: "polyline", attrs: { points: "2 17 12 22 22 17" } },
+          { tag: "polyline", attrs: { points: "2 12 12 17 22 12" } },
+        ],
+        size,
+      );
+  }
+}
+
+function createExtensionIconNode(
+  ext: Pick<InstalledExtensionInfo, "name" | "monogram" | "hue" | "iconBase64">,
+  size = 20,
+  className = "ext-icon-box",
+): HTMLElement {
+  const wrap = el("span", { className, attrs: { "aria-hidden": "true" } });
+  wrap.appendChild(createMonogramIcon(ext.monogram || ext.name || "•", ext.hue ?? 215, size));
+  const b64 = ext.iconBase64;
+  if (b64 && typeof createImageBitmap === "function") {
+    void (async () => {
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        if (!wrap.isConnected || bmp.width === 0) {
+          bmp.close();
+          return;
+        }
+        const px = Math.max(32, size * 2);
+        const canvas = document.createElement("canvas");
+        canvas.width = px;
+        canvas.height = px;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(bmp, 0, 0, px, px);
+          clearNode(wrap);
+          wrap.appendChild(canvas);
+        }
+        bmp.close();
+      } catch {
+        // Keep monogram fallback cleanly
+      }
+    })();
+  }
+  return wrap;
+}
+
 function makeTabIcon(tabId: TabId): SVGSVGElement {
   switch (tabId) {
     case "appearance":
@@ -819,6 +858,7 @@ interface SearchableRow {
   descEl: HTMLElement | null;
   originalDesc: string;
   keywords: string;
+  extSubPanel?: ExtSubTabId;
 }
 
 interface SearchableCardMeta {
@@ -831,6 +871,7 @@ interface LivePreviewController {
   cardEl: HTMLElement;
   update: (s: Settings) => void;
   replayReveal: (s: Settings) => void;
+  setExtensionsState: (state: ExtensionsStatePayload | null) => void;
 }
 
 function createLivePreview(
@@ -839,6 +880,7 @@ function createLivePreview(
   getReducedMotion: () => boolean,
   getCurrentSettings: () => Settings,
   getBrowserTheme: () => BrowserThemeColors | null,
+  isRecordingShortcut: () => boolean,
 ): LivePreviewController {
   let backdrop: PreviewBackdrop = getPrefersDark() ? "dark" : "light";
   let collapsed = false;
@@ -851,6 +893,10 @@ function createLivePreview(
   const previewExtensions: PreviewSampleExtension[] = SAMPLE_PREVIEW_EXTENSIONS.map((ext) => ({
     ...ext,
   }));
+  let liveExtState: ExtensionsStatePayload | null = null;
+  let activeSampleProfileId: string | null = "sample-dev";
+  let lastPinnedClusterKey = "";
+  const previewPlatform = detectShortcutPlatform();
   let openFolderId: string | null = null;
   let openFolderAnchor: HTMLButtonElement | null = null;
   let contextMenuX: number | null = null;
@@ -1051,6 +1097,11 @@ function createLivePreview(
     makeSettingsSvg(14),
   );
 
+  const pinnedExtCluster = el("div", {
+    className: "hb-pinned-ext-cluster",
+    attrs: { role: "group", "aria-label": "Preview pinned extensions" },
+  });
+
   const actionsCluster = el(
     "div",
     { className: "hb-actions" },
@@ -1076,6 +1127,7 @@ function createLivePreview(
     barSheen,
     workspaceBtn,
     itemsTrack,
+    pinnedExtCluster,
     actionsCluster,
     gripStrip,
   );
@@ -1226,6 +1278,7 @@ function createLivePreview(
   let defaultMenuFolder: BookmarkNode | null = null;
   let defaultMenuAnchor: HTMLButtonElement | null = null;
   let syncMenuToggleBtn = () => {};
+  let syncExtToggleBtn = () => {};
   let syncCtxToggleBtn = (_s?: Settings) => {};
   let syncPreviewMenuOpenAttr = () => {};
 
@@ -1278,6 +1331,7 @@ function createLivePreview(
       ctxPinned = false;
       extPinned = false;
       syncMenuToggleBtn();
+      syncExtToggleBtn();
     }
     syncCtxToggleBtn(getCurrentSettings());
     syncPreviewMenuOpenAttr();
@@ -1483,13 +1537,154 @@ function createLivePreview(
     }
   };
 
+  interface PreviewExtDisplayItem {
+    id: string;
+    name: string;
+    shortName: string;
+    monogram: string;
+    hue: number;
+    enabled: boolean;
+    pinned: boolean;
+    shortcut?: string;
+    iconBase64?: string;
+    sampleRef?: PreviewSampleExtension;
+  }
+
+  const getPreviewExtDisplayItems = (): PreviewExtDisplayItem[] => {
+    if (liveExtState?.permissionGranted) {
+      const realOthers = liveExtState.items.filter((ext) => !ext.isSelf);
+      if (realOthers.length > 0) {
+        const pinnedSet = new Set(liveExtState.pinnedExtensionIds);
+        return realOthers.map((ext) => ({
+          id: ext.id,
+          name: ext.name,
+          shortName: ext.shortName || ext.name,
+          monogram: ext.monogram,
+          hue: ext.hue,
+          enabled: ext.enabled,
+          pinned: pinnedSet.has(ext.id) || Boolean(ext.pinned),
+          shortcut: liveExtState?.extensionShortcuts[ext.id] ?? ext.shortcut,
+          iconBase64: ext.iconBase64,
+        }));
+      }
+    }
+    return previewExtensions.map((ext) => ({
+      id: ext.id,
+      name: ext.name,
+      shortName: ext.shortName,
+      monogram: ext.monogram,
+      hue: ext.hue,
+      enabled: ext.enabled,
+      pinned: ext.pinned,
+      shortcut: ext.shortcut,
+      sampleRef: ext,
+    }));
+  };
+
+  const renderPreviewPinnedCluster = (s: Settings, force = false) => {
+    if (!s.showPinnedExtensionsOnBar) {
+      pinnedExtCluster.hidden = true;
+      lastPinnedClusterKey = "hidden";
+      return;
+    }
+
+    const allItems = getPreviewExtDisplayItems();
+    const realPinnedOrder =
+      liveExtState?.permissionGranted && liveExtState.pinnedExtensionIds.length > 0
+        ? liveExtState.pinnedExtensionIds
+        : null;
+
+    let orderedPinned: PreviewExtDisplayItem[];
+    if (realPinnedOrder) {
+      const byId = new Map(allItems.map((it) => [it.id, it]));
+      orderedPinned = [];
+      for (const id of realPinnedOrder) {
+        const match = byId.get(id);
+        if (match) orderedPinned.push(match);
+      }
+      if (orderedPinned.length === 0) {
+        orderedPinned = previewExtensions.map((ext) => ({
+          id: ext.id,
+          name: ext.name,
+          shortName: ext.shortName,
+          monogram: ext.monogram,
+          hue: ext.hue,
+          enabled: ext.enabled,
+          pinned: true,
+          shortcut: ext.shortcut,
+          sampleRef: ext,
+        }));
+      }
+    } else {
+      orderedPinned = allItems.filter((it) => it.pinned);
+      if (orderedPinned.length === 0) {
+        orderedPinned = previewExtensions.map((ext) => ({
+          id: ext.id,
+          name: ext.name,
+          shortName: ext.shortName,
+          monogram: ext.monogram,
+          hue: ext.hue,
+          enabled: ext.enabled,
+          pinned: true,
+          shortcut: ext.shortcut,
+          sampleRef: ext,
+        }));
+      }
+    }
+
+    const capped = orderedPinned.slice(0, Math.max(MIN_PINNED_BAR_COUNT, s.pinnedBarMaxCount));
+    const sig = `${s.pinnedBarMaxCount}:${s.extensionClickAction}:${capped.map((c) => `${c.id}:${c.enabled ? 1 : 0}:${c.shortcut ?? ""}:${c.iconBase64 ? 1 : 0}`).join("|")}`;
+    pinnedExtCluster.hidden = capped.length === 0;
+    if (!force && sig === lastPinnedClusterKey) return;
+    lastPinnedClusterKey = sig;
+
+    clearNode(pinnedExtCluster);
+    for (const ext of capped) {
+      const parsedChord = ext.shortcut ? parseShortcutChord(ext.shortcut) : null;
+      const chordLabel = parsedChord
+        ? ` (${formatShortcutChord(parsedChord, { platform: previewPlatform, style: "badge" })})`
+        : "";
+      const pill = el(
+        "button",
+        {
+          className: "hb-pinned-ext-pill",
+          type: "button",
+          title: `${ext.name}${chordLabel} · Preview pinned pill`,
+          dataset: { enabled: ext.enabled ? "true" : "false" },
+          attrs: { "aria-label": `${ext.name} pinned extension preview` },
+          on: {
+            click: () => {
+              if (ext.sampleRef) {
+                ext.sampleRef.enabled = !ext.sampleRef.enabled;
+                renderPreviewPinnedCluster(getCurrentSettings(), true);
+                if (openMenuKind === "extensions" && !dropdownMenu.hidden) {
+                  renderPreviewExtensions(getCurrentSettings());
+                }
+              } else {
+                openPreviewExtensions(true);
+              }
+            },
+          },
+        },
+        ext.iconBase64
+          ? createExtensionIconNode(ext, 16, "hb-pinned-ext-icon")
+          : createMonogramIcon(ext.monogram, ext.hue, 16),
+      );
+      pinnedExtCluster.appendChild(pill);
+    }
+  };
+
   const renderPreviewExtensions = (s: Settings) => {
     clearNode(dropdownMenu);
     dropdownMenu.dataset.extensions = "true";
     dropdownMenu.dataset.view = s.extensionsViewMode;
     dropdownMenu.setAttribute("aria-label", "Preview extensions list");
 
-    const enabledCount = previewExtensions.filter((ext) => ext.enabled).length;
+    const allDisplay = getPreviewExtDisplayItems();
+    const usingReal = Boolean(
+      liveExtState?.permissionGranted && liveExtState.items.some((it) => !it.isSelf),
+    );
+    const enabledCount = allDisplay.filter((ext) => ext.enabled).length;
     dropdownMenu.appendChild(
       el(
         "div",
@@ -1497,13 +1692,64 @@ function createLivePreview(
         el("span", { text: "Extensions" }),
         el("span", {
           className: "hb-preview-ext-count",
-          text: `${enabledCount}/${previewExtensions.length} on`,
+          text: `${enabledCount}/${allDisplay.length} on`,
         }),
       ),
     );
 
-    const visible = previewExtensions.filter((ext) => s.extensionsShowDisabled || ext.enabled);
+    // Interactive Profile Chips strip (real profiles when available, otherwise sample All On / Focus / Dev)
+    const profilesRow = el("div", {
+      className: "hb-preview-ext-profiles",
+      attrs: { role: "group", "aria-label": "Preview extension profiles" },
+    });
+    if (usingReal && liveExtState && liveExtState.extensionProfiles.length > 0) {
+      const chips = liveExtState.extensionProfiles.slice(0, 4);
+      for (const prof of chips) {
+        const isActive = liveExtState.activeExtensionProfileId === prof.id;
+        profilesRow.appendChild(
+          el(
+            "button",
+            {
+              className: "hb-preview-ext-profile-chip",
+              type: "button",
+              title: `${prof.name} (${prof.mode === "exact" ? "Exact" : "Additive"})`,
+              attrs: { "aria-pressed": isActive ? "true" : "false" },
+            },
+            makeProfileIconSvg(prof.icon, 10),
+            prof.name,
+          ),
+        );
+      }
+    } else {
+      for (const prof of SAMPLE_PREVIEW_PROFILES) {
+        const isActive = activeSampleProfileId === prof.id;
+        profilesRow.appendChild(
+          el("button", {
+            className: "hb-preview-ext-profile-chip",
+            type: "button",
+            text: prof.name,
+            attrs: { "aria-pressed": isActive ? "true" : "false" },
+            on: {
+              click: () => {
+                activeSampleProfileId = prof.id;
+                const targetSet =
+                  prof.enabledIds === "all" ? null : new Set<string>(prof.enabledIds);
+                for (const ext of previewExtensions) {
+                  ext.enabled = targetSet === null ? true : targetSet.has(ext.id);
+                }
+                renderPreviewPinnedCluster(getCurrentSettings(), true);
+                renderPreviewExtensions(getCurrentSettings());
+              },
+            },
+          }),
+        );
+      }
+    }
+    dropdownMenu.appendChild(profilesRow);
+
+    const visible = allDisplay.filter((ext) => s.extensionsShowDisabled || ext.enabled).slice(0, 6);
     visible.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (s.extensionsSortMode === "enabled-first" && a.enabled !== b.enabled) {
         return a.enabled ? -1 : 1;
       }
@@ -1514,7 +1760,7 @@ function createLivePreview(
       dropdownMenu.appendChild(
         el("div", {
           className: "hb-preview-ext-empty",
-          text: "All sample extensions disabled",
+          text: "All extensions disabled",
         }),
       );
       return;
@@ -1523,12 +1769,16 @@ function createLivePreview(
     if (s.extensionsViewMode === "grid") {
       const grid = el("div", { className: "hb-preview-ext-grid" });
       for (const ext of visible) {
+        const parsedChord = ext.shortcut ? parseShortcutChord(ext.shortcut) : null;
+        const badgeChord = parsedChord
+          ? formatShortcutChord(parsedChord, { platform: previewPlatform, style: "badge" })
+          : "";
         const tile = el(
           "button",
           {
             className: "hb-preview-ext-tile",
             type: "button",
-            title: `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"}) — click to toggle`,
+            title: `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"})${badgeChord ? ` · ${badgeChord}` : ""}`,
             dataset: { enabled: ext.enabled ? "true" : "false" },
             attrs: {
               role: "menuitemcheckbox",
@@ -1536,18 +1786,32 @@ function createLivePreview(
             },
             on: {
               click: () => {
-                ext.enabled = !ext.enabled;
-                renderPreviewExtensions(getCurrentSettings());
+                if (ext.sampleRef) {
+                  ext.sampleRef.enabled = !ext.sampleRef.enabled;
+                  activeSampleProfileId = null;
+                  renderPreviewPinnedCluster(getCurrentSettings(), true);
+                  renderPreviewExtensions(getCurrentSettings());
+                }
               },
             },
           },
+          ext.pinned
+            ? el(
+                "span",
+                { className: "hb-preview-ext-tile-pin", attrs: { "aria-hidden": "true" } },
+                makeStarSvg(true, 9),
+              )
+            : null,
           el(
             "span",
             { className: "hb-preview-ext-tile-icon" },
-            createMonogramIcon(ext.monogram, ext.hue, 20),
+            ext.iconBase64
+              ? createExtensionIconNode(ext, 20, "hb-preview-ext-tile-img")
+              : createMonogramIcon(ext.monogram, ext.hue, 20),
             el("span", { className: "hb-preview-ext-dot", attrs: { "aria-hidden": "true" } }),
           ),
           el("span", { className: "hb-preview-ext-tile-name", text: ext.shortName }),
+          badgeChord ? el("kbd", { className: "hb-preview-ext-kbd", text: badgeChord }) : null,
         );
         grid.appendChild(tile);
       }
@@ -1557,12 +1821,16 @@ function createLivePreview(
 
     const list = el("div", { className: "hb-preview-ext-list" });
     for (const ext of visible) {
+      const parsedChord = ext.shortcut ? parseShortcutChord(ext.shortcut) : null;
+      const badgeChord = parsedChord
+        ? formatShortcutChord(parsedChord, { platform: previewPlatform, style: "badge" })
+        : "";
       const row = el(
         "button",
         {
           className: "hb-preview-ext-row",
           type: "button",
-          title: `${ext.name} — click to ${ext.enabled ? "disable" : "enable"}`,
+          title: `${ext.name}${badgeChord ? ` (${badgeChord})` : ""} — click to preview`,
           dataset: { enabled: ext.enabled ? "true" : "false" },
           attrs: {
             role: "menuitemcheckbox",
@@ -1570,17 +1838,31 @@ function createLivePreview(
           },
           on: {
             click: () => {
-              ext.enabled = !ext.enabled;
-              renderPreviewExtensions(getCurrentSettings());
+              if (ext.sampleRef) {
+                ext.sampleRef.enabled = !ext.sampleRef.enabled;
+                activeSampleProfileId = null;
+                renderPreviewPinnedCluster(getCurrentSettings(), true);
+                renderPreviewExtensions(getCurrentSettings());
+              }
             },
           },
         },
         el(
           "span",
           { className: "hb-preview-ext-icon" },
-          createMonogramIcon(ext.monogram, ext.hue, 16),
+          ext.iconBase64
+            ? createExtensionIconNode(ext, 16, "hb-preview-ext-img")
+            : createMonogramIcon(ext.monogram, ext.hue, 16),
         ),
         el("span", { className: "hb-preview-ext-name", text: ext.name }),
+        ext.pinned
+          ? el(
+              "span",
+              { className: "hb-preview-ext-pin-badge", attrs: { "aria-hidden": "true" } },
+              makeStarSvg(true, 10),
+            )
+          : null,
+        badgeChord ? el("kbd", { className: "hb-preview-ext-kbd", text: badgeChord }) : null,
         el("span", { className: "hb-preview-ext-switch", attrs: { "aria-hidden": "true" } }),
       );
       list.appendChild(row);
@@ -1605,6 +1887,7 @@ function createLivePreview(
     renderPreviewExtensions(getCurrentSettings());
     dropdownMenu.hidden = false;
     syncMenuToggleBtn();
+    syncExtToggleBtn();
     syncCtxToggleBtn(getCurrentSettings());
     syncPreviewMenuOpenAttr();
     requestAnimationFrame(() => {
@@ -1788,7 +2071,12 @@ function createLivePreview(
     if (openMenuKind === "context" && ctxPinned) return;
     if (openMenuKind === "extensions" && extPinned) return;
     const path = ev.composedPath();
-    if (path.includes(shadowHost) || path.includes(menuToggleBtn) || path.includes(ctxToggleBtn)) {
+    if (
+      path.includes(shadowHost) ||
+      path.includes(menuToggleBtn) ||
+      path.includes(extToggleBtn) ||
+      path.includes(ctxToggleBtn)
+    ) {
       return;
     }
     closePreviewMenu(true);
@@ -1796,6 +2084,7 @@ function createLivePreview(
 
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || openMenuKind === "none") return;
+    if (isRecordingShortcut()) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && active.classList.contains("sidebar-search")) {
       return;
@@ -1943,6 +2232,40 @@ function createLivePreview(
     );
   };
 
+  const extToggleBtn = el(
+    "button",
+    {
+      className: "btn btn-sm preview-ext-btn",
+      type: "button",
+      title: "Pin the preview Extensions dropdown open while tuning layout, pills & profiles",
+      attrs: { "aria-pressed": "false" },
+      on: {
+        click: () => {
+          if (openMenuKind === "extensions" && extPinned) {
+            closePreviewMenu(true);
+            return;
+          }
+          if (collapsed) {
+            collapsed = false;
+            stageWrap.hidden = false;
+            previewCard.dataset.collapsed = "false";
+            collapseBtn.setAttribute("aria-expanded", "true");
+            collapseBtn.textContent = "Collapse";
+          }
+          openPreviewExtensions(true);
+        },
+      },
+    },
+    makePuzzleSvg(12),
+    "Ext",
+  );
+  syncExtToggleBtn = () => {
+    extToggleBtn.setAttribute(
+      "aria-pressed",
+      openMenuKind === "extensions" && extPinned ? "true" : "false",
+    );
+  };
+
   const ctxToggleBtn = el(
     "button",
     {
@@ -2035,6 +2358,7 @@ function createLivePreview(
         { className: "preview-controls" },
         backdropGroup,
         menuToggleBtn,
+        extToggleBtn,
         ctxToggleBtn,
         testRevealBtn,
         collapseBtn,
@@ -2158,6 +2482,7 @@ function createLivePreview(
       !s.showQuickBookmarkButton &&
       !s.showPinButton &&
       !s.showSettingsButton;
+    renderPreviewPinnedCluster(s, false);
     syncCtxToggleBtn(s);
 
     for (const badge of folderBadges) {
@@ -2215,26 +2540,67 @@ function createLivePreview(
     summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${themeTag}`;
   };
 
-  return { cardEl: previewCard, update, replayReveal };
+  const setExtensionsState = (state: ExtensionsStatePayload | null) => {
+    liveExtState = state;
+    const cur = getCurrentSettings();
+    renderPreviewPinnedCluster(cur, true);
+    if (openMenuKind === "extensions" && !dropdownMenu.hidden) {
+      renderPreviewExtensions(cur);
+    }
+  };
+
+  return { cardEl: previewCard, update, replayReveal, setExtensionsState };
 }
 
 async function initOptions(): Promise<void> {
   const app = document.getElementById("app");
   if (!app) return;
 
-  const statusEl = el("div", {
-    className: "status",
-    attrs: { role: "status", "aria-live": "polite", hidden: "" },
+  const statusMsgEl = el("span", { className: "status-msg" });
+  const statusActionBtn = el("button", {
+    className: "status-action-btn",
+    type: "button",
+    attrs: { hidden: "" },
+  }) as HTMLButtonElement;
+  let statusActionHandler: (() => void) | null = null;
+  statusActionBtn.addEventListener("click", () => {
+    const fn = statusActionHandler;
+    statusActionHandler = null;
+    statusActionBtn.hidden = true;
+    if (fn) fn();
   });
+
+  const statusEl = el(
+    "div",
+    {
+      className: "status",
+      attrs: { role: "status", "aria-live": "polite", hidden: "" },
+    },
+    statusMsgEl,
+    statusActionBtn,
+  );
   document.body.appendChild(statusEl);
   let statusTimer: number | null = null;
-  const flash = (msg: string) => {
-    statusEl.textContent = msg;
+  const flash = (
+    msg: string,
+    opts?: { durationMs?: number; actionLabel?: string; onAction?: () => void },
+  ) => {
+    statusMsgEl.textContent = msg;
+    if (opts?.actionLabel && opts.onAction) {
+      statusActionBtn.textContent = opts.actionLabel;
+      statusActionBtn.hidden = false;
+      statusActionHandler = opts.onAction;
+    } else {
+      statusActionBtn.hidden = true;
+      statusActionHandler = null;
+    }
     statusEl.hidden = false;
     if (statusTimer !== null) window.clearTimeout(statusTimer);
     statusTimer = window.setTimeout(() => {
       statusEl.hidden = true;
-    }, 2200);
+      statusActionBtn.hidden = true;
+      statusActionHandler = null;
+    }, opts?.durationMs ?? 2200);
   };
 
   let settings: Settings;
@@ -2295,18 +2661,21 @@ async function initOptions(): Promise<void> {
   const searchableRows: SearchableRow[] = [];
   const searchableCards: SearchableCardMeta[] = [];
 
+  let activeShortcutRecorderBtn: HTMLButtonElement | null = null;
+
   const preview = createLivePreview(
     initState.items,
     () => darkMedia.matches,
     () => reducedMotionMedia.matches,
     () => settings,
     () => currentBrowserTheme,
+    () => activeShortcutRecorderBtn !== null,
   );
 
   let syncAllControls = (_s: Settings, _force = false) => {};
   let syncSizePresetChips = (_s: Settings) => {};
   let refreshExtensionPermissionState = async () => {};
-  let focusExtensionsSection = (_animate = true) => {};
+  let focusExtensionsSection = (_animate = true, _subTab?: ExtSubTabId) => {};
 
   // Serialize patches so rapid interactions never clobber each other
   const patch = (partial: Partial<Settings>, toastMsg = "Saved"): Promise<void> => {
@@ -2363,8 +2732,12 @@ async function initOptions(): Promise<void> {
   // 1. Sidebar Shell (Brand, Search, 6 Tabs with Live Badges, Playground Footer)
   // ============================================================================
   const initialHash = window.location.hash.replace(/^#/, "");
-  let activeTab: TabId =
-    initialHash === "extensions" ? "bookmarks" : isTabId(initialHash) ? initialHash : "appearance";
+  const initialExtSubTab = parseExtensionsHash(initialHash);
+  let activeTab: TabId = initialExtSubTab
+    ? "bookmarks"
+    : isTabId(initialHash)
+      ? initialHash
+      : "appearance";
 
   const wsTabBadge = el("span", {
     className: "tab-badge",
@@ -2500,8 +2873,9 @@ async function initOptions(): Promise<void> {
 
   window.addEventListener("hashchange", () => {
     const hash = window.location.hash.replace(/^#/, "");
-    if (hash === "extensions") {
-      focusExtensionsSection(true);
+    const extSubTab = parseExtensionsHash(hash);
+    if (extSubTab) {
+      focusExtensionsSection(true, extSubTab);
     } else if (isTabId(hash) && hash !== activeTab) {
       setActiveTab(hash, false, true);
     }
@@ -2687,6 +3061,7 @@ async function initOptions(): Promise<void> {
       isDimmed?: (s: Settings) => boolean;
       dynamicDesc?: (s: Settings) => string;
       onSelect?: (value: Settings[K] & string) => void;
+      extSubPanel?: ExtSubTabId;
     },
   ) => {
     const labelId = `hb-seg-label-${++controlCounter}`;
@@ -2766,6 +3141,7 @@ async function initOptions(): Promise<void> {
       originalDesc: initialDesc,
       keywords:
         `${label} ${desc} ${options.map((o) => o[1]).join(" ")} ${opts?.keywords ?? ""}`.toLowerCase(),
+      extSubPanel: opts?.extSubPanel,
     };
     searchableRows.push(searchEntry);
 
@@ -2809,6 +3185,8 @@ async function initOptions(): Promise<void> {
       isDimmed?: (s: Settings) => boolean;
       dynamicDesc?: (s: Settings) => string;
       icon?: SVGSVGElement;
+      extSubPanel?: ExtSubTabId;
+      onBeforeChange?: (nextChecked: boolean, checkbox: HTMLInputElement) => boolean;
     },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
@@ -2820,6 +3198,9 @@ async function initOptions(): Promise<void> {
     }) as HTMLInputElement;
     checkbox.checked = Boolean(settings[key]);
     checkbox.addEventListener("change", () => {
+      if (opts?.onBeforeChange?.(checkbox.checked, checkbox)) {
+        return;
+      }
       void patch({ [key]: checkbox.checked } as Partial<Settings>);
     });
 
@@ -2846,6 +3227,7 @@ async function initOptions(): Promise<void> {
       descEl,
       originalDesc: initialDesc,
       keywords: `${label} ${desc} ${opts?.keywords ?? ""}`.toLowerCase(),
+      extSubPanel: opts?.extSubPanel,
     };
     searchableRows.push(searchEntry);
 
@@ -2885,6 +3267,7 @@ async function initOptions(): Promise<void> {
       toSlider?: (settingVal: number) => number;
       fromSlider?: (sliderVal: number) => number;
       formatValue?: (settingVal: number) => string;
+      extSubPanel?: ExtSubTabId;
     },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
@@ -2943,6 +3326,7 @@ async function initOptions(): Promise<void> {
       descEl,
       originalDesc: initialDesc,
       keywords: `${label} ${desc} ${opts?.keywords ?? ""}`.toLowerCase(),
+      extSubPanel: opts?.extSubPanel,
     };
     searchableRows.push(searchEntry);
 
@@ -4920,9 +5304,35 @@ async function initOptions(): Promise<void> {
   );
   bookmarksPanel.appendChild(rightIconsCard);
 
-  // Dedicated v1.6.0 Hover-Expanding Extensions List Card
+  // ============================================================================
+  // Dedicated v1.7.0 Extensions Studio Card (4 Internal Sub-Tabs)
+  // ============================================================================
+  const uiPlatform = detectShortcutPlatform();
   let extPermissionGranted = false;
+  let nativeBridgePermissionGranted = false;
   let extPermBusy = false;
+  let bridgePermBusy = false;
+  let bridgePingBusy = false;
+  let lastBridgePing: NativeBridgePingResult | null = null;
+  let extensionsState: ExtensionsStatePayload | null = null;
+  let ownHoverBarChords: string[] = ["Alt+B", "Alt+Shift+P"];
+  let activeExtSubTab: ExtSubTabId = initialExtSubTab ?? "general";
+
+  // Load Hover Bar's own live command shortcuts for chord self-loop validation
+  void (async () => {
+    try {
+      if (typeof chrome.commands?.getAll === "function") {
+        const cmds = await chrome.commands.getAll();
+        const chords = new Set<string>(["Alt+B", "Alt+Shift+P"]);
+        for (const cmd of cmds) {
+          if (cmd.shortcut) chords.add(cmd.shortcut);
+        }
+        ownHoverBarChords = Array.from(chords);
+      }
+    } catch {
+      // Keep default Hover Bar chords
+    }
+  })();
 
   const extPermPillLabel = el("span", { text: "Optional Permission Required" });
   const extPermPill = el(
@@ -4933,7 +5343,7 @@ async function initOptions(): Promise<void> {
   );
   const extPermSummary = el("span", {
     className: "ext-perm-summary",
-    text: "Grant optional Chrome extension access to view and toggle extensions from Hover Bar.",
+    text: "Grant optional Chrome extension access to pin, toggle, and switch extension profiles from Hover Bar.",
     attrs: { "aria-live": "polite" },
   });
   const extPermBtn = el("button", {
@@ -4944,98 +5354,47 @@ async function initOptions(): Promise<void> {
 
   const extPermBanner = el(
     "div",
-    { className: "ext-perm-banner", dataset: { state: "required" } },
+    {
+      className: "ext-perm-banner",
+      id: "hb-ext-perm-banner",
+      dataset: { state: "required" },
+    },
     el("div", { className: "ext-perm-info" }, extPermPill, extPermSummary),
     el("div", { className: "ext-perm-actions" }, extPermBtn),
   );
 
-  const renderExtensionPermissionUi = (
-    granted: boolean,
-    counts: { enabled: number; disabled: number } | null,
-  ) => {
-    extPermissionGranted = granted;
-    const state = granted ? "granted" : "required";
-    extPermBanner.dataset.state = state;
-    extPermPill.dataset.state = state;
-    extPermPillLabel.textContent = granted ? "Permission Granted" : "Optional Permission Required";
-
-    if (granted) {
-      extPermBtn.className = "btn btn-sm btn-danger";
-      extPermBtn.textContent = "Revoke Access";
-      if (counts) {
-        const total = counts.enabled + counts.disabled;
-        extPermSummary.textContent =
-          total === 0
-            ? "No other extensions installed"
-            : `${counts.enabled} enabled · ${counts.disabled} disabled installed extensions`;
-      } else {
-        extPermSummary.textContent = "Extensions access active";
-      }
-    } else {
-      extPermBtn.className = "btn btn-primary btn-sm";
-      extPermBtn.textContent = "Enable Extensions Access";
-      extPermSummary.textContent =
-        "Grant optional Chrome extension access to view and toggle extensions from Hover Bar.";
-    }
-  };
-
-  refreshExtensionPermissionState = async () => {
-    let granted = false;
-    try {
-      if (typeof chrome.permissions?.contains === "function") {
-        granted = await chrome.permissions.contains({ permissions: ["management"] });
-      }
-    } catch {
-      granted = false;
-    }
-
-    if (!granted) {
-      renderExtensionPermissionUi(false, null);
+  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously before any await
+  const requestManagementPermissionSync = (triggerBtn?: HTMLButtonElement) => {
+    if (extPermBusy) return;
+    if (typeof chrome.permissions?.request !== "function") {
+      flash("Optional permissions API is unavailable");
       return;
     }
-
-    try {
-      if (typeof chrome.management?.getAll === "function") {
-        const all = await chrome.management.getAll();
-        const others = all.filter(
-          (ext) => ext.type === "extension" && ext.id !== chrome.runtime.id,
-        );
-        const enabled = others.filter((ext) => ext.enabled).length;
-        const disabled = others.length - enabled;
-        renderExtensionPermissionUi(true, { enabled, disabled });
-        return;
-      }
-    } catch {
-      // Fall through to granted status without counts if management API is momentarily unavailable
-    }
-    renderExtensionPermissionUi(true, null);
+    extPermBusy = true;
+    extPermBtn.disabled = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+    const reqPromise = chrome.permissions
+      .request({ permissions: ["management", "offscreen"] })
+      .catch(() => chrome.permissions.request({ permissions: ["management"] }));
+    void reqPromise
+      .then(async (granted) => {
+        await refreshExtensionPermissionState();
+        flash(granted ? "Extensions access granted" : "Extensions permission was not granted");
+      })
+      .catch(() => {
+        flash("Could not request extensions permission");
+      })
+      .finally(() => {
+        extPermBusy = false;
+        extPermBtn.disabled = false;
+        if (triggerBtn) triggerBtn.disabled = false;
+      });
   };
 
-  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously before any await
   extPermBtn.addEventListener("click", () => {
     if (extPermBusy) return;
     if (!extPermissionGranted) {
-      if (typeof chrome.permissions?.request !== "function") {
-        flash("Optional permissions API is unavailable");
-        return;
-      }
-      extPermBusy = true;
-      extPermBtn.disabled = true;
-      const reqPromise = chrome.permissions
-        .request({ permissions: ["management", "offscreen"] })
-        .catch(() => chrome.permissions.request({ permissions: ["management"] }));
-      void reqPromise
-        .then(async (granted) => {
-          await refreshExtensionPermissionState();
-          flash(granted ? "Extensions access granted" : "Extensions permission was not granted");
-        })
-        .catch(() => {
-          flash("Could not request extensions permission");
-        })
-        .finally(() => {
-          extPermBusy = false;
-          extPermBtn.disabled = false;
-        });
+      requestManagementPermissionSync();
       return;
     }
 
@@ -5065,13 +5424,142 @@ async function initOptions(): Promise<void> {
       });
   });
 
-  chrome.permissions?.onAdded?.addListener(() => {
-    void refreshExtensionPermissionState();
+  // 4-Pill Internal Sub-Tab Bar (WAI-ARIA 1.2 tablist / tab / tabpanel)
+  const extPinnedBadge = el("span", {
+    className: "ext-subtab-badge",
+    id: "hb-ext-pinned-badge",
+    text: "0",
   });
-  chrome.permissions?.onRemoved?.addListener(() => {
-    void refreshExtensionPermissionState();
+  const extProfilesBadge = el("span", {
+    className: "ext-subtab-badge",
+    id: "hb-ext-profiles-badge",
+    text: "0",
   });
-  void refreshExtensionPermissionState();
+  const extBridgeDot = el("span", {
+    className: "ext-bridge-dot",
+    id: "hb-ext-bridge-dot",
+    dataset: { status: "idle" },
+    attrs: { "aria-hidden": "true" },
+  });
+
+  const extSubTabsBar = el("div", {
+    className: "ext-subtabs",
+    id: "hb-ext-subtabs",
+    attrs: { role: "tablist", "aria-label": "Extensions settings sections" },
+  });
+
+  const extSubTabBtns = new Map<ExtSubTabId, HTMLButtonElement>();
+  const extSubPanels = new Map<ExtSubTabId, HTMLElement>();
+  const extSubPanelCrumbs = new Map<ExtSubTabId, HTMLElement>();
+
+  const makeExtSubPanel = (subId: ExtSubTabId): HTMLElement => {
+    const crumb = el("div", {
+      className: "ext-subpanel-search-crumb",
+      text: EXT_SUBTAB_CRUMBS[subId],
+      attrs: { hidden: "" },
+    });
+    const panel = el(
+      "div",
+      {
+        className: "ext-subpanel",
+        id: `hb-ext-panel-${subId}`,
+        dataset: { subpanel: subId },
+        attrs: {
+          role: "tabpanel",
+          "aria-labelledby": `hb-ext-tab-${subId}`,
+        },
+      },
+      crumb,
+    );
+    extSubPanels.set(subId, panel);
+    extSubPanelCrumbs.set(subId, crumb);
+    return panel;
+  };
+
+  const extGeneralPanel = makeExtSubPanel("general");
+  const extPinnedPanel = makeExtSubPanel("pinned");
+  const extProfilesPanel = makeExtSubPanel("profiles");
+  const extBridgePanel = makeExtSubPanel("bridge");
+
+  const setActiveExtSubTab = (subId: ExtSubTabId, updateHash = false) => {
+    activeExtSubTab = subId;
+    for (const [id, btn] of extSubTabBtns) {
+      const selected = id === subId;
+      btn.setAttribute("aria-selected", selected ? "true" : "false");
+      btn.tabIndex = selected ? 0 : -1;
+    }
+    if (!app.dataset.searching) {
+      for (const [id, panel] of extSubPanels) {
+        panel.hidden = id !== subId;
+      }
+    }
+    if (updateHash) {
+      const nextHash = `#extensions-${subId}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, "", nextHash);
+      }
+    }
+  };
+
+  const extSubTabDefs: ReadonlyArray<{
+    id: ExtSubTabId;
+    label: string;
+    extra?: HTMLElement;
+  }> = [
+    { id: "general", label: "General & Pills" },
+    { id: "pinned", label: "Pinned & Shortcuts", extra: extPinnedBadge },
+    { id: "profiles", label: "Profiles", extra: extProfilesBadge },
+    { id: "bridge", label: "Native Bridge", extra: extBridgeDot },
+  ];
+
+  for (let i = 0; i < extSubTabDefs.length; i++) {
+    const def = extSubTabDefs[i];
+    if (!def) continue;
+    const selected = def.id === activeExtSubTab;
+    const btn = el(
+      "button",
+      {
+        className: "ext-subtab-btn",
+        id: `hb-ext-tab-${def.id}`,
+        type: "button",
+        attrs: {
+          role: "tab",
+          "aria-selected": selected ? "true" : "false",
+          "aria-controls": `hb-ext-panel-${def.id}`,
+          tabindex: selected ? "0" : "-1",
+        },
+        on: {
+          click: () => setActiveExtSubTab(def.id, true),
+        },
+      },
+      el("span", { text: def.label }),
+      def.extra ?? null,
+    );
+
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight") {
+        nextIdx = (i + 1) % EXT_SUBTAB_ORDER.length;
+      } else if (ev.key === "ArrowLeft") {
+        nextIdx = (i - 1 + EXT_SUBTAB_ORDER.length) % EXT_SUBTAB_ORDER.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = EXT_SUBTAB_ORDER.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextId = EXT_SUBTAB_ORDER[nextIdx];
+        if (nextId) {
+          setActiveExtSubTab(nextId, true);
+          extSubTabBtns.get(nextId)?.focus();
+        }
+      }
+    });
+
+    extSubTabBtns.set(def.id, btn);
+    extSubTabsBar.appendChild(btn);
+  }
 
   const extensionsCard = el(
     "section",
@@ -5079,21 +5567,29 @@ async function initOptions(): Promise<void> {
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Hover-Expanding Extensions List" }),
+      el("h2", { text: "Hover-Expanding Extensions Studio" }),
       el("span", {
         className: "card-sub",
-        text: "View, filter, and toggle installed Chrome extensions on hover — optional permission, zero install warning",
+        text: "Bar pills, shortcuts, profiles & optional native launch bridge",
       }),
     ),
     extPermBanner,
+    extSubTabsBar,
+    extGeneralPanel,
+    extPinnedPanel,
+    extProfilesPanel,
+    extBridgePanel,
   );
   registerCard(
     "bookmarks",
     extensionsCard,
-    "extensions hover expand puzzle addons management enable disable corner permission grant revoke grid list sort",
+    "extensions hover expand puzzle addons management enable disable corner permission grant revoke grid list sort pinned pills shortcuts chord recorder profiles minimal exact additive native bridge macos linux windows installer",
   );
 
-  extensionsCard.appendChild(
+  // --------------------------------------------------------------------------
+  // Sub-Tab 1: General & Pills (#hb-ext-panel-general)
+  // --------------------------------------------------------------------------
+  extGeneralPanel.appendChild(
     makeToggleRow(
       "bookmarks",
       extensionsCard,
@@ -5102,6 +5598,7 @@ async function initOptions(): Promise<void> {
       "showExtensionsButton",
       {
         icon: makePuzzleSvg(14),
+        extSubPanel: "general",
         dynamicDesc: (s) =>
           s.showExtensionsButton
             ? "Visible on the right side of Hover Bar — hover or click to view installed extensions."
@@ -5110,7 +5607,7 @@ async function initOptions(): Promise<void> {
       },
     ),
   );
-  extensionsCard.appendChild(
+  extGeneralPanel.appendChild(
     makeToggleRow(
       "bookmarks",
       extensionsCard,
@@ -5118,6 +5615,7 @@ async function initOptions(): Promise<void> {
       "Hovering the Extensions icon expands your installed extensions list automatically (click to pin).",
       "extensionsExpandOnHover",
       {
+        extSubPanel: "general",
         isDimmed: (s) => !s.showExtensionsButton,
         dynamicDesc: (s) =>
           s.showExtensionsButton
@@ -5127,7 +5625,7 @@ async function initOptions(): Promise<void> {
       },
     ),
   );
-  extensionsCard.appendChild(
+  extGeneralPanel.appendChild(
     makeToggleRow(
       "bookmarks",
       extensionsCard,
@@ -5135,11 +5633,12 @@ async function initOptions(): Promise<void> {
       "Hovering the top-right corner of any page reveals Hover Bar with the Extensions List expanded immediately.",
       "extensionsCornerHover",
       {
+        extSubPanel: "general",
         keywords: "extensions corner hover top right trigger hot corner reveal immediate",
       },
     ),
   );
-  extensionsCard.appendChild(
+  extGeneralPanel.appendChild(
     makeSegmentedRow(
       "bookmarks",
       extensionsCard,
@@ -5151,11 +5650,12 @@ async function initOptions(): Promise<void> {
         ["grid", "Compact Grid"],
       ],
       {
+        extSubPanel: "general",
         keywords: "extensions layout view mode list compact grid tiles",
       },
     ),
   );
-  extensionsCard.appendChild(
+  extGeneralPanel.appendChild(
     makeToggleRow(
       "bookmarks",
       extensionsCard,
@@ -5163,11 +5663,12 @@ async function initOptions(): Promise<void> {
       "Include disabled extensions in the list so you can re-enable them in one click.",
       "extensionsShowDisabled",
       {
+        extSubPanel: "general",
         keywords: "extensions show disabled inactive toggle enable disable",
       },
     ),
   );
-  extensionsCard.appendChild(
+  extGeneralPanel.appendChild(
     makeSegmentedRow(
       "bookmarks",
       extensionsCard,
@@ -5179,24 +5680,2121 @@ async function initOptions(): Promise<void> {
         ["az", "A–Z"],
       ],
       {
+        extSubPanel: "general",
         keywords: "extensions sort order enabled first alphabetical a-z",
       },
     ),
   );
+
+  // v1.7 Pinned Bar Pills & Click Behavior group
+  extGeneralPanel.appendChild(
+    el("div", { className: "group-label", text: "Pinned Bar Pills & Click Behavior" }),
+  );
+  extGeneralPanel.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      extensionsCard,
+      "Show Pinned Extensions on Bar",
+      "Display your top pinned extensions as quick-launch icon pills right on Hover Bar.",
+      "showPinnedExtensionsOnBar",
+      {
+        extSubPanel: "general",
+        keywords: "pinned extensions bar pills quick launch strip favorite star icons",
+      },
+    ),
+  );
+  extGeneralPanel.appendChild(
+    makeRangeRow(
+      "bookmarks",
+      extensionsCard,
+      "Max Pinned Bar Icons",
+      "Maximum pinned extension pills shown directly on the bar (additional pinned items stay at the top of the dropdown).",
+      "pinnedBarMaxCount",
+      MIN_PINNED_BAR_COUNT,
+      MAX_PINNED_BAR_COUNT,
+      1,
+      "",
+      {
+        extSubPanel: "general",
+        formatValue: (v) => `${v} icons`,
+        isDimmed: (s) => !s.showPinnedExtensionsOnBar,
+        dynamicDesc: (s) =>
+          s.showPinnedExtensionsOnBar
+            ? "Maximum pinned extension pills shown directly on the bar (extra pinned items stay at the top of the dropdown)."
+            : 'Enable "Show Pinned Extensions on Bar" to display pinned icon pills on the bar.',
+        keywords: "max pinned bar icons count limit pills strip extensions",
+      },
+    ),
+  );
+  extGeneralPanel.appendChild(
+    makeSegmentedRow(
+      "bookmarks",
+      extensionsCard,
+      "Default Row & Pill Click Action",
+      "Choose what happens when you left-click a pinned bar pill or extension row.",
+      "extensionClickAction",
+      [
+        ["smart", "Smart Launch"],
+        ["toggle", "Toggle On/Off"],
+        ["options", "Open Options"],
+      ],
+      {
+        extSubPanel: "general",
+        dynamicDesc: (s) => {
+          if (s.extensionClickAction === "toggle") {
+            return "Left-clicking toggles the extension enabled or disabled immediately.";
+          }
+          if (s.extensionClickAction === "options") {
+            return "Left-clicking opens the extension's options page (or details page if none exists).";
+          }
+          return "Triggers the assigned shortcut via Native Bridge when active, otherwise opens options or toggles.";
+        },
+        keywords: "default row pill click action smart launch toggle options shortcut trigger",
+      },
+    ),
+  );
+
+  // --------------------------------------------------------------------------
+  // Sub-Tab 2: Pinned & Shortcuts (#hb-ext-panel-pinned)
+  // --------------------------------------------------------------------------
+  const makePermissionGateBox = (desc: string): HTMLElement => {
+    const ctaBtn = el("button", {
+      className: "btn btn-primary btn-sm",
+      type: "button",
+      text: "Enable Extensions Access",
+    }) as HTMLButtonElement;
+    // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously
+    ctaBtn.addEventListener("click", () => {
+      requestManagementPermissionSync(ctaBtn);
+    });
+    return el(
+      "div",
+      { className: "ext-perm-gate" },
+      el(
+        "div",
+        { className: "ext-perm-gate-icon", attrs: { "aria-hidden": "true" } },
+        makePuzzleSvg(20),
+      ),
+      el(
+        "div",
+        { className: "ext-perm-gate-copy" },
+        el("strong", { text: "Extensions Access Required" }),
+        el("p", { text: desc }),
+      ),
+      ctaBtn,
+    );
+  };
+
+  const extPinnedGate = makePermissionGateBox(
+    "Grant the optional Chrome extensions permission to pin favorite extensions to Hover Bar, reorder bar pills, and record keyboard shortcut badges.",
+  );
+
+  let pinnedFilterQuery = "";
+  let pinnedOnlyFilter = false;
+  let unpinAllBusy = false;
+
+  const pinnedFilterInput = el("input", {
+    className: "ext-pinned-filter",
+    id: "hb-ext-pinned-filter",
+    type: "search",
+    attrs: {
+      placeholder: "Filter extensions…",
+      "aria-label": "Filter extensions for pinning and shortcuts",
+      autocomplete: "off",
+    },
+  }) as HTMLInputElement;
+
+  const pinnedOnlyBtn = el("button", {
+    className: "chip-toggle chip-toggle-sm",
+    id: "hb-ext-pinned-only-btn",
+    type: "button",
+    text: "Pinned only",
+    attrs: { "aria-pressed": "false" },
+  }) as HTMLButtonElement;
+
+  const openChromeShortcutsBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-ext-open-shortcuts-btn",
+      type: "button",
+      title: "Open chrome://extensions/shortcuts to view or bind native extension shortcuts",
+      on: {
+        click: () => {
+          void sendBg<{ ok: boolean }>({
+            type: "OPEN_EXTENSIONS_PAGE",
+            tab: "shortcuts",
+          }).catch(() => {
+            flash("Open chrome://extensions/shortcuts in a new tab");
+          });
+        },
+      },
+    },
+    "Chrome Shortcuts",
+    makeExternalLinkSvg(12),
+  ) as HTMLButtonElement;
+
+  const pinnedStatusEl = el("span", {
+    className: "ext-pinned-status",
+    id: "hb-ext-pinned-status",
+    attrs: { "aria-live": "polite" },
+    text: "0 pinned extensions",
+  });
+
+  const unpinAllBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Unpin All",
+    attrs: { disabled: "" },
+  }) as HTMLButtonElement;
+
+  const pinnedListEl = el("div", {
+    className: "ext-pinned-list",
+    id: "hb-ext-pinned-list",
+    attrs: { role: "list", "aria-label": "Installed extensions for pinning and shortcuts" },
+  });
+
+  const extPinnedBody = el(
+    "div",
+    { className: "ext-subpanel-body", attrs: { hidden: "" } },
+    el(
+      "div",
+      { className: "ext-manage-toolbar" },
+      pinnedFilterInput,
+      el("div", { className: "ext-manage-toolbar-actions" }, pinnedOnlyBtn, openChromeShortcutsBtn),
+    ),
+    el("div", { className: "ext-summary-strip" }, pinnedStatusEl, unpinAllBtn),
+    el("p", {
+      className: "ext-helper-note",
+      text: "Record the same shortcut you set in Chrome Extensions Shortcuts to show keycap badges on Hover Bar and launch extensions in 1 click via the Native Bridge.",
+    }),
+    pinnedListEl,
+  );
+
+  extPinnedPanel.appendChild(extPinnedGate);
+  extPinnedPanel.appendChild(extPinnedBody);
+
+  const stopActiveShortcutRecorder = () => {
+    if (!activeShortcutRecorderBtn) return;
+    const prevBtn = activeShortcutRecorderBtn;
+    activeShortcutRecorderBtn = null;
+    prevBtn.dataset.recording = "false";
+  };
+
+  let renderPinnedAndShortcutsList = () => {};
+
+  pinnedFilterInput.addEventListener("input", () => {
+    pinnedFilterQuery = pinnedFilterInput.value;
+    renderPinnedAndShortcutsList();
+  });
+
+  pinnedOnlyBtn.addEventListener("click", () => {
+    pinnedOnlyFilter = !pinnedOnlyFilter;
+    pinnedOnlyBtn.setAttribute("aria-pressed", pinnedOnlyFilter ? "true" : "false");
+    renderPinnedAndShortcutsList();
+  });
+
+  type PinnedFocusTarget = {
+    extId: string;
+    control: "star" | "reorder-up" | "reorder-down" | "recorder" | "clear";
+  };
+  let pendingPinnedFocus: PinnedFocusTarget | null = null;
+
+  const capturePinnedFocusFromDom = (): PinnedFocusTarget | null => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !pinnedListEl.contains(active)) {
+      return null;
+    }
+    const row = active.closest<HTMLElement>(".ext-manage-row[data-ext-id]");
+    const extId = row?.dataset.extId;
+    if (!extId) return null;
+    if (active.classList.contains("ext-pin-star-btn")) {
+      return { extId, control: "star" };
+    }
+    if (active.classList.contains("ext-reorder-btn")) {
+      return { extId, control: active.dataset.dir === "down" ? "reorder-down" : "reorder-up" };
+    }
+    if (active.classList.contains("ext-kbd-recorder")) {
+      return { extId, control: "recorder" };
+    }
+    if (active.classList.contains("ext-kbd-clear-btn")) {
+      return { extId, control: "clear" };
+    }
+    return { extId, control: "star" };
+  };
+
+  const restorePinnedFocus = (target: PinnedFocusTarget | null) => {
+    if (!target) return;
+    const rows = Array.from(pinnedListEl.querySelectorAll<HTMLElement>(".ext-manage-row"));
+    const matchRow = rows.find((r) => r.dataset.extId === target.extId);
+    const focusIfFocusable = (btn: HTMLButtonElement | null | undefined): boolean => {
+      if (!btn || btn.hidden || btn.disabled) return false;
+      btn.focus();
+      return true;
+    };
+
+    if (matchRow) {
+      if (target.control === "star") {
+        if (focusIfFocusable(matchRow.querySelector<HTMLButtonElement>(".ext-pin-star-btn"))) {
+          return;
+        }
+      } else if (target.control === "reorder-up" || target.control === "reorder-down") {
+        const preferredDir = target.control === "reorder-up" ? "up" : "down";
+        const fallbackDir = preferredDir === "up" ? "down" : "up";
+        if (
+          focusIfFocusable(
+            matchRow.querySelector<HTMLButtonElement>(
+              `.ext-reorder-btn[data-dir="${preferredDir}"]`,
+            ),
+          ) ||
+          focusIfFocusable(
+            matchRow.querySelector<HTMLButtonElement>(
+              `.ext-reorder-btn[data-dir="${fallbackDir}"]`,
+            ),
+          )
+        ) {
+          return;
+        }
+      } else if (target.control === "recorder") {
+        if (focusIfFocusable(matchRow.querySelector<HTMLButtonElement>(".ext-kbd-recorder"))) {
+          return;
+        }
+      } else if (target.control === "clear") {
+        if (
+          focusIfFocusable(matchRow.querySelector<HTMLButtonElement>(".ext-kbd-clear-btn")) ||
+          focusIfFocusable(matchRow.querySelector<HTMLButtonElement>(".ext-kbd-recorder"))
+        ) {
+          return;
+        }
+      }
+      if (focusIfFocusable(matchRow.querySelector<HTMLButtonElement>(".ext-pin-star-btn"))) {
+        return;
+      }
+    }
+
+    const firstRowStar = pinnedListEl.querySelector<HTMLButtonElement>(".ext-pin-star-btn");
+    if (focusIfFocusable(firstRowStar)) return;
+    pinnedFilterInput.focus();
+  };
+
+  unpinAllBtn.addEventListener("click", async () => {
+    if (unpinAllBusy || !extensionsState || extensionsState.pinnedExtensionIds.length === 0) return;
+    const hadFocus = document.activeElement === unpinAllBtn;
+    unpinAllBusy = true;
+    unpinAllBtn.disabled = true;
+    try {
+      await sendBg<{ ok: true; pinnedExtensionIds: string[] }>({
+        type: "CLEAR_PINNED_EXTENSIONS",
+      });
+      await refreshExtensionPermissionState();
+      flash("Unpinned all extensions");
+      if (hadFocus) {
+        const firstStar = pinnedListEl.querySelector<HTMLButtonElement>(
+          ".ext-pin-star-btn:not(:disabled)",
+        );
+        (firstStar ?? pinnedFilterInput).focus();
+      }
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Could not unpin all extensions");
+    } finally {
+      unpinAllBusy = false;
+      renderPinnedAndShortcutsList();
+    }
+  });
+
+  renderPinnedAndShortcutsList = () => {
+    const focusTarget = pendingPinnedFocus ?? capturePinnedFocusFromDom();
+    pendingPinnedFocus = null;
+    stopActiveShortcutRecorder();
+    extPinnedGate.hidden = extPermissionGranted;
+    extPinnedBody.hidden = !extPermissionGranted;
+    if (!extPermissionGranted || !extensionsState) return;
+
+    const others = extensionsState.items.filter((item) => !item.isSelf);
+    const byId = new Map<string, InstalledExtensionInfo>(others.map((it) => [it.id, it]));
+    const pinnedOrder = extensionsState.pinnedExtensionIds.filter((id) => byId.has(id));
+    const pinnedIndexMap = new Map<string, number>(pinnedOrder.map((id, idx) => [id, idx]));
+    const shortcutsMap = extensionsState.extensionShortcuts;
+    const shortcutCount = Object.keys(shortcutsMap).length;
+
+    const onBarCount = settings.showPinnedExtensionsOnBar
+      ? Math.min(pinnedOrder.length, settings.pinnedBarMaxCount)
+      : 0;
+    pinnedStatusEl.textContent = settings.showPinnedExtensionsOnBar
+      ? `${pinnedOrder.length} / ${MAX_PINNED_EXTENSIONS} pinned (${onBarCount} on bar) · ${shortcutCount} shortcut${shortcutCount === 1 ? "" : "s"}`
+      : `${pinnedOrder.length} / ${MAX_PINNED_EXTENSIONS} pinned (bar pills hidden) · ${shortcutCount} shortcut${shortcutCount === 1 ? "" : "s"}`;
+    unpinAllBtn.disabled = unpinAllBusy || pinnedOrder.length === 0;
+
+    // Pinned first in exact pinnedExtensionIds order, then unpinned A–Z
+    const pinnedItems: InstalledExtensionInfo[] = [];
+    for (const id of pinnedOrder) {
+      const ext = byId.get(id);
+      if (ext) pinnedItems.push(ext);
+    }
+    const unpinnedItems = others
+      .filter((ext) => !pinnedIndexMap.has(ext.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const combined = pinnedOnlyFilter ? pinnedItems : [...pinnedItems, ...unpinnedItems];
+    const q = pinnedFilterQuery.trim().toLowerCase();
+    const filtered = q
+      ? combined.filter(
+          (ext) =>
+            ext.name.toLowerCase().includes(q) ||
+            ext.shortName.toLowerCase().includes(q) ||
+            (shortcutsMap[ext.id] ?? "").toLowerCase().includes(q),
+        )
+      : combined;
+
+    clearNode(pinnedListEl);
+
+    if (filtered.length === 0) {
+      pinnedListEl.appendChild(
+        el("div", {
+          className: "ext-empty-state",
+          attrs: { role: "listitem" },
+          text:
+            others.length === 0
+              ? "No other extensions are installed in this browser profile."
+              : pinnedOnlyFilter && pinnedOrder.length === 0
+                ? "No pinned extensions yet. Click the star next to any extension to pin it to Hover Bar."
+                : "No extensions match your filter.",
+        }),
+      );
+      restorePinnedFocus(focusTarget);
+      return;
+    }
+
+    const canReorder = !q && pinnedOrder.length > 1;
+    const atPinCap = pinnedOrder.length >= MAX_PINNED_EXTENSIONS;
+
+    for (const ext of filtered) {
+      const pinIdx = pinnedIndexMap.get(ext.id);
+      const isPinned = pinIdx !== undefined;
+      const onBar =
+        isPinned && settings.showPinnedExtensionsOnBar && pinIdx < settings.pinnedBarMaxCount;
+      const savedChord = Object.hasOwn(shortcutsMap, ext.id) ? shortcutsMap[ext.id] : undefined;
+      const parsedSaved = savedChord ? parseShortcutChord(savedChord) : null;
+
+      const starBtn = el(
+        "button",
+        {
+          className: "ext-pin-star-btn",
+          type: "button",
+          title: isPinned
+            ? `Unpin ${ext.name}`
+            : atPinCap
+              ? `Maximum of ${MAX_PINNED_EXTENSIONS} pinned extensions reached`
+              : `Pin ${ext.name} to Hover Bar`,
+          attrs: {
+            "aria-pressed": isPinned ? "true" : "false",
+            "aria-label": isPinned ? `Unpin ${ext.name}` : `Pin ${ext.name}`,
+          },
+          on: {
+            click: async () => {
+              if (!isPinned && atPinCap) {
+                flash(`Maximum of ${MAX_PINNED_EXTENSIONS} pinned extensions reached`);
+                return;
+              }
+              pendingPinnedFocus = { extId: ext.id, control: "star" };
+              starBtn.disabled = true;
+              try {
+                await sendBg({
+                  type: "TOGGLE_PIN_EXTENSION",
+                  id: ext.id,
+                  pinned: !isPinned,
+                });
+                await refreshExtensionPermissionState();
+                flash(isPinned ? `Unpinned ${ext.shortName}` : `Pinned ${ext.shortName}`);
+              } catch (err) {
+                pendingPinnedFocus = null;
+                flash(err instanceof Error ? err.message : "Could not update pin state");
+                starBtn.disabled = false;
+              }
+            },
+          },
+        },
+        makeStarSvg(isPinned, 14),
+      ) as HTMLButtonElement;
+      if (!isPinned && atPinCap) {
+        starBtn.disabled = true;
+      }
+
+      const reorderGroup = isPinned
+        ? el(
+            "div",
+            { className: "ext-reorder-btns" },
+            el(
+              "button",
+              {
+                className: "ext-reorder-btn",
+                type: "button",
+                title: `Move ${ext.name} up`,
+                dataset: { dir: "up" },
+                attrs: {
+                  "aria-label": `Move ${ext.name} up`,
+                  ...(!canReorder || pinIdx === 0 ? { disabled: "" } : {}),
+                },
+                on: {
+                  click: async () => {
+                    if (pinIdx <= 0) return;
+                    pendingPinnedFocus = { extId: ext.id, control: "reorder-up" };
+                    const nextOrder = [...pinnedOrder];
+                    const prev = nextOrder[pinIdx - 1];
+                    const cur = nextOrder[pinIdx];
+                    if (!prev || !cur) return;
+                    nextOrder[pinIdx - 1] = cur;
+                    nextOrder[pinIdx] = prev;
+                    try {
+                      await sendBg({
+                        type: "REORDER_PINNED_EXTENSIONS",
+                        orderedIds: nextOrder,
+                      });
+                      await refreshExtensionPermissionState();
+                    } catch (err) {
+                      pendingPinnedFocus = null;
+                      flash(
+                        err instanceof Error ? err.message : "Could not reorder pinned extensions",
+                      );
+                    }
+                  },
+                },
+              },
+              makeArrowUpSvg(11),
+            ),
+            el(
+              "button",
+              {
+                className: "ext-reorder-btn",
+                type: "button",
+                title: `Move ${ext.name} down`,
+                dataset: { dir: "down" },
+                attrs: {
+                  "aria-label": `Move ${ext.name} down`,
+                  ...(!canReorder || pinIdx >= pinnedOrder.length - 1 ? { disabled: "" } : {}),
+                },
+                on: {
+                  click: async () => {
+                    if (pinIdx >= pinnedOrder.length - 1) return;
+                    pendingPinnedFocus = { extId: ext.id, control: "reorder-down" };
+                    const nextOrder = [...pinnedOrder];
+                    const cur = nextOrder[pinIdx];
+                    const next = nextOrder[pinIdx + 1];
+                    if (!cur || !next) return;
+                    nextOrder[pinIdx] = next;
+                    nextOrder[pinIdx + 1] = cur;
+                    try {
+                      await sendBg({
+                        type: "REORDER_PINNED_EXTENSIONS",
+                        orderedIds: nextOrder,
+                      });
+                      await refreshExtensionPermissionState();
+                    } catch (err) {
+                      pendingPinnedFocus = null;
+                      flash(
+                        err instanceof Error ? err.message : "Could not reorder pinned extensions",
+                      );
+                    }
+                  },
+                },
+              },
+              makeArrowDownSvg(11),
+            ),
+          )
+        : null;
+
+      // Interactive Shortcut Chord Recorder button
+      const recorderBtn = el("button", {
+        className: "ext-kbd-recorder",
+        type: "button",
+        dataset: {
+          recording: "false",
+          hasShortcut: parsedSaved ? "true" : "false",
+        },
+      }) as HTMLButtonElement;
+
+      const renderRecorderIdleLabel = () => {
+        clearNode(recorderBtn);
+        recorderBtn.dataset.recording = "false";
+        if (parsedSaved) {
+          const badge = formatShortcutChord(parsedSaved, { platform: uiPlatform, style: "badge" });
+          const spoken = formatShortcutChord(parsedSaved, { platform: uiPlatform, style: "aria" });
+          recorderBtn.appendChild(el("kbd", { text: badge }));
+          recorderBtn.title = `Assigned shortcut: ${formatShortcutChord(parsedSaved, { platform: uiPlatform, style: "full" })} — click to change`;
+          recorderBtn.setAttribute(
+            "aria-label",
+            `Shortcut for ${ext.name}: ${spoken}. Activate to record a new shortcut.`,
+          );
+        } else {
+          recorderBtn.textContent = "Set shortcut";
+          recorderBtn.title = `Record keyboard shortcut for ${ext.name}`;
+          recorderBtn.setAttribute("aria-label", `Set shortcut for ${ext.name}`);
+        }
+      };
+      renderRecorderIdleLabel();
+
+      const beginRecording = () => {
+        if (activeShortcutRecorderBtn && activeShortcutRecorderBtn !== recorderBtn) {
+          activeShortcutRecorderBtn.blur();
+        }
+        activeShortcutRecorderBtn = recorderBtn;
+        recorderBtn.dataset.recording = "true";
+        clearNode(recorderBtn);
+        recorderBtn.textContent = "Press keys… (Esc)";
+        recorderBtn.setAttribute(
+          "aria-label",
+          `Recording shortcut for ${ext.name}. Press a modifier plus key, Backspace to clear, or Escape to cancel.`,
+        );
+      };
+
+      const cancelRecording = () => {
+        if (activeShortcutRecorderBtn === recorderBtn) {
+          activeShortcutRecorderBtn = null;
+        }
+        renderRecorderIdleLabel();
+      };
+
+      recorderBtn.addEventListener("click", () => {
+        if (recorderBtn.dataset.recording === "true") {
+          cancelRecording();
+        } else {
+          beginRecording();
+        }
+      });
+
+      recorderBtn.addEventListener("blur", () => {
+        if (recorderBtn.dataset.recording === "true") {
+          cancelRecording();
+        }
+      });
+
+      recorderBtn.addEventListener("keydown", (ev) => {
+        if (recorderBtn.dataset.recording !== "true") {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            beginRecording();
+          }
+          return;
+        }
+
+        // Allow Tab / Shift+Tab to exit recording and traverse focus cleanly (WCAG 2.1.2 No Keyboard Trap)
+        if (ev.key === "Tab") {
+          cancelRecording();
+          return;
+        }
+
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        if (ev.key === "Escape") {
+          cancelRecording();
+          return;
+        }
+
+        if (
+          (ev.key === "Backspace" || ev.key === "Delete") &&
+          !ev.ctrlKey &&
+          !ev.altKey &&
+          !ev.metaKey &&
+          !ev.shiftKey
+        ) {
+          cancelRecording();
+          if (!parsedSaved) return;
+          pendingPinnedFocus = { extId: ext.id, control: "recorder" };
+          void sendBg<{ ok: true; id: string; chord: string | null }>({
+            type: "SET_EXTENSION_SHORTCUT",
+            id: ext.id,
+            chord: null,
+          })
+            .then(async () => {
+              await refreshExtensionPermissionState();
+              flash(`Cleared shortcut for ${ext.shortName}`);
+            })
+            .catch((err) => {
+              pendingPinnedFocus = null;
+              flash(err instanceof Error ? err.message : "Could not clear shortcut");
+            });
+          return;
+        }
+
+        const rawChord = chordFromKeyboardEvent(ev);
+        if (!rawChord) {
+          // Modifier-only press — keep waiting for the main key
+          return;
+        }
+
+        const safety = isSafeExtensionShortcut(rawChord, ownHoverBarChords);
+        if (!safety.safe) {
+          flash(safety.message);
+          return;
+        }
+
+        const canonical = safety.chord.canonical;
+        const formatted = formatShortcutChord(safety.chord, {
+          platform: uiPlatform,
+          style: "badge",
+        });
+        cancelRecording();
+        pendingPinnedFocus = { extId: ext.id, control: "recorder" };
+
+        void sendBg<{
+          ok: true;
+          id: string;
+          chord: string | null;
+          extensionShortcuts: Record<string, string>;
+          clearedConflictId?: string;
+        }>({
+          type: "SET_EXTENSION_SHORTCUT",
+          id: ext.id,
+          chord: canonical,
+          force: true,
+        })
+          .then(async (res) => {
+            const conflictName = res.clearedConflictId
+              ? (byId.get(res.clearedConflictId)?.shortName ?? "another extension")
+              : null;
+            await refreshExtensionPermissionState();
+            flash(
+              conflictName
+                ? `Assigned ${formatted} to ${ext.shortName} (cleared from ${conflictName})`
+                : `Assigned ${formatted} to ${ext.shortName}`,
+            );
+          })
+          .catch((err) => {
+            pendingPinnedFocus = null;
+            flash(err instanceof Error ? err.message : "Could not save shortcut");
+          });
+      });
+
+      const clearKbdBtn = el(
+        "button",
+        {
+          className: "ext-kbd-clear-btn",
+          type: "button",
+          title: `Clear shortcut for ${ext.name}`,
+          attrs: {
+            "aria-label": `Clear shortcut for ${ext.name}`,
+            ...(parsedSaved ? {} : { hidden: "" }),
+          },
+          on: {
+            click: async () => {
+              pendingPinnedFocus = { extId: ext.id, control: "clear" };
+              try {
+                await sendBg({
+                  type: "SET_EXTENSION_SHORTCUT",
+                  id: ext.id,
+                  chord: null,
+                });
+                await refreshExtensionPermissionState();
+                flash(`Cleared shortcut for ${ext.shortName}`);
+              } catch (err) {
+                pendingPinnedFocus = null;
+                flash(err instanceof Error ? err.message : "Could not clear shortcut");
+              }
+            },
+          },
+        },
+        makeCloseSvg(11),
+      );
+
+      const placementBadge = isPinned
+        ? el("span", {
+            className: "ext-bar-badge",
+            dataset: { placement: onBar ? "bar" : "dropdown" },
+            text: onBar ? "On Bar" : "Dropdown only",
+          })
+        : null;
+
+      const rowEl = el(
+        "div",
+        {
+          className: "ext-manage-row",
+          dataset: {
+            extId: ext.id,
+            pinned: isPinned ? "true" : "false",
+            enabled: ext.enabled ? "true" : "false",
+          },
+          attrs: { role: "listitem" },
+        },
+        starBtn,
+        reorderGroup,
+        createExtensionIconNode(ext, 20, "ext-manage-icon"),
+        el(
+          "div",
+          { className: "ext-manage-info" },
+          el("span", { className: "ext-manage-name", text: ext.name }),
+          el(
+            "div",
+            { className: "ext-manage-meta" },
+            el("span", {
+              className: "ext-manage-state",
+              dataset: { enabled: ext.enabled ? "true" : "false" },
+              text: ext.enabled ? "Enabled" : "Disabled",
+            }),
+            placementBadge,
+          ),
+        ),
+        el("div", { className: "ext-shortcut-controls" }, recorderBtn, clearKbdBtn),
+      );
+
+      pinnedListEl.appendChild(rowEl);
+    }
+
+    restorePinnedFocus(focusTarget);
+  };
+
+  // --------------------------------------------------------------------------
+  // Sub-Tab 3: Profiles (#hb-ext-panel-profiles)
+  // --------------------------------------------------------------------------
+  const extProfilesGate = makePermissionGateBox(
+    "Grant the optional Chrome extensions permission to capture your active extension set, switch workspaces in 1 click, and undo changes within 6 seconds.",
+  );
+
+  const captureProfileBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm",
+      id: "hb-ext-capture-profile-btn",
+      type: "button",
+    },
+    makePlusSvg(12),
+    "Capture Current Active",
+  ) as HTMLButtonElement;
+
+  const newProfileBtn = el("button", {
+    className: "btn btn-sm",
+    id: "hb-ext-new-profile-btn",
+    type: "button",
+    text: "New Profile",
+  }) as HTMLButtonElement;
+
+  const triggerProfileApply = async (
+    req: { profileId?: string; preset?: "minimal" | "all-on" },
+    busyBtn?: HTMLButtonElement,
+  ) => {
+    if (busyBtn) busyBtn.disabled = true;
+    try {
+      const res = await sendBg<ApplyExtensionProfileResult>({
+        type: "APPLY_EXTENSION_PROFILE",
+        profileId: req.profileId,
+        preset: req.preset,
+      });
+      await refreshExtensionPermissionState();
+      const parts: string[] = [];
+      if (res.enabledCount > 0) parts.push(`${res.enabledCount} on`);
+      if (res.disabledCount > 0) parts.push(`${res.disabledCount} off`);
+      const summary = parts.length > 0 ? parts.join(", ") : "no changes needed";
+
+      if (res.undoId) {
+        const undoId = res.undoId;
+        flash(`Applied "${res.profileName}" (${summary})`, {
+          durationMs: 6000,
+          actionLabel: "Undo",
+          onAction: () => {
+            void sendBg<UndoExtensionProfileResult>({
+              type: "UNDO_EXTENSION_PROFILE",
+              undoId,
+            })
+              .then(async (undoRes) => {
+                await refreshExtensionPermissionState();
+                if (undoRes.ok) {
+                  flash(
+                    `Undid "${res.profileName}" (restored ${undoRes.restoredCount} extension${undoRes.restoredCount === 1 ? "" : "s"})`,
+                  );
+                } else {
+                  flash("Undo window expired");
+                }
+              })
+              .catch((err) => {
+                flash(err instanceof Error ? err.message : "Could not undo profile switch");
+              });
+          },
+        });
+      } else {
+        flash(`"${res.profileName}" already active (${summary})`);
+      }
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Could not apply extension profile");
+    } finally {
+      if (busyBtn) busyBtn.disabled = false;
+    }
+  };
+
+  const minimalPresetBtn = el("button", {
+    className: "btn btn-sm",
+    id: "hb-ext-preset-minimal-btn",
+    type: "button",
+    text: "Minimal — All Off",
+    title: "Disable all non-policy extensions except Hover Bar (with 6s Undo)",
+    on: {
+      click: () => {
+        void triggerProfileApply({ preset: "minimal" }, minimalPresetBtn);
+      },
+    },
+  }) as HTMLButtonElement;
+
+  const allOnPresetBtn = el("button", {
+    className: "btn btn-sm",
+    id: "hb-ext-preset-allon-btn",
+    type: "button",
+    text: "Restore All On",
+    title: "Enable all installed extensions (with 6s Undo)",
+    on: {
+      click: () => {
+        void triggerProfileApply({ preset: "all-on" }, allOnPresetBtn);
+      },
+    },
+  }) as HTMLButtonElement;
+
+  // Inline Profile Editor (#hb-ext-profile-editor, [hidden] by default)
+  let editorProfileId: string | null = null;
+  let editorIcon: ExtensionProfileIcon = "layers";
+  let editorMode: ExtensionProfileMode = "exact";
+  let editorSelectedIds = new Set<string>();
+  let editorFilterQuery = "";
+
+  const editorHeadingEl = el("h3", { className: "ext-editor-title", text: "New Profile" });
+  const editorNameInput = el("input", {
+    className: "ext-editor-name-input",
+    id: "hb-ext-profile-name-input",
+    type: "text",
+    attrs: {
+      maxlength: "48",
+      placeholder: "e.g., Dev Mode, Focus, Design",
+      "aria-label": "Profile name",
+      autocomplete: "off",
+    },
+  }) as HTMLInputElement;
+
+  const iconPickerBtns = new Map<ExtensionProfileIcon, HTMLButtonElement>();
+  const iconPickerGroup = el("div", {
+    className: "ext-icon-picker",
+    attrs: { role: "radiogroup", "aria-label": "Profile icon" },
+  });
+
+  const setEditorIcon = (nextIcon: ExtensionProfileIcon) => {
+    editorIcon = nextIcon;
+    let anyChecked = false;
+    for (const [id, btn] of iconPickerBtns) {
+      const checked = id === nextIcon;
+      if (checked) anyChecked = true;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anyChecked) {
+      const firstBtn = iconPickerBtns.get("layers");
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+  };
+
+  for (let i = 0; i < PROFILE_PICKER_ICONS.length; i++) {
+    const item = PROFILE_PICKER_ICONS[i];
+    if (!item) continue;
+    const btn = el(
+      "button",
+      {
+        className: "ext-icon-choice",
+        type: "button",
+        title: item.label,
+        attrs: {
+          role: "radio",
+          "aria-label": item.label,
+          "aria-checked": item.id === editorIcon ? "true" : "false",
+          tabindex: item.id === editorIcon ? "0" : "-1",
+        },
+        on: { click: () => setEditorIcon(item.id) },
+      },
+      makeProfileIconSvg(item.id, 15),
+    );
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % PROFILE_PICKER_ICONS.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + PROFILE_PICKER_ICONS.length) % PROFILE_PICKER_ICONS.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = PROFILE_PICKER_ICONS.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextItem = PROFILE_PICKER_ICONS[nextIdx];
+        if (nextItem) {
+          setEditorIcon(nextItem.id);
+          iconPickerBtns.get(nextItem.id)?.focus();
+        }
+      }
+    });
+    iconPickerBtns.set(item.id, btn);
+    iconPickerGroup.appendChild(btn);
+  }
+
+  const modeHintEl = el("span", {
+    className: "ext-editor-mode-hint",
+    text: "Enables selected extensions and disables all other extensions (Hover Bar stays on).",
+  });
+  const modePickerBtns = new Map<ExtensionProfileMode, HTMLButtonElement>();
+  const modePickerTrack = el("div", {
+    className: "seg-track",
+    attrs: { role: "radiogroup", "aria-label": "Profile switch mode" },
+  });
+
+  const setEditorMode = (nextMode: ExtensionProfileMode) => {
+    editorMode = nextMode;
+    for (const [m, btn] of modePickerBtns) {
+      const checked = m === nextMode;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    modeHintEl.textContent =
+      nextMode === "exact"
+        ? "Enables selected extensions and disables all other extensions (Hover Bar stays on)."
+        : "Enables selected extensions without disabling extensions that are already on.";
+  };
+
+  const modeOpts: ReadonlyArray<readonly [ExtensionProfileMode, string]> = [
+    ["exact", "Exact Switch"],
+    ["additive", "Additive Group"],
+  ];
+  for (let i = 0; i < modeOpts.length; i++) {
+    const opt = modeOpts[i];
+    if (!opt) continue;
+    const [val, label] = opt;
+    const btn = el("button", {
+      className: "seg-option",
+      type: "button",
+      text: label,
+      attrs: {
+        role: "radio",
+        "aria-checked": val === editorMode ? "true" : "false",
+        tabindex: val === editorMode ? "0" : "-1",
+      },
+      on: { click: () => setEditorMode(val) },
+    });
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % modeOpts.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + modeOpts.length) % modeOpts.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = modeOpts.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = modeOpts[nextIdx];
+        if (nextOpt) {
+          setEditorMode(nextOpt[0]);
+          modePickerBtns.get(nextOpt[0])?.focus();
+        }
+      }
+    });
+    modePickerBtns.set(val, btn);
+    modePickerTrack.appendChild(btn);
+  }
+
+  const editorChecklistFilter = el("input", {
+    className: "ext-editor-filter",
+    type: "search",
+    attrs: {
+      placeholder: "Filter extensions…",
+      "aria-label": "Filter extensions in profile editor",
+      autocomplete: "off",
+    },
+  }) as HTMLInputElement;
+  const editorSelectedCountEl = el("span", {
+    className: "ext-editor-count",
+    text: "0 selected",
+  });
+  const editorChecklistEl = el("div", { className: "ext-profile-checklist" });
+
+  const renderEditorChecklist = () => {
+    clearNode(editorChecklistEl);
+    const others = (extensionsState?.items ?? [])
+      .filter((it) => !it.isSelf)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const q = editorFilterQuery.trim().toLowerCase();
+    const filtered = q ? others.filter((it) => it.name.toLowerCase().includes(q)) : others;
+
+    editorSelectedCountEl.textContent = `${editorSelectedIds.size} selected`;
+
+    if (filtered.length === 0) {
+      editorChecklistEl.appendChild(
+        el("div", {
+          className: "ext-empty-state",
+          text: others.length === 0 ? "No other extensions installed." : "No matching extensions.",
+        }),
+      );
+      return;
+    }
+
+    for (const ext of filtered) {
+      const cb = el("input", { type: "checkbox" }) as HTMLInputElement;
+      cb.checked = editorSelectedIds.has(ext.id);
+      cb.addEventListener("change", () => {
+        if (cb.checked) editorSelectedIds.add(ext.id);
+        else editorSelectedIds.delete(ext.id);
+        editorSelectedCountEl.textContent = `${editorSelectedIds.size} selected`;
+      });
+
+      editorChecklistEl.appendChild(
+        el(
+          "label",
+          { className: "check-chip ext-check-chip", title: ext.name },
+          cb,
+          createExtensionIconNode(ext, 16, "ext-check-icon"),
+          el("span", { className: "check-chip-title", text: ext.name }),
+          el("span", {
+            className: "check-chip-count",
+            text: ext.enabled ? "On" : "Off",
+          }),
+        ),
+      );
+    }
+  };
+
+  editorChecklistFilter.addEventListener("input", () => {
+    editorFilterQuery = editorChecklistFilter.value;
+    renderEditorChecklist();
+  });
+
+  const editorActiveNowBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Active Now",
+    on: {
+      click: () => {
+        editorSelectedIds = new Set(
+          (extensionsState?.items ?? [])
+            .filter((it) => !it.isSelf && it.enabled)
+            .map((it) => it.id),
+        );
+        renderEditorChecklist();
+      },
+    },
+  });
+  const editorAllBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "All",
+    on: {
+      click: () => {
+        editorSelectedIds = new Set(
+          (extensionsState?.items ?? []).filter((it) => !it.isSelf).map((it) => it.id),
+        );
+        renderEditorChecklist();
+      },
+    },
+  });
+  const editorNoneBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "None",
+    on: {
+      click: () => {
+        editorSelectedIds = new Set();
+        renderEditorChecklist();
+      },
+    },
+  });
+
+  const editorCancelBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Cancel",
+  }) as HTMLButtonElement;
+  const editorSaveBtn = el("button", {
+    className: "btn btn-primary btn-sm",
+    type: "button",
+    text: "Save Profile",
+  }) as HTMLButtonElement;
+
+  const profileEditorEl = el(
+    "div",
+    {
+      className: "ext-profile-editor",
+      id: "hb-ext-profile-editor",
+      attrs: { hidden: "" },
+    },
+    editorHeadingEl,
+    el(
+      "div",
+      { className: "ext-editor-field" },
+      el("label", {
+        className: "ext-editor-label",
+        text: "Profile Name",
+        attrs: { for: "hb-ext-profile-name-input" },
+      }),
+      editorNameInput,
+    ),
+    el(
+      "div",
+      { className: "ext-editor-field" },
+      el("span", { className: "ext-editor-label", text: "Icon" }),
+      iconPickerGroup,
+    ),
+    el(
+      "div",
+      { className: "ext-editor-field" },
+      el("span", { className: "ext-editor-label", text: "Switch Mode" }),
+      modePickerTrack,
+      modeHintEl,
+    ),
+    el(
+      "div",
+      { className: "ext-editor-field" },
+      el(
+        "div",
+        { className: "ext-editor-checklist-head" },
+        el("span", { className: "ext-editor-label", text: "Included Extensions" }),
+        editorSelectedCountEl,
+      ),
+      el(
+        "div",
+        { className: "ext-editor-checklist-tools" },
+        editorChecklistFilter,
+        el(
+          "div",
+          { className: "ext-editor-quick-btns" },
+          editorActiveNowBtn,
+          editorAllBtn,
+          editorNoneBtn,
+        ),
+      ),
+      editorChecklistEl,
+    ),
+    el("div", { className: "ext-editor-footer" }, editorCancelBtn, editorSaveBtn),
+  );
+
+  const closeProfileEditor = () => {
+    profileEditorEl.hidden = true;
+    editorProfileId = null;
+    editorFilterQuery = "";
+    editorChecklistFilter.value = "";
+  };
+
+  const openProfileEditor = (opts: {
+    mode: "capture" | "new" | "edit";
+    profile?: ExtensionProfile;
+  }) => {
+    editorFilterQuery = "";
+    editorChecklistFilter.value = "";
+    if (opts.mode === "edit" && opts.profile) {
+      editorProfileId = opts.profile.id;
+      editorHeadingEl.textContent = `Edit "${opts.profile.name}"`;
+      editorNameInput.value = opts.profile.name;
+      setEditorIcon(
+        PROFILE_PICKER_ICONS.some((ic) => ic.id === opts.profile?.icon)
+          ? opts.profile.icon
+          : "layers",
+      );
+      setEditorMode(opts.profile.mode);
+      editorSelectedIds = new Set(opts.profile.extensionIds);
+    } else if (opts.mode === "capture") {
+      editorProfileId = null;
+      const existingCount = extensionsState?.extensionProfiles.length ?? 0;
+      editorHeadingEl.textContent = "Capture Current Active Extensions";
+      editorNameInput.value = `Workspace ${existingCount + 1}`;
+      setEditorIcon("sparkles");
+      setEditorMode("exact");
+      editorSelectedIds = new Set(
+        (extensionsState?.items ?? []).filter((it) => !it.isSelf && it.enabled).map((it) => it.id),
+      );
+    } else {
+      editorProfileId = null;
+      editorHeadingEl.textContent = "New Extension Profile";
+      editorNameInput.value = "";
+      setEditorIcon("layers");
+      setEditorMode("exact");
+      editorSelectedIds = new Set();
+    }
+    renderEditorChecklist();
+    profileEditorEl.hidden = false;
+    editorNameInput.focus();
+    editorNameInput.select();
+  };
+
+  captureProfileBtn.addEventListener("click", () => {
+    openProfileEditor({ mode: "capture" });
+  });
+  newProfileBtn.addEventListener("click", () => {
+    openProfileEditor({ mode: "new" });
+  });
+  editorCancelBtn.addEventListener("click", () => closeProfileEditor());
+
+  const saveCurrentProfile = async () => {
+    const cleanName = editorNameInput.value.trim();
+    if (!cleanName) {
+      flash("Enter a profile name");
+      editorNameInput.focus();
+      return;
+    }
+    editorSaveBtn.disabled = true;
+    try {
+      const res = await sendBg<{
+        ok: true;
+        profile: ExtensionProfile;
+        extensionProfiles: ExtensionProfile[];
+      }>({
+        type: "SAVE_EXTENSION_PROFILE",
+        profile: {
+          id: editorProfileId ?? undefined,
+          name: cleanName,
+          icon: editorIcon,
+          mode: editorMode,
+          extensionIds: Array.from(editorSelectedIds),
+        },
+      });
+      closeProfileEditor();
+      await refreshExtensionPermissionState();
+      flash(`Saved profile "${res.profile.name}"`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Could not save profile");
+    } finally {
+      editorSaveBtn.disabled = false;
+    }
+  };
+
+  editorSaveBtn.addEventListener("click", () => {
+    void saveCurrentProfile();
+  });
+  editorNameInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      void saveCurrentProfile();
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeProfileEditor();
+    }
+  });
+
+  const profilesListEl = el("div", {
+    className: "ext-profiles-list",
+    id: "hb-ext-profiles-list",
+    attrs: { role: "list", "aria-label": "Saved extension profiles" },
+  });
+
+  const extProfilesBody = el(
+    "div",
+    { className: "ext-subpanel-body", attrs: { hidden: "" } },
+    el(
+      "div",
+      { className: "ext-profiles-toolbar" },
+      el("div", { className: "ext-profiles-primary-actions" }, captureProfileBtn, newProfileBtn),
+      el(
+        "div",
+        { className: "ext-profile-quick-row" },
+        el("span", { className: "ext-quick-label", text: "Quick:" }),
+        minimalPresetBtn,
+        allOnPresetBtn,
+      ),
+    ),
+    profileEditorEl,
+    profilesListEl,
+  );
+
+  extProfilesPanel.appendChild(extProfilesGate);
+  extProfilesPanel.appendChild(extProfilesBody);
+
+  const deleteConfirmTimers = new Map<string, number>();
+
+  type ProfileFocusTarget = {
+    profileId: string;
+    action: "apply" | "edit" | "delete";
+    index: number;
+  };
+  let pendingProfileFocus: ProfileFocusTarget | null = null;
+
+  const captureProfileFocusFromDom = (): ProfileFocusTarget | null => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !profilesListEl.contains(active)) {
+      return null;
+    }
+    const card = active.closest<HTMLElement>(".ext-profile-card[data-profile-id]");
+    const profileId = card?.dataset.profileId;
+    if (!card || !profileId) return null;
+    const cards = Array.from(profilesListEl.querySelectorAll<HTMLElement>(".ext-profile-card"));
+    const index = Math.max(0, cards.indexOf(card));
+    const rawAction = active.dataset.action;
+    const action: "apply" | "edit" | "delete" =
+      rawAction === "edit" || rawAction === "delete" ? rawAction : "apply";
+    return { profileId, action, index };
+  };
+
+  const restoreProfileFocus = (target: ProfileFocusTarget | null) => {
+    if (!target) return;
+    const cards = Array.from(profilesListEl.querySelectorAll<HTMLElement>(".ext-profile-card"));
+    const focusIfFocusable = (btn: HTMLButtonElement | null | undefined): boolean => {
+      if (!btn || btn.hidden || btn.disabled) return false;
+      btn.focus();
+      return true;
+    };
+
+    const matchCard = cards.find((c) => c.dataset.profileId === target.profileId);
+    if (matchCard) {
+      if (
+        focusIfFocusable(
+          matchCard.querySelector<HTMLButtonElement>(`button[data-action="${target.action}"]`),
+        ) ||
+        focusIfFocusable(matchCard.querySelector<HTMLButtonElement>('button[data-action="apply"]'))
+      ) {
+        return;
+      }
+    }
+
+    if (cards.length > 0) {
+      const nextCard = cards[Math.min(target.index, cards.length - 1)];
+      if (
+        focusIfFocusable(nextCard?.querySelector<HTMLButtonElement>('button[data-action="apply"]'))
+      ) {
+        return;
+      }
+    }
+
+    if (!focusIfFocusable(captureProfileBtn)) {
+      if (!focusIfFocusable(newProfileBtn)) {
+        minimalPresetBtn.focus();
+      }
+    }
+  };
+
+  const renderProfilesPanel = () => {
+    const focusTarget = pendingProfileFocus ?? captureProfileFocusFromDom();
+    pendingProfileFocus = null;
+    extProfilesGate.hidden = extPermissionGranted;
+    extProfilesBody.hidden = !extPermissionGranted;
+    if (!extPermissionGranted || !extensionsState) return;
+
+    const profiles = extensionsState.extensionProfiles;
+    const atCap = profiles.length >= MAX_EXTENSION_PROFILES;
+    captureProfileBtn.disabled = atCap;
+    newProfileBtn.disabled = atCap;
+
+    if (!profileEditorEl.hidden) {
+      renderEditorChecklist();
+    }
+
+    for (const timer of deleteConfirmTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    deleteConfirmTimers.clear();
+    clearNode(profilesListEl);
+
+    if (profiles.length === 0) {
+      profilesListEl.appendChild(
+        el("div", {
+          className: "ext-empty-state",
+          attrs: { role: "listitem" },
+          text: 'No saved extension profiles yet. Click "Capture Current Active" to snapshot your enabled extensions for 1-click switching.',
+        }),
+      );
+      restoreProfileFocus(focusTarget);
+      return;
+    }
+
+    const nameById = new Map<string, string>(
+      extensionsState.items.map((it) => [it.id, it.shortName || it.name]),
+    );
+
+    for (let profIdx = 0; profIdx < profiles.length; profIdx++) {
+      const prof = profiles[profIdx];
+      if (!prof) continue;
+      const isActive = extensionsState.activeExtensionProfileId === prof.id;
+      const previewNames = prof.extensionIds
+        .map((id) => nameById.get(id))
+        .filter((n): n is string => Boolean(n));
+      const previewText =
+        previewNames.length > 0
+          ? `${previewNames.slice(0, 3).join(", ")}${previewNames.length > 3 ? ` +${previewNames.length - 3}` : ""}`
+          : "No installed extensions selected";
+
+      const applyBtn = el("button", {
+        className: isActive ? "btn btn-sm" : "btn btn-primary btn-sm",
+        type: "button",
+        text: isActive ? "Re-apply" : "Apply",
+        dataset: { action: "apply" },
+        on: {
+          click: () => {
+            pendingProfileFocus = { profileId: prof.id, action: "apply", index: profIdx };
+            void triggerProfileApply({ profileId: prof.id }, applyBtn);
+          },
+        },
+      }) as HTMLButtonElement;
+
+      const editBtn = el("button", {
+        className: "btn btn-sm",
+        type: "button",
+        text: "Edit",
+        dataset: { action: "edit" },
+        on: {
+          click: () => {
+            openProfileEditor({ mode: "edit", profile: prof });
+          },
+        },
+      }) as HTMLButtonElement;
+
+      const deleteBtn = el("button", {
+        className: "btn btn-sm btn-danger",
+        type: "button",
+        text: "Delete",
+        dataset: { confirming: "false", action: "delete" },
+      }) as HTMLButtonElement;
+
+      deleteBtn.addEventListener("click", async () => {
+        if (deleteBtn.dataset.confirming !== "true") {
+          deleteBtn.dataset.confirming = "true";
+          deleteBtn.textContent = "Confirm?";
+          const prevTimer = deleteConfirmTimers.get(prof.id);
+          if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+          const timer = window.setTimeout(() => {
+            deleteConfirmTimers.delete(prof.id);
+            if (deleteBtn.isConnected) {
+              deleteBtn.dataset.confirming = "false";
+              deleteBtn.textContent = "Delete";
+            }
+          }, 4000);
+          deleteConfirmTimers.set(prof.id, timer);
+          return;
+        }
+
+        const prevTimer = deleteConfirmTimers.get(prof.id);
+        if (prevTimer !== undefined) {
+          window.clearTimeout(prevTimer);
+          deleteConfirmTimers.delete(prof.id);
+        }
+        pendingProfileFocus = { profileId: prof.id, action: "delete", index: profIdx };
+        deleteBtn.disabled = true;
+        try {
+          await sendBg({ type: "DELETE_EXTENSION_PROFILE", profileId: prof.id });
+          if (editorProfileId === prof.id) closeProfileEditor();
+          await refreshExtensionPermissionState();
+          flash(`Deleted profile "${prof.name}"`);
+        } catch (err) {
+          pendingProfileFocus = null;
+          flash(err instanceof Error ? err.message : "Could not delete profile");
+          deleteBtn.disabled = false;
+          deleteBtn.dataset.confirming = "false";
+          deleteBtn.textContent = "Delete";
+        }
+      });
+
+      profilesListEl.appendChild(
+        el(
+          "div",
+          {
+            className: "ext-profile-card",
+            dataset: {
+              profileId: prof.id,
+              active: isActive ? "true" : "false",
+            },
+            attrs: { role: "listitem" },
+          },
+          el(
+            "span",
+            { className: "ext-profile-glyph", attrs: { "aria-hidden": "true" } },
+            makeProfileIconSvg(prof.icon, 16),
+          ),
+          el(
+            "div",
+            { className: "ext-profile-info" },
+            el(
+              "div",
+              { className: "ext-profile-title-row" },
+              el("span", { className: "ext-profile-name", text: prof.name }),
+              el("span", {
+                className: "ext-profile-mode-pill",
+                text: prof.mode === "exact" ? "Exact Switch" : "Additive",
+              }),
+              isActive
+                ? el("span", { className: "ext-profile-active-pill", text: "Active" })
+                : null,
+            ),
+            el("span", {
+              className: "ext-profile-meta",
+              text: `${prof.extensionIds.length} extension${prof.extensionIds.length === 1 ? "" : "s"} · ${previewText}`,
+            }),
+          ),
+          el("div", { className: "ext-profile-actions" }, applyBtn, editBtn, deleteBtn),
+        ),
+      );
+    }
+
+    restoreProfileFocus(focusTarget);
+  };
+
+  // --------------------------------------------------------------------------
+  // Sub-Tab 4: Native Bridge (#hb-ext-panel-bridge)
+  // --------------------------------------------------------------------------
+  const bridgeExplainer = el(
+    "div",
+    { className: "ext-bridge-explainer" },
+    el("strong", { text: "1-Click Extension Popup Launch via Local Companion" }),
+    el("p", {
+      text: "Chrome forbids extensions from opening another extension's popup directly. The optional local-only Rust bridge dispatches your allowlisted keyboard shortcut to Chrome so clicking any pinned pill or row opens its popup immediately.",
+    }),
+  );
+  extBridgePanel.appendChild(bridgeExplainer);
+
+  let syncBridgeUi = () => {};
+  let runBridgePing = async (_showToast = true) => {};
+
+  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously before any await
+  const requestNativeMessagingSync = (opts?: {
+    enableSettingOnGrant?: boolean;
+    revertCheckbox?: HTMLInputElement;
+  }) => {
+    if (bridgePermBusy) return;
+    if (typeof chrome.permissions?.request !== "function") {
+      if (opts?.revertCheckbox) opts.revertCheckbox.checked = false;
+      flash("Optional permissions API is unavailable");
+      return;
+    }
+    bridgePermBusy = true;
+    bridgePermBtn.disabled = true;
+    const reqPromise = chrome.permissions.request({ permissions: ["nativeMessaging"] });
+    void reqPromise
+      .then(async (granted) => {
+        nativeBridgePermissionGranted = granted;
+        if (granted && opts?.enableSettingOnGrant) {
+          await patch({ nativeBridgeEnabled: true }, "Native Shortcut Bridge enabled");
+        } else if (!granted && opts?.revertCheckbox) {
+          opts.revertCheckbox.checked = false;
+        }
+        await refreshExtensionPermissionState();
+        if (granted) {
+          flash("Native Messaging permission granted");
+          void runBridgePing(false);
+        } else {
+          flash("Native Messaging permission was not granted");
+        }
+      })
+      .catch(() => {
+        if (opts?.revertCheckbox) opts.revertCheckbox.checked = false;
+        flash("Could not request Native Messaging permission");
+      })
+      .finally(() => {
+        bridgePermBusy = false;
+        syncBridgeUi();
+      });
+  };
+
+  const bridgeEnableRow = makeToggleRow(
+    "bookmarks",
+    extensionsCard,
+    "Enable Native Shortcut Bridge",
+    "Dispatch assigned extension shortcuts through the local companion host when clicking pinned pills or extension rows.",
+    "nativeBridgeEnabled",
+    {
+      extSubPanel: "bridge",
+      isDimmed: () => !nativeBridgePermissionGranted,
+      dynamicDesc: (s) => {
+        if (!nativeBridgePermissionGranted) {
+          return "Requires optional Native Messaging permission (toggling on will prompt for permission).";
+        }
+        return s.nativeBridgeEnabled
+          ? "Active — clicking a pinned pill or row with a shortcut launches it via the local companion."
+          : "Disabled — shortcut badges remain visible as reference without triggering the companion.";
+      },
+      keywords: "native shortcut bridge companion host launch popup local rust nativeMessaging",
+      onBeforeChange: (nextChecked, checkbox) => {
+        if (nextChecked && !nativeBridgePermissionGranted) {
+          requestNativeMessagingSync({ enableSettingOnGrant: true, revertCheckbox: checkbox });
+          return true;
+        }
+        return false;
+      },
+    },
+  );
+  extBridgePanel.appendChild(bridgeEnableRow);
+
+  const bridgeHealthLabel = el("span", { text: "Permission Required" });
+  const bridgeHealthPill = el(
+    "span",
+    { className: "ext-perm-pill", id: "hb-bridge-health-pill", dataset: { state: "required" } },
+    el("span", { className: "ext-perm-dot", attrs: { "aria-hidden": "true" } }),
+    bridgeHealthLabel,
+  );
+  const bridgeDiagEl = el("span", {
+    className: "ext-perm-summary",
+    id: "hb-bridge-diag",
+    attrs: { "aria-live": "polite" },
+    text: "Grant optional Native Messaging permission, then run the companion installer below.",
+  });
+  const bridgePermBtn = el("button", {
+    className: "btn btn-primary btn-sm",
+    id: "hb-bridge-perm-btn",
+    type: "button",
+    text: "Grant Native Messaging",
+  }) as HTMLButtonElement;
+  const bridgePingBtn = el("button", {
+    className: "btn btn-sm",
+    id: "hb-bridge-ping-btn",
+    type: "button",
+    text: "Test Bridge Connection",
+    attrs: { disabled: "" },
+  }) as HTMLButtonElement;
+
+  const bridgeBanner = el(
+    "div",
+    {
+      className: "ext-perm-banner ext-bridge-banner",
+      id: "hb-bridge-banner",
+      dataset: { state: "required" },
+    },
+    el("div", { className: "ext-perm-info" }, bridgeHealthPill, bridgeDiagEl),
+    el("div", { className: "ext-perm-actions" }, bridgePermBtn, bridgePingBtn),
+  );
+  extBridgePanel.appendChild(bridgeBanner);
+
+  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request/remove synchronously
+  bridgePermBtn.addEventListener("click", () => {
+    if (bridgePermBusy) return;
+    if (!nativeBridgePermissionGranted) {
+      requestNativeMessagingSync();
+      return;
+    }
+    if (typeof chrome.permissions?.remove !== "function") {
+      flash("Optional permissions API is unavailable");
+      return;
+    }
+    bridgePermBusy = true;
+    bridgePermBtn.disabled = true;
+    const removePromise = chrome.permissions.remove({ permissions: ["nativeMessaging"] });
+    void removePromise
+      .then(async (removed) => {
+        if (removed) {
+          lastBridgePing = null;
+          if (settings.nativeBridgeEnabled) {
+            await patch({ nativeBridgeEnabled: false }, "Revoked Native Messaging permission");
+          } else {
+            flash("Revoked Native Messaging permission");
+          }
+        }
+        await refreshExtensionPermissionState();
+      })
+      .catch(() => {
+        flash("Could not revoke Native Messaging permission");
+      })
+      .finally(() => {
+        bridgePermBusy = false;
+        syncBridgeUi();
+      });
+  });
+
+  runBridgePing = async (showToast = true) => {
+    if (bridgePingBusy || !nativeBridgePermissionGranted) return;
+    bridgePingBusy = true;
+    bridgePingBtn.disabled = true;
+    bridgePingBtn.textContent = "Testing…";
+    try {
+      const res = await sendBg<NativeBridgePingResult>({ type: "PING_NATIVE_BRIDGE" });
+      lastBridgePing = res;
+      syncBridgeUi();
+      if (showToast) {
+        flash(
+          res.connected
+            ? `Bridge connected (${res.hostVersion ?? "ok"}${typeof res.latencyMs === "number" ? ` · ${res.latencyMs}ms` : ""})`
+            : res.error || "Native bridge host is not responding",
+        );
+      }
+    } catch (err) {
+      lastBridgePing = {
+        connected: false,
+        permissionGranted: nativeBridgePermissionGranted,
+        errorCode: "PING_ERROR",
+        error: err instanceof Error ? err.message : "Could not ping native bridge",
+      };
+      syncBridgeUi();
+      if (showToast) {
+        flash(lastBridgePing.error ?? "Could not ping native bridge");
+      }
+    } finally {
+      bridgePingBusy = false;
+      bridgePingBtn.textContent = "Test Bridge Connection";
+      syncBridgeUi();
+    }
+  };
+
+  bridgePingBtn.addEventListener("click", () => {
+    void runBridgePing(true);
+  });
+
+  // OS-Tabbed Companion Installer Card
+  const extensionId = chrome.runtime.id;
+  let activeBridgeOs: BridgeOsTab =
+    uiPlatform === "mac" ? "macos" : uiPlatform === "win" ? "windows" : "linux";
+
+  const bridgeOsDefs: ReadonlyArray<{
+    id: BridgeOsTab;
+    label: string;
+    installCmd: string;
+    uninstallCmd: string;
+    note: string;
+  }> = [
+    {
+      id: "macos",
+      label: "macOS",
+      installCmd: `./scripts/install-bridge.sh --extension-id ${extensionId}`,
+      uninstallCmd: "./scripts/install-bridge.sh --uninstall",
+      note: "Allow hoverbar-bridge in System Settings › Privacy & Security › Accessibility if macOS prompts on first launch.",
+    },
+    {
+      id: "linux",
+      label: "Linux",
+      installCmd: `./scripts/install-bridge.sh --extension-id ${extensionId}`,
+      uninstallCmd: "./scripts/install-bridge.sh --uninstall",
+      note: "Works on X11 and XWayland sessions. Pure Wayland compositors block synthetic keystrokes by design.",
+    },
+    {
+      id: "windows",
+      label: "Windows",
+      installCmd: `.\\scripts\\install-bridge.ps1 -ExtensionId ${extensionId}`,
+      uninstallCmd: ".\\scripts\\install-bridge.ps1 -Uninstall",
+      note: "Registers a per-user HKCU Native Messaging Host manifest for Chrome/Edge/Brave (no Administrator elevation needed).",
+    },
+  ];
+
+  const bridgeOsTablist = el("div", {
+    className: "seg-track ext-bridge-os-tabs",
+    attrs: { role: "tablist", "aria-label": "Companion installer operating system" },
+  });
+  const bridgeOsBtns = new Map<BridgeOsTab, HTMLButtonElement>();
+  const bridgeCmdCode = el("code", { className: "ext-bridge-cmd-code" });
+  const bridgeOsNoteEl = el("p", { className: "ext-bridge-os-note" });
+  const bridgeUninstallCode = el("code", { className: "ext-bridge-uninstall-code" });
+
+  const copyToClipboard = async (text: string, okMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(okMsg);
+    } catch {
+      flash("Copy failed — select the text manually");
+    }
+  };
+
+  const bridgeCopyIdBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          void copyToClipboard(extensionId, "Copied Extension ID");
+        },
+      },
+    },
+    makeCopySvg(12),
+    "Copy ID",
+  );
+
+  const bridgeCopyCmdBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          const def = bridgeOsDefs.find((d) => d.id === activeBridgeOs) ?? bridgeOsDefs[0];
+          if (def) void copyToClipboard(def.installCmd, `Copied ${def.label} install command`);
+        },
+      },
+    },
+    makeCopySvg(12),
+    "Copy Command",
+  );
+
+  const bridgeOsPanel = el(
+    "div",
+    {
+      className: "ext-bridge-os-panel",
+      id: "hb-bridge-os-panel",
+      attrs: { role: "tabpanel", "aria-labelledby": `hb-bridge-os-${activeBridgeOs}` },
+    },
+    el(
+      "div",
+      { className: "ext-bridge-id-row" },
+      el("span", { className: "ext-bridge-meta-label", text: "Extension ID:" }),
+      el("code", { id: "hb-bridge-ext-id", className: "ext-bridge-id-code", text: extensionId }),
+      bridgeCopyIdBtn,
+    ),
+    el(
+      "div",
+      { className: "ext-bridge-cmd-box" },
+      el("pre", { className: "ext-bridge-cmd-pre" }, bridgeCmdCode),
+      bridgeCopyCmdBtn,
+    ),
+    bridgeOsNoteEl,
+  );
+
+  const setActiveBridgeOs = (osId: BridgeOsTab) => {
+    activeBridgeOs = osId;
+    for (const [id, btn] of bridgeOsBtns) {
+      const selected = id === osId;
+      btn.setAttribute("aria-selected", selected ? "true" : "false");
+      btn.tabIndex = selected ? 0 : -1;
+    }
+    bridgeOsPanel.setAttribute("aria-labelledby", `hb-bridge-os-${osId}`);
+    const def = bridgeOsDefs.find((d) => d.id === osId) ?? bridgeOsDefs[0];
+    if (def) {
+      bridgeCmdCode.textContent = def.installCmd;
+      bridgeOsNoteEl.textContent = def.note;
+      bridgeUninstallCode.textContent = def.uninstallCmd;
+    }
+  };
+
+  for (let i = 0; i < bridgeOsDefs.length; i++) {
+    const def = bridgeOsDefs[i];
+    if (!def) continue;
+    const selected = def.id === activeBridgeOs;
+    const btn = el("button", {
+      className: "seg-option",
+      id: `hb-bridge-os-${def.id}`,
+      type: "button",
+      text: def.label,
+      attrs: {
+        role: "tab",
+        "aria-selected": selected ? "true" : "false",
+        "aria-controls": "hb-bridge-os-panel",
+        tabindex: selected ? "0" : "-1",
+      },
+      on: { click: () => setActiveBridgeOs(def.id) },
+    });
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight") nextIdx = (i + 1) % bridgeOsDefs.length;
+      else if (ev.key === "ArrowLeft")
+        nextIdx = (i - 1 + bridgeOsDefs.length) % bridgeOsDefs.length;
+      else if (ev.key === "Home") nextIdx = 0;
+      else if (ev.key === "End") nextIdx = bridgeOsDefs.length - 1;
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextDef = bridgeOsDefs[nextIdx];
+        if (nextDef) {
+          setActiveBridgeOs(nextDef.id);
+          bridgeOsBtns.get(nextDef.id)?.focus();
+        }
+      }
+    });
+    bridgeOsBtns.set(def.id, btn);
+    bridgeOsTablist.appendChild(btn);
+  }
+  setActiveBridgeOs(activeBridgeOs);
+
+  const bridgeDetails = el(
+    "details",
+    { className: "ext-bridge-details" },
+    el("summary", { text: "Uninstall command & local-only security model" }),
+    el(
+      "div",
+      { className: "ext-bridge-details-body" },
+      el(
+        "div",
+        { className: "ext-bridge-uninstall-row" },
+        el("span", { className: "ext-bridge-meta-label", text: "Uninstall:" }),
+        bridgeUninstallCode,
+      ),
+      el("p", {
+        text: `Host manifest ID: ${NATIVE_BRIDGE_HOST_NAME}. The companion communicates strictly over Chrome's local stdin/stdout Native Messaging pipe, opens zero network sockets, stores no logs, and enforces the exact same dangerous-shortcut denylist as Hover Bar.`,
+      }),
+    ),
+  );
+
+  const bridgeInstallerCard = el(
+    "div",
+    { className: "ext-bridge-installer" },
+    el(
+      "div",
+      { className: "ext-bridge-installer-head" },
+      el("span", { className: "row-label", text: "Companion Installer" }),
+      bridgeOsTablist,
+    ),
+    bridgeOsPanel,
+    bridgeDetails,
+  );
+  extBridgePanel.appendChild(bridgeInstallerCard);
+
+  syncBridgeUi = () => {
+    bridgePermBtn.disabled = bridgePermBusy;
+    bridgePingBtn.disabled = bridgePingBusy || !nativeBridgePermissionGranted;
+    bridgeEnableRow.dataset.dimmed = !nativeBridgePermissionGranted ? "true" : "false";
+
+    if (!nativeBridgePermissionGranted) {
+      bridgePermBtn.className = "btn btn-primary btn-sm";
+      bridgePermBtn.textContent = "Grant Native Messaging";
+      bridgeBanner.dataset.state = "required";
+      bridgeHealthPill.dataset.state = "required";
+      bridgeHealthLabel.textContent = "Permission Needed";
+      bridgeDiagEl.textContent =
+        "Grant optional Native Messaging permission, then run the companion installer below.";
+      extBridgeDot.dataset.status = settings.nativeBridgeEnabled ? "warn" : "idle";
+      return;
+    }
+
+    bridgePermBtn.className = "btn btn-sm btn-danger";
+    bridgePermBtn.textContent = "Revoke Permission";
+
+    if (!lastBridgePing) {
+      bridgeBanner.dataset.state = "idle";
+      bridgeHealthPill.dataset.state = "idle";
+      bridgeHealthLabel.textContent = "Permission Granted";
+      bridgeDiagEl.textContent =
+        'Click "Test Bridge Connection" to verify the local companion host.';
+      extBridgeDot.dataset.status = settings.nativeBridgeEnabled ? "ready" : "idle";
+      return;
+    }
+
+    if (lastBridgePing.connected) {
+      const ds = lastBridgePing.displayServer ?? "unknown";
+      const plat = lastBridgePing.platform ?? "desktop";
+      const a11yOk = lastBridgePing.accessibilityGranted !== false;
+      const isWayland = ds === "wayland";
+      const latency =
+        typeof lastBridgePing.latencyMs === "number" ? ` · ${lastBridgePing.latencyMs}ms` : "";
+
+      if (!a11yOk) {
+        bridgeBanner.dataset.state = "required";
+        bridgeHealthPill.dataset.state = "required";
+        bridgeHealthLabel.textContent = "Accessibility Needed";
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} (${plat}/${ds}) connected, but macOS Accessibility access is not yet granted.${latency}`;
+        extBridgeDot.dataset.status = "warn";
+      } else if (isWayland) {
+        bridgeBanner.dataset.state = "required";
+        bridgeHealthPill.dataset.state = "required";
+        bridgeHealthLabel.textContent = "Wayland Notice";
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} connected on Wayland (synthetic keys require X11/XWayland).${latency}`;
+        extBridgeDot.dataset.status = "warn";
+      } else {
+        bridgeBanner.dataset.state = "granted";
+        bridgeHealthPill.dataset.state = "granted";
+        bridgeHealthLabel.textContent = "Bridge Connected";
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} · ${plat} (${ds}) · Ready${latency}`;
+        extBridgeDot.dataset.status = "connected";
+      }
+      return;
+    }
+
+    bridgeBanner.dataset.state = "required";
+    bridgeHealthPill.dataset.state = "required";
+    bridgeHealthLabel.textContent =
+      lastBridgePing.errorCode === "HOST_NOT_FOUND" ? "Host Not Installed" : "Bridge Disconnected";
+    bridgeDiagEl.textContent =
+      lastBridgePing.error ||
+      "Companion host not found. Run the installer command below and click Test Bridge Connection.";
+    extBridgeDot.dataset.status = "warn";
+  };
+
+  syncControlFns.push(() => {
+    renderPinnedAndShortcutsList();
+    syncBridgeUi();
+  });
+
+  // Hydrate full v1.7 ExtensionsStatePayload + permission UI
+  const renderExtensionPermissionUi = (
+    granted: boolean,
+    counts: { enabled: number; disabled: number } | null,
+  ) => {
+    extPermissionGranted = granted;
+    const state = granted ? "granted" : "required";
+    extPermBanner.dataset.state = state;
+    extPermPill.dataset.state = state;
+    extPermPillLabel.textContent = granted ? "Permission Granted" : "Optional Permission Required";
+
+    if (granted) {
+      extPermBtn.className = "btn btn-sm btn-danger";
+      extPermBtn.textContent = "Revoke Access";
+      if (counts) {
+        const total = counts.enabled + counts.disabled;
+        extPermSummary.textContent =
+          total === 0
+            ? "No other extensions installed"
+            : `${counts.enabled} enabled · ${counts.disabled} disabled installed extensions`;
+      } else {
+        extPermSummary.textContent = "Extensions access active";
+      }
+    } else {
+      extPermBtn.className = "btn btn-primary btn-sm";
+      extPermBtn.textContent = "Enable Extensions Access";
+      extPermSummary.textContent =
+        "Grant optional Chrome extension access to pin, toggle, and switch extension profiles from Hover Bar.";
+    }
+  };
+
+  refreshExtensionPermissionState = async () => {
+    try {
+      const payload = await sendBg<ExtensionsStatePayload>({ type: "GET_EXTENSIONS_STATE" });
+      extensionsState = payload;
+      nativeBridgePermissionGranted = payload.nativeBridgePermissionGranted;
+      if (!nativeBridgePermissionGranted) {
+        lastBridgePing = null;
+      }
+
+      if (payload.permissionGranted) {
+        const others = payload.items.filter((it) => !it.isSelf);
+        const enabled = others.filter((it) => it.enabled).length;
+        renderExtensionPermissionUi(true, { enabled, disabled: others.length - enabled });
+      } else {
+        renderExtensionPermissionUi(false, null);
+      }
+
+      extPinnedBadge.textContent = String(payload.pinnedExtensionIds.length);
+      extProfilesBadge.textContent = String(payload.extensionProfiles.length);
+      preview.setExtensionsState(payload);
+      renderPinnedAndShortcutsList();
+      renderProfilesPanel();
+      syncBridgeUi();
+      return;
+    } catch {
+      // Fallback to direct permission inspection if background worker is momentarily unavailable
+    }
+
+    let granted = false;
+    let nativeGranted = false;
+    try {
+      if (typeof chrome.permissions?.contains === "function") {
+        granted = await chrome.permissions.contains({ permissions: ["management"] });
+        nativeGranted = await chrome.permissions.contains({ permissions: ["nativeMessaging"] });
+      }
+    } catch {
+      granted = false;
+      nativeGranted = false;
+    }
+    nativeBridgePermissionGranted = nativeGranted;
+    renderExtensionPermissionUi(granted, null);
+    renderPinnedAndShortcutsList();
+    renderProfilesPanel();
+    syncBridgeUi();
+  };
+
+  chrome.permissions?.onAdded?.addListener(() => {
+    void refreshExtensionPermissionState();
+  });
+  chrome.permissions?.onRemoved?.addListener(() => {
+    void refreshExtensionPermissionState();
+  });
+  setActiveExtSubTab(activeExtSubTab, false);
+  void refreshExtensionPermissionState();
+
   bookmarksPanel.appendChild(extensionsCard);
 
-  focusExtensionsSection = (animate = true) => {
+  focusExtensionsSection = (animate = true, subTab?: ExtSubTabId) => {
     if (searchInput.value.trim()) {
       searchInput.value = "";
       applySettingsFilter("");
     }
     setActiveTab("bookmarks", false, animate);
+    if (subTab) {
+      setActiveExtSubTab(subTab, false);
+    }
     requestAnimationFrame(() => {
       extensionsCard.scrollIntoView({
         behavior: reducedMotionMedia.matches || settings.motionStyle === "off" ? "auto" : "smooth",
-        block: "center",
+        block: "start",
       });
-      extPermBtn.focus({ preventScroll: true });
+      const focusTarget = subTab ? (extSubTabBtns.get(subTab) ?? extPermBtn) : extPermBtn;
+      focusTarget.focus({ preventScroll: true });
     });
   };
 
@@ -5814,6 +8412,24 @@ async function initOptions(): Promise<void> {
     attrs: { hidden: "" },
   });
 
+  const getExtSubPanelKeywords = (subId: ExtSubTabId): string => {
+    const extNames = (extensionsState?.items ?? [])
+      .filter((it) => !it.isSelf)
+      .map((it) => `${it.name} ${it.shortName}`)
+      .join(" ");
+    const profNames = (extensionsState?.extensionProfiles ?? []).map((p) => p.name).join(" ");
+    switch (subId) {
+      case "general":
+        return "extensions general pills hover expand puzzle addons layout grid list sort disabled corner click action smart launch toggle options bar icons";
+      case "pinned":
+        return `extensions pinned shortcuts star reorder order unpin chord recorder keybinding keycap badge chrome shortcuts ${extNames}`.toLowerCase();
+      case "profiles":
+        return `extensions profiles groups workspace capture active switch exact additive minimal all off restore all on undo ${profNames}`.toLowerCase();
+      case "bridge":
+        return "extensions native shortcut bridge companion host rust nativeMessaging ping health diagnostics installer macos linux windows powershell uninstall wayland x11 accessibility";
+    }
+  };
+
   const applySettingsFilter = (rawQuery: string) => {
     const query = rawQuery.trim();
     const tokens = query
@@ -5843,12 +8459,21 @@ async function initOptions(): Promise<void> {
         delete panel.dataset.searchVisible;
         panel.hidden = id !== activeTab;
       }
+      // Restore active internal sub-tab inside #hb-extensions-card
+      extSubTabsBar.hidden = false;
+      for (const [subId, subPanel] of extSubPanels) {
+        subPanel.hidden = subId !== activeExtSubTab;
+        const crumb = extSubPanelCrumbs.get(subId);
+        if (crumb) crumb.hidden = true;
+      }
       return;
     }
 
     app.dataset.searching = "true";
+    extSubTabsBar.hidden = true;
     const visibleCards = new Set<HTMLElement>();
     const visiblePanels = new Set<TabId>();
+    const visibleExtSubPanels = new Set<ExtSubTabId>();
     let matchCount = 0;
 
     for (const row of searchableRows) {
@@ -5864,6 +8489,9 @@ async function initOptions(): Promise<void> {
         }
         visibleCards.add(row.cardEl);
         visiblePanels.add(row.panelId);
+        if (row.extSubPanel) {
+          visibleExtSubPanels.add(row.extSubPanel);
+        }
         matchCount++;
       } else {
         row.labelEl.textContent = row.originalLabel;
@@ -5874,6 +8502,25 @@ async function initOptions(): Promise<void> {
       }
     }
 
+    // Flatten and match all 4 #hb-extensions-card sub-panels seamlessly
+    for (const subId of EXT_SUBTAB_ORDER) {
+      if (visibleExtSubPanels.has(subId)) continue;
+      const hay = getExtSubPanelKeywords(subId);
+      if (tokens.every((tok) => hay.includes(tok))) {
+        visibleExtSubPanels.add(subId);
+        visibleCards.add(extensionsCard);
+        visiblePanels.add("bookmarks");
+        matchCount++;
+      }
+    }
+
+    for (const [subId, subPanel] of extSubPanels) {
+      const showSub = visibleExtSubPanels.has(subId);
+      subPanel.hidden = !showSub;
+      const crumb = extSubPanelCrumbs.get(subId);
+      if (crumb) crumb.hidden = !showSub;
+    }
+
     // Also match dedicated non-row cards (presets, workspace picker, site rules, shortcuts, backup)
     for (const meta of searchableCards) {
       if (!visibleCards.has(meta.cardEl) && meta.staticKeywords) {
@@ -5882,6 +8529,11 @@ async function initOptions(): Promise<void> {
           visibleCards.add(meta.cardEl);
           visiblePanels.add(meta.panelId);
           matchCount++;
+          if (meta.cardEl === extensionsCard && visibleExtSubPanels.size === 0) {
+            extGeneralPanel.hidden = false;
+            const crumb = extSubPanelCrumbs.get("general");
+            if (crumb) crumb.hidden = false;
+          }
         }
       }
       meta.cardEl.hidden = !visibleCards.has(meta.cardEl);
@@ -5900,7 +8552,7 @@ async function initOptions(): Promise<void> {
         : `Showing ${matchCount} matching settings across ${visiblePanels.size} section${visiblePanels.size === 1 ? "" : "s"}`;
 
     if (matchCount === 0) {
-      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "extensions", "brushed", "eyedropper", "spacing", "shadow", "glass", or "workspace".`;
+      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "extensions", "pinned", "profiles", "bridge", "brushed", "eyedropper", "spacing", or "shadow".`;
       filterEmptyEl.hidden = false;
     } else {
       filterEmptyEl.hidden = true;
@@ -5920,16 +8572,18 @@ async function initOptions(): Promise<void> {
     }
   });
 
-  // `/` focuses settings search when not typing in another field
+  // `/` focuses settings search when not typing in another field or recording a shortcut
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (activeShortcutRecorderBtn !== null) return;
     const target = ev.target as HTMLElement | null;
     if (
       target &&
       (target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
         target.tagName === "SELECT" ||
-        target.isContentEditable)
+        target.isContentEditable ||
+        Boolean(target.closest('.ext-kbd-recorder[data-recording="true"]')))
     ) {
       return;
     }
@@ -5980,8 +8634,8 @@ async function initOptions(): Promise<void> {
   setActiveTab(activeTab, false, false);
   syncAllControls(settings, true);
   requestAnimationFrame(() => positionTabIndicator(true));
-  if (initialHash === "extensions") {
-    focusExtensionsSection(false);
+  if (initialExtSubTab) {
+    focusExtensionsSection(false, initialExtSubTab);
   }
 }
 

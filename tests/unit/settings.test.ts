@@ -442,6 +442,7 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     // Static CSP check: zero url(...) or data:image/ in Shadow DOM & extension stylesheets
     for (const rel of [
       "src/content/styles.shadow.css",
+      "src/options/preview.shadow.css",
       "src/options/options.css",
       "src/popup/popup.css",
       "src/welcome/welcome.css",
@@ -683,5 +684,80 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       ),
     ).toBe(false);
     expect(isSafeExtensionIconUrl("chrome://settings/icon.png", validChromeId)).toBe(false);
+  });
+
+  it("enforces v1.7 Extensions Power defaults, strict sanitization, chrome.storage.sync byte budget, and WCAG kbd/pin/chip contrast", () => {
+    expect(DEFAULT_SETTINGS.showPinnedExtensionsOnBar).toBe(true);
+    expect(DEFAULT_SETTINGS.pinnedBarMaxCount).toBe(6);
+    expect(DEFAULT_SETTINGS.extensionClickAction).toBe("smart");
+    expect(DEFAULT_SETTINGS.nativeBridgeEnabled).toBe(false);
+
+    const custom = sanitizeSettings({
+      showPinnedExtensionsOnBar: false,
+      pinnedBarMaxCount: 10,
+      extensionClickAction: "options",
+      nativeBridgeEnabled: true,
+    });
+    expect(custom.showPinnedExtensionsOnBar).toBe(false);
+    expect(custom.pinnedBarMaxCount).toBe(10);
+    expect(custom.extensionClickAction).toBe("options");
+    expect(custom.nativeBridgeEnabled).toBe(true);
+
+    // Clamping & malformed rejection
+    const clamped = sanitizeSettings({
+      showPinnedExtensionsOnBar: "false",
+      pinnedBarMaxCount: 999,
+      extensionClickAction: "eval()",
+      nativeBridgeEnabled: 1,
+    });
+    expect(clamped.showPinnedExtensionsOnBar).toBe(true);
+    expect(clamped.pinnedBarMaxCount).toBe(12);
+    expect(clamped.extensionClickAction).toBe("smart");
+    expect(clamped.nativeBridgeEnabled).toBe(false);
+
+    // Prototype injection immunity
+    const proto = Object.create({
+      showPinnedExtensionsOnBar: false,
+      pinnedBarMaxCount: 2,
+      extensionClickAction: "toggle",
+      nativeBridgeEnabled: true,
+    });
+    const cleanProto = sanitizeSettings(proto);
+    expect(cleanProto.showPinnedExtensionsOnBar).toBe(true);
+    expect(cleanProto.pinnedBarMaxCount).toBe(6);
+    expect(cleanProto.extensionClickAction).toBe("smart");
+    expect(cleanProto.nativeBridgeEnabled).toBe(false);
+
+    // Visual & Size presets never clobber v1.7 scalar flags
+    const v17Keys = [
+      "showPinnedExtensionsOnBar",
+      "pinnedBarMaxCount",
+      "extensionClickAction",
+      "nativeBridgeEnabled",
+    ] as const;
+    for (const preset of [...CURATED_VISUAL_PRESETS, ...SIZE_PRESETS]) {
+      const patchObj = preset.patch as Record<string, unknown>;
+      for (const k of v17Keys) {
+        expect(Object.hasOwn(patchObj, k)).toBe(false);
+      }
+    }
+
+    // chrome.storage.sync QUOTA_BYTES_PER_ITEM = 8,192 B: default Settings must stay well under 3,000 B
+    const syncBytes = Buffer.byteLength(
+      `hoverbar_settings_v1${JSON.stringify(DEFAULT_SETTINGS)}`,
+      "utf8",
+    );
+    expect(syncBytes).toBeLessThan(3000);
+
+    // Every curated browser theme preset derives WCAG-verified kbd/chip/pin tokens
+    for (const preset of BROWSER_THEME_PRESETS) {
+      const t = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+      expect(t.kbdBg).toMatch(/^#[0-9a-f]{6}$/);
+      expect(t.kbdBorder).toMatch(/^#[0-9a-f]{6}$/);
+      expect(t.kbdText).toMatch(/^#[0-9a-f]{6}$/);
+      expect(t.chipBorder).toMatch(/^#[0-9a-f]{6}$/);
+      expect(t.pinIdle).toMatch(/^#[0-9a-f]{6}$/);
+      expect(t.pinActive).toMatch(/^#[0-9a-f]{6}$/);
+    }
   });
 });

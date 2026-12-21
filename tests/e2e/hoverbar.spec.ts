@@ -243,8 +243,8 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     });
     await expect(optionsPage.locator("h1")).toContainText("Hover Bar");
     await expect(optionsPage.locator(".pill")).toContainText("Rust/WASM Background Engine Active");
-    await expect(optionsPage.locator('[role="tablist"]')).toBeVisible();
-    await expect(optionsPage.locator('[role="tab"]')).toHaveCount(6);
+    await expect(optionsPage.locator('.tab-list[role="tablist"]')).toBeVisible();
+    await expect(optionsPage.locator('.tab-list [role="tab"]')).toHaveCount(6);
     await expect(optionsPage.locator(".preset-card")).toHaveCount(6);
 
     // Click "Tactile 3D Studio" preset and verify Live Preview sync + crisp resting transform: none
@@ -784,14 +784,18 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(kbdCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
     await v15Page.keyboard.press("Escape");
 
-    // 8. v1.6.0 Least-Privilege Manifest & Ungranted Extensions List Hover-Expand Verification
+    // 8. v1.6–v1.7 Least-Privilege Manifest & Ungranted Extensions List Hover-Expand Verification
     const builtManifest = JSON.parse(readFileSync(join(EXT_PATH, "manifest.json"), "utf8")) as {
       permissions?: string[];
       optional_permissions?: string[];
       web_accessible_resources?: unknown;
     };
     expect(builtManifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
-    expect(builtManifest.optional_permissions).toEqual(["management", "offscreen"]);
+    expect(builtManifest.optional_permissions).toEqual([
+      "management",
+      "offscreen",
+      "nativeMessaging",
+    ]);
     expect(builtManifest.web_accessible_resources).toBeUndefined();
 
     // Ungranted RPCs must fail closed cleanly (GET_EXTENSIONS_STATE returns permissionGranted: false)
@@ -802,12 +806,24 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
         id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         enabled: false,
       });
-      return { state, blockedToggle };
+      const blockedProfile = await chrome.runtime.sendMessage({
+        type: "APPLY_EXTENSION_PROFILE",
+        preset: "minimal",
+      });
+      const pingUnpermitted = await chrome.runtime.sendMessage({
+        type: "PING_NATIVE_BRIDGE",
+      });
+      return { state, blockedToggle, blockedProfile, pingUnpermitted };
     });
     expect(ungrantedExtCheck.state.ok).toBe(true);
     expect(ungrantedExtCheck.state.data.permissionGranted).toBe(false);
+    expect(ungrantedExtCheck.state.data.nativeBridgePermissionGranted).toBe(false);
     expect(ungrantedExtCheck.state.data.items).toEqual([]);
     expect(ungrantedExtCheck.blockedToggle.ok).toBe(false);
+    expect(ungrantedExtCheck.blockedProfile.ok).toBe(false);
+    expect(ungrantedExtCheck.pingUnpermitted.ok).toBe(true);
+    expect(ungrantedExtCheck.pingUnpermitted.data.connected).toBe(false);
+    expect(ungrantedExtCheck.pingUnpermitted.data.permissionGranted).toBe(false);
 
     // Re-show Extensions button in Options, verify Sticky Live Preview Extensions dropdown, and hover on strict-CSP page
     await optionsPage.bringToFront();
@@ -1220,5 +1236,329 @@ test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed e
     rmSync(userDataDir, { recursive: true, force: true });
     rmSync(grantedExtDir, { recursive: true, force: true });
     rmSync(fixtureExtDir, { recursive: true, force: true });
+  }
+});
+
+test("Hover Bar v1.7 Pinned Bar Pills, Shortcut Badges, Multi-Extension Profile Switching + 5s Undo, Self-Protection, Settings 4-Tab Studio, and Popup Extensions UI", async () => {
+  const server = await startTortureServer();
+  const userDataDir = mkdtempSync(join(tmpdir(), "hoverbar-v17-profile-"));
+  const grantedExtDir = mkdtempSync(join(tmpdir(), "hoverbar-v17-granted-"));
+  const alphaExtDir = mkdtempSync(join(tmpdir(), "hoverbar-v17-alpha-"));
+  const betaExtDir = mkdtempSync(join(tmpdir(), "hoverbar-v17-beta-"));
+
+  cpSync(EXT_PATH, grantedExtDir, { recursive: true });
+  const manifestPath = join(grantedExtDir, "manifest.json");
+  const m = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    permissions: string[];
+    optional_permissions?: string[];
+  };
+  m.permissions = Array.from(new Set([...m.permissions, "management", "offscreen"]));
+  m.optional_permissions = ["nativeMessaging"];
+  writeFileSync(manifestPath, JSON.stringify(m, null, 2));
+
+  // Real Fixture Alpha (#ff4400)
+  mkdirSync(alphaExtDir, { recursive: true });
+  writeFileSync(join(alphaExtDir, "icon48.png"), makeSolidPng(48, 255, 68, 0));
+  writeFileSync(join(alphaExtDir, "options.html"), "<!doctype html><title>Alpha Options</title>");
+  writeFileSync(
+    join(alphaExtDir, "manifest.json"),
+    JSON.stringify({
+      manifest_version: 3,
+      name: "Fixture Alpha Extension",
+      short_name: "Alpha",
+      version: "1.1.0",
+      icons: { "48": "icon48.png" },
+      options_ui: { page: "options.html", open_in_tab: true },
+    }),
+  );
+
+  // Real Fixture Beta (#0088ff)
+  mkdirSync(betaExtDir, { recursive: true });
+  writeFileSync(join(betaExtDir, "icon48.png"), makeSolidPng(48, 0, 136, 255));
+  writeFileSync(
+    join(betaExtDir, "manifest.json"),
+    JSON.stringify({
+      manifest_version: 3,
+      name: "Fixture Beta Extension",
+      short_name: "Beta",
+      version: "1.2.0",
+      icons: { "48": "icon48.png" },
+    }),
+  );
+
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    headless: false,
+    args: [
+      `--disable-extensions-except=${grantedExtDir},${alphaExtDir},${betaExtDir}`,
+      `--load-extension=${grantedExtDir},${alphaExtDir},${betaExtDir}`,
+      "--no-sandbox",
+      "--disable-gpu",
+    ],
+  });
+
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent("serviceworker", { timeout: 10_000 });
+    const extId = new URL(sw.url()).host;
+
+    const ids = await sw.evaluate(async () => {
+      const all = await chrome.management.getAll();
+      return {
+        alphaId: all.find((e) => e.name === "Fixture Alpha Extension")?.id ?? "",
+        betaId: all.find((e) => e.name === "Fixture Beta Extension")?.id ?? "",
+      };
+    });
+    expect(ids.alphaId).toMatch(/^[a-p]{32}$/);
+    expect(ids.betaId).toMatch(/^[a-p]{32}$/);
+
+    // 1. Configure Pinned Favorites, Shortcut Badge (rejecting dangerous Alt+F4), and "Focus" Profile via Options page RPCs
+    const optionsPage = await context.newPage();
+    const optionsErrors: string[] = [];
+    optionsPage.on("pageerror", (err) => optionsErrors.push(err.message));
+    await optionsPage.goto(`chrome-extension://${extId}/options.html#extensions-bridge`, {
+      waitUntil: "networkidle",
+    });
+
+    // Verify deep-link #extensions-bridge activated Native Bridge sub-tab & shows Extension ID
+    await expect(optionsPage.locator("#hb-ext-tab-bridge")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(optionsPage.locator("#hb-bridge-ext-id")).toHaveText(extId);
+
+    const setupResult = await optionsPage.evaluate(
+      async ({ alphaId, betaId, selfId }) => {
+        const pinA = await chrome.runtime.sendMessage({
+          type: "TOGGLE_PIN_EXTENSION",
+          id: alphaId,
+          pinned: true,
+        });
+        const pinB = await chrome.runtime.sendMessage({
+          type: "TOGGLE_PIN_EXTENSION",
+          id: betaId,
+          pinned: true,
+        });
+        const pinSelf = await chrome.runtime.sendMessage({
+          type: "TOGGLE_PIN_EXTENSION",
+          id: selfId,
+          pinned: true,
+        });
+        const badChord = await chrome.runtime.sendMessage({
+          type: "SET_EXTENSION_SHORTCUT",
+          id: alphaId,
+          chord: "Alt+F4",
+        });
+        const goodChord = await chrome.runtime.sendMessage({
+          type: "SET_EXTENSION_SHORTCUT",
+          id: alphaId,
+          chord: "Alt+Shift+K",
+        });
+        const focusProf = await chrome.runtime.sendMessage({
+          type: "SAVE_EXTENSION_PROFILE",
+          profile: {
+            name: "Focus",
+            icon: "focus",
+            mode: "exact",
+            extensionIds: [alphaId],
+          },
+        });
+        return { pinA, pinB, pinSelf, badChord, goodChord, focusProf };
+      },
+      { alphaId: ids.alphaId, betaId: ids.betaId, selfId: extId },
+    );
+
+    expect(setupResult.pinA.ok).toBe(true);
+    expect(setupResult.pinB.ok).toBe(true);
+    expect(setupResult.pinSelf.ok).toBe(false);
+    expect(setupResult.badChord.ok).toBe(false);
+    expect(setupResult.goodChord.ok).toBe(true);
+    expect(setupResult.focusProf.ok).toBe(true);
+
+    // Verify `/` Settings Search flattens sub-tabs cleanly
+    await optionsPage.locator(".sidebar-search").fill("Native Shortcut Bridge");
+    await optionsPage.waitForTimeout(120);
+    await expect(optionsPage.locator("#hb-ext-panel-bridge")).toBeVisible();
+    await optionsPage.locator(".sidebar-search").fill("");
+
+    // 2. Live strict-CSP content page: verify Pinned Bar Pills render real #ff4400 & #0088ff <canvas> pixels with 0 <img>!
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${server.baseUrl}/strict-csp`, { waitUntil: "networkidle" });
+    await page.mouse.move(320, 2);
+    await page.waitForTimeout(420);
+
+    const cdp = await context.newCDPSession(page);
+    const evalShadow = async <T>(fnSrc: string): Promise<T> => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!sbId) throw new Error("hoverbar-root closed shadowRoot not found");
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const res = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: fnSrc,
+      });
+      return res.result.value as T;
+    };
+
+    const pillsState = await evalShadow<{
+      stripHidden: boolean;
+      imgCount: number;
+      pills: Array<{ id: string; enabled: string; px: number[]; cx: number; cy: number }>;
+      extBtnCx: number;
+      extBtnCy: number;
+    }>(`function() {
+      const strip = this.querySelector(".hb-pinned-ext-strip");
+      const pills = Array.from(this.querySelectorAll(".hb-pinned-ext-pill")).map((p) => {
+        const r = p.getBoundingClientRect();
+        const c = p.querySelector("canvas");
+        let px = [0, 0, 0, 0];
+        if (c) {
+          const ctx = c.getContext("2d");
+          if (ctx) px = Array.from(ctx.getImageData(24, 24, 1, 1).data);
+        }
+        return {
+          id: p.dataset.extId || p.dataset.id || "",
+          enabled: p.dataset.enabled || "",
+          px,
+          cx: Math.round(r.left + r.width / 2),
+          cy: Math.round(r.top + r.height / 2),
+        };
+      });
+      const eb = this.querySelector(".hb-ext-btn")?.getBoundingClientRect();
+      return {
+        stripHidden: !strip || strip.hidden,
+        imgCount: this.querySelectorAll("img").length,
+        pills,
+        extBtnCx: eb ? Math.round(eb.left + eb.width / 2) : 0,
+        extBtnCy: eb ? Math.round(eb.top + eb.height / 2) : 0,
+      };
+    }`);
+
+    expect(pillsState.stripHidden).toBe(false);
+    expect(pillsState.imgCount).toBe(0);
+    expect(pillsState.pills).toHaveLength(2);
+    const alphaPill = pillsState.pills.find((p) => p.id === ids.alphaId);
+    const betaPill = pillsState.pills.find((p) => p.id === ids.betaId);
+    expect(alphaPill?.px[0]).toBeGreaterThanOrEqual(245);
+    expect(alphaPill?.px[1]).toBeGreaterThanOrEqual(60);
+    expect(betaPill?.px[0]).toBeLessThanOrEqual(10);
+    expect(betaPill?.px[2]).toBeGreaterThanOrEqual(245);
+
+    // Clicking Alpha pill when Native Bridge is disabled shows graceful shortcut fallback toast
+    if (!alphaPill) throw new Error("Missing Alpha pill");
+    await page.mouse.click(alphaPill.cx, alphaPill.cy);
+    await page.waitForTimeout(180);
+    const fallbackToast = await evalShadow<string>(
+      `function() { return (this.querySelector(".hb-toast")?.textContent || "").trim(); }`,
+    );
+    expect(fallbackToast).toMatch(/Alt\+Shift\+K|⌥⇧K/i);
+
+    // 3. Hover Extensions button -> verify Pinned Favorites section, <kbd> shortcut badge, and 1-click Profile Switch + 5s Undo!
+    await page.mouse.move(pillsState.extBtnCx, pillsState.extBtnCy);
+    await page.waitForTimeout(350);
+
+    const drawerState = await evalShadow<{
+      hasPinnedSection: boolean;
+      kbdText: string;
+      focusChipCx: number;
+      focusChipCy: number;
+    }>(`function() {
+      const panel = this.querySelector('.hb-menu[data-panel="extensions"]');
+      const heads = Array.from(panel?.querySelectorAll(".hb-ext-section-head") || []).map((h) => h.textContent || "");
+      const kbd = panel?.querySelector('.hb-ext-row[data-id="${ids.alphaId}"] .hb-kbd')?.textContent || "";
+      const chip = panel?.querySelector('.hb-ext-profile-chip');
+      const r = chip ? chip.getBoundingClientRect() : null;
+      return {
+        hasPinnedSection: heads.some((h) => /Pinned/i.test(h)),
+        kbdText: kbd.trim(),
+        focusChipCx: r ? Math.round(r.left + r.width / 2) : 0,
+        focusChipCy: r ? Math.round(r.top + r.height / 2) : 0,
+      };
+    }`);
+
+    expect(drawerState.hasPinnedSection).toBe(true);
+    expect(drawerState.kbdText).toMatch(/Alt\+Shift\+K|⌥⇧K/);
+    expect(drawerState.focusChipCx).toBeGreaterThan(0);
+
+    // Click "Focus" profile chip -> Alpha stays enabled, Beta becomes disabled, Self stays enabled!
+    await page.mouse.click(drawerState.focusChipCx, drawerState.focusChipCy);
+    await page.waitForTimeout(320);
+
+    const afterFocus = await sw.evaluate(
+      async ({ alphaId, betaId, selfId }) => ({
+        alpha: (await chrome.management.get(alphaId)).enabled,
+        beta: (await chrome.management.get(betaId)).enabled,
+        self: (await chrome.management.get(selfId)).enabled,
+      }),
+      { alphaId: ids.alphaId, betaId: ids.betaId, selfId: extId },
+    );
+    expect(afterFocus).toEqual({ alpha: true, beta: false, self: true });
+
+    // Click Undo inside the 5s bottom toast -> Beta restored to true!
+    const undoPos = await evalShadow<{ cx: number; cy: number } | null>(`function() {
+      const btn = this.querySelector(".hb-toast .hb-toast-btn");
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
+    }`);
+    expect(undoPos).not.toBeNull();
+    if (undoPos) {
+      await page.mouse.click(undoPos.cx, undoPos.cy);
+      await page.waitForTimeout(320);
+    }
+    const afterUndo = await sw.evaluate(
+      async ({ alphaId, betaId, selfId }) => ({
+        alpha: (await chrome.management.get(alphaId)).enabled,
+        beta: (await chrome.management.get(betaId)).enabled,
+        self: (await chrome.management.get(selfId)).enabled,
+      }),
+      { alphaId: ids.alphaId, betaId: ids.betaId, selfId: extId },
+    );
+    expect(afterUndo).toEqual({ alpha: true, beta: true, self: true });
+
+    // 4. Popup Extensions tab renders Profile pill, Pinned section, and <kbd> shortcut badge cleanly
+    const popupPage = await context.newPage();
+    const popupErrors: string[] = [];
+    popupPage.on("pageerror", (err) => popupErrors.push(err.message));
+    await popupPage.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: "networkidle" });
+    await popupPage.getByRole("tab", { name: /Extensions/i }).click();
+    await expect(popupPage.locator(".ext-profile-pill").first()).toContainText("Focus");
+    await expect(popupPage.locator(".ext-section-head").first()).toContainText(/Pinned/i);
+    await expect(popupPage.locator(".ext-row-kbd").first()).toContainText(/Alt\+Shift\+K|⌥⇧K/);
+
+    // Zero strict-CSP violations & zero page errors
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(optionsErrors).toEqual([]);
+    expect(popupErrors).toEqual([]);
+  } finally {
+    await context.close();
+    server.server.close();
+    rmSync(userDataDir, { recursive: true, force: true });
+    rmSync(grantedExtDir, { recursive: true, force: true });
+    rmSync(alphaExtDir, { recursive: true, force: true });
+    rmSync(betaExtDir, { recursive: true, force: true });
   }
 });

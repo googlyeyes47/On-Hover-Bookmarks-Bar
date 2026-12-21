@@ -594,6 +594,15 @@ export interface SurfaceThemeTokens {
   scrollbarThumb: string;
   handleCore: string;
   handleHalo: string;
+  kbdBg: string;
+  kbdBorder: string;
+  kbdText: string;
+  kbdShadow: string;
+  chipBorder: string;
+  pinIdle: string;
+  pinActive: string;
+  pinActiveBg: string;
+  pillDivider: string;
   barTextContrast: number;
   barMutedContrast: number;
   menuTextContrast: number;
@@ -827,6 +836,34 @@ export function deriveSurfaceThemeTokens(
 
   const rgba = (rgb: Rgb, a: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
 
+  const kbdBg = menuIsDark
+    ? rgbToHex(...hslToRgb(mh, ms * 0.72, Math.max(0.05, ml - 0.06)))
+    : rgbToHex(...hslToRgb(mh, ms * 0.55, ml > 0.94 ? ml - 0.055 : Math.min(0.985, ml + 0.055)));
+  const kbdBgLum = relativeLuminance(...parseHexRgb(kbdBg));
+  const kbdBorder = solveInkOnSurface(
+    menuIsDark ? Math.max(worstMenuLum, kbdBgLum) : Math.min(worstMenuLum, kbdBgLum),
+    menuIsDark,
+    mh,
+    ms,
+    3.6,
+  ).hex;
+  const kbdText = solveInkOnSurface(kbdBgLum, menuIsDark, mh, ms, 8.5).hex;
+  const kbdShadow = `0 1px 0 ${menuIsDark ? "rgba(0, 0, 0, 0.55)" : kbdBorder}`;
+  const chipBorder = solveInkOnSurface(worstMenuLum, menuIsDark, mh, ms, 3.6).hex;
+  const pinIdle = menuMuted.hex;
+  const pinActivePreferred = menuIsDark ? "#fbbc04" : "#9a5800";
+  const pinActiveSolved = solveInkOnSurface(
+    worstMenuLum,
+    menuIsDark,
+    menuIsDark ? 44 : 34,
+    0.88,
+    4.6,
+    pinActivePreferred,
+  );
+  const pinActiveRgb = parseHexRgb(pinActiveSolved.hex);
+  const pinActiveBg = rgba(pinActiveRgb, menuIsDark ? 0.17 : 0.13);
+  const pillDivider = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(0, 0, 0, 0.22)";
+
   return {
     isDark,
     menuIsDark,
@@ -859,6 +896,15 @@ export function deriveSurfaceThemeTokens(
     scrollbarThumb: menuIsDark ? "rgba(255, 255, 255, 0.30)" : "rgba(0, 0, 0, 0.30)",
     handleCore: isDark ? "rgba(232, 234, 237, 0.80)" : "rgba(32, 33, 36, 0.72)",
     handleHalo: isDark ? "rgba(0, 0, 0, 0.82)" : "rgba(255, 255, 255, 0.92)",
+    kbdBg,
+    kbdBorder,
+    kbdText,
+    kbdShadow,
+    chipBorder,
+    pinIdle,
+    pinActive: pinActiveSolved.hex,
+    pinActiveBg,
+    pillDivider,
     barTextContrast: contrastRatioFromLum(
       relativeLuminance(...parseHexRgb(barPrimary.hex)),
       barLum,
@@ -936,6 +982,7 @@ const SURFACE_BAR_VARS = [
   "--hb-handle-core",
   "--hb-handle-halo",
   "--hb-danger",
+  "--hb-pill-divider",
 ] as const;
 
 const SURFACE_MENU_VARS = [
@@ -951,6 +998,14 @@ const SURFACE_MENU_VARS = [
   "--hb-menu-scrollbar",
   "--hb-menu-accent-text",
   "--hb-menu-accent-soft",
+  "--hb-kbd-bg",
+  "--hb-kbd-border",
+  "--hb-kbd-text",
+  "--hb-kbd-shadow",
+  "--hb-chip-border",
+  "--hb-pin-idle",
+  "--hb-pin-active",
+  "--hb-pin-active-bg",
 ] as const;
 
 export function clearSurfaceTokensFromElement(target: HTMLElement): void {
@@ -995,6 +1050,7 @@ export function applySurfaceTokensToElement(
   target.style.setProperty("--hb-handle-core", tokens.handleCore);
   target.style.setProperty("--hb-handle-halo", tokens.handleHalo);
   target.style.setProperty("--hb-danger", tokens.danger);
+  target.style.setProperty("--hb-pill-divider", tokens.pillDivider);
 
   if (matchDropdownTheme) {
     target.style.setProperty("--hb-menu-bg", tokens.menuBg);
@@ -1007,6 +1063,14 @@ export function applySurfaceTokensToElement(
     target.style.setProperty("--hb-menu-active", tokens.menuActive);
     target.style.setProperty("--hb-menu-input-bg", tokens.menuInputBg);
     target.style.setProperty("--hb-menu-scrollbar", tokens.scrollbarThumb);
+    target.style.setProperty("--hb-kbd-bg", tokens.kbdBg);
+    target.style.setProperty("--hb-kbd-border", tokens.kbdBorder);
+    target.style.setProperty("--hb-kbd-text", tokens.kbdText);
+    target.style.setProperty("--hb-kbd-shadow", tokens.kbdShadow);
+    target.style.setProperty("--hb-chip-border", tokens.chipBorder);
+    target.style.setProperty("--hb-pin-idle", tokens.pinIdle);
+    target.style.setProperty("--hb-pin-active", tokens.pinActive);
+    target.style.setProperty("--hb-pin-active-bg", tokens.pinActiveBg);
   } else {
     for (const prop of SURFACE_MENU_VARS) {
       target.style.removeProperty(prop);

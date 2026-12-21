@@ -2,7 +2,7 @@
 // Copyright (c) 2026 googlyeyes47 (https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar)
 
 import type { RawBookmarkNode } from "../platform/adapter";
-import { ChromePlatformAdapter } from "../platform/chrome";
+import { ChromePlatformAdapter, EXT_POWER_LOCAL_KEY } from "../platform/chrome";
 import {
   extractHostname,
   firstGrapheme,
@@ -33,9 +33,19 @@ import type {
   UndoSnapshot,
 } from "../shared/types";
 import { HoverBarWasmEngine, type IndexableBookmark } from "../shared/wasm-client";
+import { ExtensionPowerController } from "./extension-power";
 
 const adapter = new ChromePlatformAdapter();
 const wasm = new HoverBarWasmEngine();
+let extStateRevision = 0;
+const extPower = new ExtensionPowerController({
+  adapter,
+  getSelfId: () => chrome.runtime.id,
+  getSettings: () => getSettings(),
+  onStateChanged: (permissionGranted) => {
+    scheduleExtensionsBroadcast(permissionGranted);
+  },
+});
 
 const PROTECTED_ROOT_IDS = new Set(["0", "1", "2", "3"]);
 const ALLOWED_DISPOSITIONS = new Set<OpenDisposition>([
@@ -593,6 +603,14 @@ chrome.bookmarks.onImportEnded.addListener(() => {
 // Keep cachedSettings in sync for external cross-device chrome.storage.sync changes (without 3x echo!)
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "sync" && areaName !== "local") return;
+  if (areaName === "local" && changes[EXT_POWER_LOCAL_KEY]) {
+    if (extPower.handleExternalPowerStorageChange(changes[EXT_POWER_LOCAL_KEY].newValue)) {
+      void adapter
+        .hasManagementPermission()
+        .then((granted) => scheduleExtensionsBroadcast(granted))
+        .catch(() => {});
+    }
+  }
   const changed = changes.hoverbar_settings_v1;
   if (!changed?.newValue) return;
   const next = sanitizeSettings(changed.newValue);
@@ -1283,7 +1301,16 @@ async function handleRequest(
       return { ok: true };
 
     case "OPEN_OPTIONS_SECTION": {
-      const allowedHashes = new Set(["#extensions", "#appearance", "#bookmarks", "#behavior"]);
+      const allowedHashes = new Set([
+        "#extensions",
+        "#extensions-general",
+        "#extensions-pinned",
+        "#extensions-profiles",
+        "#extensions-bridge",
+        "#appearance",
+        "#bookmarks",
+        "#behavior",
+      ]);
       const hash =
         typeof request.hash === "string" && allowedHashes.has(request.hash)
           ? request.hash
@@ -1336,6 +1363,7 @@ async function handleRequest(
         throw new Error("Extension is managed by policy and cannot be toggled");
       }
       await adapter.setExtensionEnabled(request.id, request.enabled);
+      await extPower.reconcileActiveProfileOnExternalChange().catch(() => {});
       scheduleExtensionsBroadcast(true);
       return { ok: true, id: request.id, enabled: request.enabled };
     }
@@ -1361,6 +1389,7 @@ async function handleRequest(
       const result = await adapter.uninstallExtension(request.id);
       if (result.uninstalled) {
         extIconCache.delete(request.id);
+        await extPower.handleExtensionUninstalled(request.id).catch(() => {});
         scheduleExtensionsBroadcast(true);
       }
       return { ok: true, ...result };
@@ -1453,13 +1482,79 @@ async function handleRequest(
       return merged;
     }
 
+    case "TOGGLE_PIN_EXTENSION":
+      return await extPower.togglePinExtension(request.id, request.pinned);
+
+    case "CLEAR_PINNED_EXTENSIONS":
+      return await extPower.clearPinnedExtensions();
+
+    case "REORDER_PINNED_EXTENSIONS":
+      return await extPower.reorderPinnedExtensions(request.orderedIds);
+
+    case "SET_EXTENSION_SHORTCUT":
+      return await extPower.setExtensionShortcut(request.id, request.chord, Boolean(request.force));
+
+    case "SAVE_EXTENSION_PROFILE":
+      return await extPower.saveExtensionProfile(request.profile);
+
+    case "DELETE_EXTENSION_PROFILE":
+      return await extPower.deleteExtensionProfile(request.profileId);
+
+    case "APPLY_EXTENSION_PROFILE":
+      return await extPower.applyExtensionProfile({
+        profileId: request.profileId,
+        preset: request.preset,
+      });
+
+    case "UNDO_EXTENSION_PROFILE":
+      return await extPower.undoExtensionProfile(request.undoId);
+
+    case "TRIGGER_EXTENSION_SHORTCUT": {
+      // Only allow the active tab inside the currently OS-focused window (or extension pages)
+      if (!isExtPage) {
+        if (sender.tab?.active !== true || typeof sender.tab.windowId !== "number") {
+          return {
+            ok: false,
+            triggered: false,
+            reason: "browser-not-focused",
+            error: "Shortcuts can only be triggered from the active tab or extension UI",
+          };
+        }
+        try {
+          const lastFocused = await chrome.windows.getLastFocused();
+          if (!lastFocused?.focused || lastFocused.id !== sender.tab.windowId) {
+            return {
+              ok: false,
+              triggered: false,
+              reason: "browser-not-focused",
+              error: "Shortcuts can only be triggered from the currently focused browser window",
+            };
+          }
+        } catch {
+          return {
+            ok: false,
+            triggered: false,
+            reason: "browser-not-focused",
+            error: "Could not verify focused browser window",
+          };
+        }
+      }
+      return await extPower.triggerExtensionShortcut(request.id, { delayMs: request.delayMs });
+    }
+
+    case "PING_NATIVE_BRIDGE":
+      if (!isExtPage) {
+        throw new Error("PING_NATIVE_BRIDGE is restricted to extension pages");
+      }
+      return await extPower.pingNativeBridge();
+
     default:
       throw new Error("Unknown Hover Bar request type");
   }
 }
 
 // ============================================================================
-// v1.6 Optional Management API State, Icon LRU Cache & Wakeup-Safe Listeners
+// v1.6–v1.7 Optional Management API State, Icon LRU Cache & Wakeup-Safe Listeners
 // ============================================================================
 
 const MAX_EXT_ICON_CACHE = 128;
@@ -1513,9 +1608,26 @@ async function getSelfIconBase64(): Promise<string | undefined> {
 
 async function buildExtensionsState(): Promise<ExtensionsStatePayload> {
   const selfId = chrome.runtime.id;
-  const permissionGranted = await adapter.hasManagementPermission();
+  const [permissionGranted, nativeBridgePermissionGranted, powerState, activeUndo] =
+    await Promise.all([
+      adapter.hasManagementPermission(),
+      adapter.hasNativeMessagingPermission(),
+      extPower.getPowerState(),
+      extPower.getActiveUndoSummary(),
+    ]);
+
   if (!permissionGranted) {
-    return { permissionGranted: false, selfId, items: [] };
+    return {
+      permissionGranted: false,
+      nativeBridgePermissionGranted,
+      selfId,
+      items: [],
+      pinnedExtensionIds: powerState.pinnedExtensionIds,
+      extensionShortcuts: powerState.extensionShortcuts,
+      extensionProfiles: powerState.extensionProfiles,
+      activeExtensionProfileId: powerState.activeExtensionProfileId,
+      activeUndo,
+    };
   }
 
   await wasm.initFromUrl(adapter.getWasmUrl()).catch(() => {});
@@ -1523,13 +1635,20 @@ async function buildExtensionsState(): Promise<ExtensionsStatePayload> {
     (ext) => ext.type === "extension",
   );
 
-  // Batch-rasterize uncached third-party extension icons via optional ephemeral offscreen document
-  const toRasterize: Array<{ id: string; url: string }> = [];
+  // Prioritize pinned extensions FIRST and slice to 96 BEFORE rasterizing so items 97+ are never negative-cached
+  const pinnedSet = new Set(powerState.pinnedExtensionIds);
+  const pinnedToRasterize: Array<{ id: string; url: string }> = [];
+  const otherToRasterize: Array<{ id: string; url: string }> = [];
   for (const ext of rawList) {
     if (ext.id !== selfId && ext.iconUrl && !hasCachedExtIcon(ext.id)) {
-      toRasterize.push({ id: ext.id, url: ext.iconUrl });
+      if (pinnedSet.has(ext.id)) {
+        pinnedToRasterize.push({ id: ext.id, url: ext.iconUrl });
+      } else {
+        otherToRasterize.push({ id: ext.id, url: ext.iconUrl });
+      }
     }
   }
+  const toRasterize = [...pinnedToRasterize, ...otherToRasterize].slice(0, 96);
   if (toRasterize.length > 0) {
     const rasterized = await adapter.rasterizeExtensionIcons(toRasterize);
     for (const req of toRasterize) {
@@ -1542,6 +1661,9 @@ async function buildExtensionsState(): Promise<ExtensionsStatePayload> {
   const items: InstalledExtensionInfo[] = rawList.map((ext) => {
     const isSelf = ext.id === selfId;
     const label = ext.shortName || ext.name || "Extension";
+    const shortcut = Object.hasOwn(powerState.extensionShortcuts, ext.id)
+      ? powerState.extensionShortcuts[ext.id]
+      : undefined;
     return {
       id: ext.id,
       name: ext.name,
@@ -1559,17 +1681,34 @@ async function buildExtensionsState(): Promise<ExtensionsStatePayload> {
       hue: wasm.hostnameHue(ext.id),
       monogram: firstGrapheme(label),
       iconBase64: isSelf ? selfIcon : getCachedExtIcon(ext.id),
+      pinned: !isSelf && pinnedSet.has(ext.id),
+      shortcut,
     };
   });
 
-  return { permissionGranted: true, selfId, items };
+  return {
+    permissionGranted: true,
+    nativeBridgePermissionGranted,
+    selfId,
+    items,
+    pinnedExtensionIds: powerState.pinnedExtensionIds,
+    extensionShortcuts: powerState.extensionShortcuts,
+    extensionProfiles: powerState.extensionProfiles,
+    activeExtensionProfileId: powerState.activeExtensionProfileId,
+    activeUndo,
+  };
 }
 
 function scheduleExtensionsBroadcast(permissionGranted: boolean): void {
   if (extBroadcastTimer !== null) clearTimeout(extBroadcastTimer);
   extBroadcastTimer = setTimeout(() => {
     extBroadcastTimer = null;
-    const msg: BgPushEvent = { type: "EXTENSIONS_UPDATED", permissionGranted };
+    extStateRevision += 1;
+    const msg: BgPushEvent = {
+      type: "EXTENSIONS_UPDATED",
+      permissionGranted,
+      revision: extStateRevision,
+    };
     void adapter.broadcastToTabs(msg);
     void chrome.runtime.sendMessage(msg).catch(() => {});
   }, 80);
@@ -1579,12 +1718,25 @@ function onManagementChanged(info?: chrome.management.ExtensionInfo): void {
   if (info?.id && extIconCache.get(info.id) === null) {
     extIconCache.delete(info.id);
   }
-  scheduleExtensionsBroadcast(true);
+  if (extPower.isBatchInFlight()) {
+    return;
+  }
+  void extPower
+    .reconcileActiveProfileOnExternalChange()
+    .catch(() => {})
+    .finally(() => {
+      scheduleExtensionsBroadcast(true);
+    });
 }
 
 function onManagementUninstalled(id: string): void {
   extIconCache.delete(id);
-  scheduleExtensionsBroadcast(true);
+  void extPower
+    .handleExtensionUninstalled(id)
+    .catch(() => {})
+    .finally(() => {
+      scheduleExtensionsBroadcast(true);
+    });
 }
 
 function attachManagementListeners(): void {
@@ -1619,6 +1771,11 @@ chrome.permissions?.onAdded?.addListener((perms) => {
   if (perms.permissions?.includes("management")) {
     attachManagementListeners();
     scheduleExtensionsBroadcast(true);
+  } else if (perms.permissions?.includes("nativeMessaging")) {
+    void adapter
+      .hasManagementPermission()
+      .then((granted) => scheduleExtensionsBroadcast(granted))
+      .catch(() => {});
   }
 });
 
@@ -1627,6 +1784,11 @@ chrome.permissions?.onRemoved?.addListener((perms) => {
     detachManagementListeners();
     extIconCache.clear();
     scheduleExtensionsBroadcast(false);
+  } else if (perms.permissions?.includes("nativeMessaging")) {
+    void adapter
+      .hasManagementPermission()
+      .then((granted) => scheduleExtensionsBroadcast(granted))
+      .catch(() => {});
   }
 });
 

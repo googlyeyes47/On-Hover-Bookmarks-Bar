@@ -1,3 +1,4 @@
+import { isSafeExtensionShortcut } from "./shortcuts";
 import type {
   AccentPreset,
   BarAlignment,
@@ -6,6 +7,11 @@ import type {
   DefaultClickAction,
   DensityMode,
   Depth3DMode,
+  ExtensionClickAction,
+  ExtensionPowerState,
+  ExtensionProfile,
+  ExtensionProfileIcon,
+  ExtensionProfileMode,
   ExtensionsSortMode,
   ExtensionsViewMode,
   ModifierKey,
@@ -28,6 +34,26 @@ import type {
 export const MAX_OPEN_ALL_TABS = 50;
 export const MAX_BOOKMARK_ALL_TABS = 100;
 export const MAX_THEME_IMPORT_BYTES = 256 * 1024;
+export const MAX_PINNED_EXTENSIONS = 24;
+export const MIN_PINNED_BAR_COUNT = 2;
+export const MAX_PINNED_BAR_COUNT = 12;
+export const MAX_EXTENSION_SHORTCUTS = 128;
+export const MAX_EXTENSION_PROFILES = 16;
+export const MAX_PROFILE_NAME_LEN = 48;
+export const MAX_PROFILE_EXTENSION_IDS = 128;
+export const EXTENSION_PROFILE_UNDO_TTL_MS = 5_000;
+export const EXTENSION_PROFILE_UNDO_GRACE_MS = 1_500;
+export const NATIVE_BRIDGE_HOST_NAME = "com.hoverbar.bridge";
+export const NATIVE_BRIDGE_TIMEOUT_MS = 2_500;
+export const NATIVE_TRIGGER_COOLDOWN_MS = 350;
+
+export const DEFAULT_EXTENSION_POWER_STATE: ExtensionPowerState = {
+  version: 1,
+  pinnedExtensionIds: [],
+  extensionShortcuts: {},
+  extensionProfiles: [],
+  activeExtensionProfileId: null,
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   // Reveal & Pinning
@@ -93,6 +119,12 @@ export const DEFAULT_SETTINGS: Settings = {
   extensionsViewMode: "list",
   extensionsShowDisabled: true,
   extensionsSortMode: "enabled-first",
+
+  // Extensions Power Features (v1.7)
+  showPinnedExtensionsOnBar: true,
+  pinnedBarMaxCount: 6,
+  extensionClickAction: "smart",
+  nativeBridgeEnabled: false,
 
   // Clicks, Tooltips & Search Behavior
   defaultClickAction: "current",
@@ -1126,6 +1158,30 @@ export function sanitizeSettings(raw: unknown): Settings {
         ? (input.extensionsSortMode as ExtensionsSortMode)
         : DEFAULT_SETTINGS.extensionsSortMode,
 
+    showPinnedExtensionsOnBar:
+      Object.hasOwn(input, "showPinnedExtensionsOnBar") &&
+      typeof input.showPinnedExtensionsOnBar === "boolean"
+        ? input.showPinnedExtensionsOnBar
+        : DEFAULT_SETTINGS.showPinnedExtensionsOnBar,
+    pinnedBarMaxCount: Object.hasOwn(input, "pinnedBarMaxCount")
+      ? clampInt(
+          input.pinnedBarMaxCount,
+          MIN_PINNED_BAR_COUNT,
+          MAX_PINNED_BAR_COUNT,
+          DEFAULT_SETTINGS.pinnedBarMaxCount,
+        )
+      : DEFAULT_SETTINGS.pinnedBarMaxCount,
+    extensionClickAction:
+      Object.hasOwn(input, "extensionClickAction") &&
+      typeof input.extensionClickAction === "string" &&
+      EXTENSION_CLICK_ACTIONS.has(input.extensionClickAction as ExtensionClickAction)
+        ? (input.extensionClickAction as ExtensionClickAction)
+        : DEFAULT_SETTINGS.extensionClickAction,
+    nativeBridgeEnabled:
+      Object.hasOwn(input, "nativeBridgeEnabled") && typeof input.nativeBridgeEnabled === "boolean"
+        ? input.nativeBridgeEnabled
+        : DEFAULT_SETTINGS.nativeBridgeEnabled,
+
     defaultClickAction:
       typeof input.defaultClickAction === "string" &&
       DEFAULT_CLICK_ACTIONS.has(input.defaultClickAction as DefaultClickAction)
@@ -1151,6 +1207,173 @@ export function sanitizeSettings(raw: unknown): Settings {
         : DEFAULT_SETTINGS.quickBookmarkMode,
 
     siteRules: plainSiteRules,
+  };
+}
+
+const EXTENSION_CLICK_ACTIONS = new Set<ExtensionClickAction>(["smart", "toggle", "options"]);
+const EXTENSION_PROFILE_MODES = new Set<ExtensionProfileMode>(["exact", "additive"]);
+export const EXTENSION_PROFILE_ICONS = new Set<ExtensionProfileIcon>([
+  "layers",
+  "code",
+  "briefcase",
+  "shield",
+  "sparkles",
+  "book",
+  "gamepad",
+  "palette",
+  "globe",
+  "zap",
+  "wrench",
+  "focus",
+]);
+const PROFILE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function sanitizeProfileName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0x20 && code !== 0x7f) {
+      out += raw[i];
+    }
+  }
+  return out.trim().slice(0, MAX_PROFILE_NAME_LEN);
+}
+
+/**
+ * Strictly sanitizes local `ExtensionPowerState` (`hoverbar_ext_power_v1`):
+ * prototype-pollution-safe, ID-validated, chord-validated, deduplicated, and capped.
+ */
+export function sanitizeExtensionPowerState(
+  raw: unknown,
+  target: "chrome" | "firefox" = "chrome",
+  selfId?: string,
+  ownHoverBarChords?: readonly string[],
+): ExtensionPowerState {
+  const input =
+    raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+
+  // 1. Pinned extension IDs (ordered, deduped, validated, capped at MAX_PINNED_EXTENSIONS)
+  const pinnedExtensionIds: string[] = [];
+  if (Object.hasOwn(input, "pinnedExtensionIds") && Array.isArray(input.pinnedExtensionIds)) {
+    const seen = new Set<string>();
+    for (const entry of input.pinnedExtensionIds) {
+      if (pinnedExtensionIds.length >= MAX_PINNED_EXTENSIONS) break;
+      if (typeof entry !== "string") continue;
+      const cleanId = entry.trim();
+      if (!isValidExtensionId(cleanId, target)) continue;
+      if (selfId && cleanId === selfId) continue;
+      if (seen.has(cleanId)) continue;
+      seen.add(cleanId);
+      pinnedExtensionIds.push(cleanId);
+    }
+  }
+
+  // 2. Per-extension shortcuts (Object.create(null), validated ID + safe chord, unique chords)
+  const shortcutsSafe: Record<string, string> = Object.create(null);
+  if (
+    Object.hasOwn(input, "extensionShortcuts") &&
+    input.extensionShortcuts &&
+    typeof input.extensionShortcuts === "object" &&
+    !Array.isArray(input.extensionShortcuts)
+  ) {
+    const usedChords = new Set<string>();
+    let count = 0;
+    for (const [k, v] of Object.entries(input.extensionShortcuts as Record<string, unknown>)) {
+      if (count >= MAX_EXTENSION_SHORTCUTS) break;
+      if (FORBIDDEN_KEYS.has(k) || !isValidExtensionId(k, target)) continue;
+      if (selfId && k === selfId) continue;
+      if (typeof v !== "string") continue;
+      const check = isSafeExtensionShortcut(v, ownHoverBarChords);
+      if (!check.safe) continue;
+      if (usedChords.has(check.chord.canonical)) continue;
+      usedChords.add(check.chord.canonical);
+      shortcutsSafe[k] = check.chord.canonical;
+      count++;
+    }
+  }
+  const extensionShortcuts: Record<string, string> = {};
+  for (const [k, v] of Object.entries(shortcutsSafe)) {
+    extensionShortcuts[k] = v;
+  }
+
+  // 3. Extension profiles (max MAX_EXTENSION_PROFILES, sanitized ID/name/icon/mode/extensionIds)
+  const extensionProfiles: ExtensionProfile[] = [];
+  const profileIds = new Set<string>();
+  const maxTimestamp = Date.now() + 60_000;
+  if (Object.hasOwn(input, "extensionProfiles") && Array.isArray(input.extensionProfiles)) {
+    for (const item of input.extensionProfiles) {
+      if (extensionProfiles.length >= MAX_EXTENSION_PROFILES) break;
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const rec = item as Record<string, unknown>;
+      const rawId = Object.hasOwn(rec, "id") && typeof rec.id === "string" ? rec.id.trim() : "";
+      if (!PROFILE_ID_RE.test(rawId) || FORBIDDEN_KEYS.has(rawId) || profileIds.has(rawId)) {
+        continue;
+      }
+      const name = Object.hasOwn(rec, "name") ? sanitizeProfileName(rec.name) : "";
+      if (!name) continue;
+      const rawIcon = Object.hasOwn(rec, "icon") && typeof rec.icon === "string" ? rec.icon : "";
+      const icon: ExtensionProfileIcon = EXTENSION_PROFILE_ICONS.has(
+        rawIcon as ExtensionProfileIcon,
+      )
+        ? (rawIcon as ExtensionProfileIcon)
+        : "layers";
+      const rawMode = Object.hasOwn(rec, "mode") && typeof rec.mode === "string" ? rec.mode : "";
+      const mode: ExtensionProfileMode = EXTENSION_PROFILE_MODES.has(
+        rawMode as ExtensionProfileMode,
+      )
+        ? (rawMode as ExtensionProfileMode)
+        : "exact";
+
+      const extensionIds: string[] = [];
+      if (Object.hasOwn(rec, "extensionIds") && Array.isArray(rec.extensionIds)) {
+        const seenExt = new Set<string>();
+        for (const extEntry of rec.extensionIds) {
+          if (extensionIds.length >= MAX_PROFILE_EXTENSION_IDS) break;
+          if (typeof extEntry !== "string") continue;
+          const cleanExtId = extEntry.trim();
+          if (!isValidExtensionId(cleanExtId, target)) continue;
+          if (selfId && cleanExtId === selfId) continue;
+          if (seenExt.has(cleanExtId)) continue;
+          seenExt.add(cleanExtId);
+          extensionIds.push(cleanExtId);
+        }
+      }
+
+      const createdAt = Object.hasOwn(rec, "createdAt")
+        ? clampInt(rec.createdAt, 0, maxTimestamp, Date.now())
+        : Date.now();
+      const updatedAt = Object.hasOwn(rec, "updatedAt")
+        ? clampInt(rec.updatedAt, 0, maxTimestamp, createdAt)
+        : createdAt;
+
+      profileIds.add(rawId);
+      extensionProfiles.push({
+        id: rawId,
+        name,
+        icon,
+        mode,
+        extensionIds,
+        createdAt,
+        updatedAt,
+      });
+    }
+  }
+
+  // 4. Active profile ID (must reference an existing sanitized profile)
+  const rawActiveId =
+    Object.hasOwn(input, "activeExtensionProfileId") &&
+    typeof input.activeExtensionProfileId === "string"
+      ? input.activeExtensionProfileId.trim()
+      : "";
+  const activeExtensionProfileId = rawActiveId && profileIds.has(rawActiveId) ? rawActiveId : null;
+
+  return {
+    version: 1,
+    pinnedExtensionIds,
+    extensionShortcuts,
+    extensionProfiles,
+    activeExtensionProfileId,
   };
 }
 

@@ -54,7 +54,7 @@ await build({
   format: "esm",
 });
 
-// 3. Extension pages: popup, options, welcome, offscreen (welcome.html loads content.js separately — zero duplication!)
+// 3. Extension pages: popup, options, welcome, offscreen (ESM code-splitting deduplicates shared modules across pages!)
 await build({
   ...common,
   entryPoints: {
@@ -65,6 +65,8 @@ await build({
   },
   outdir: outDir,
   format: "esm",
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
 });
 
 for (const [srcRel, dstRel] of [

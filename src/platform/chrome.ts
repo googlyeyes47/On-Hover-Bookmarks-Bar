@@ -3,16 +3,24 @@ import {
   isSafeHttpUrl,
   isValidExtensionId,
   MAX_OPEN_ALL_TABS,
+  NATIVE_BRIDGE_HOST_NAME,
+  NATIVE_BRIDGE_TIMEOUT_MS,
   normalizeThemeColor,
 } from "../shared/defaults";
+import type { ParsedShortcutChord } from "../shared/shortcuts";
 import type {
   BrowserThemeColors,
+  ExtensionPowerState,
+  ExtensionProfileUndoRecord,
   FrecencyRecord,
+  NativeBridgeDisplayServer,
+  NativeBridgePingResult,
   OpenDisposition,
   Settings,
   UndoSnapshot,
 } from "../shared/types";
 import type {
+  NativeBridgeTriggerResult,
   OpenUrlsResult,
   PlatformAdapter,
   RawBookmarkNode,
@@ -23,6 +31,8 @@ const SETTINGS_KEY = "hoverbar_settings_v1";
 const SETTINGS_META_KEY = "hoverbar_settings_saved_at_v1";
 const UNDO_SESSION_KEY = "hoverbar_undo_snapshots_v1";
 const FRECENCY_LOCAL_KEY = "hoverbar_frecency_v1";
+export const EXT_POWER_LOCAL_KEY = "hoverbar_ext_power_v1";
+const EXT_PROFILE_UNDO_SESSION_KEY = "hoverbar_ext_profile_undo_v1";
 const MAX_FAVICON_CACHE = 256;
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -575,6 +585,195 @@ export class ChromePlatformAdapter implements PlatformAdapter {
   async openExtensionsPage(tab: "extensions" | "shortcuts" = "extensions"): Promise<void> {
     const url = tab === "shortcuts" ? "chrome://extensions/shortcuts" : "chrome://extensions";
     await chrome.tabs.create({ url, active: true });
+  }
+
+  async loadExtensionPowerState(): Promise<Partial<ExtensionPowerState>> {
+    try {
+      const data = await chrome.storage.local.get(EXT_POWER_LOCAL_KEY);
+      const raw = data[EXT_POWER_LOCAL_KEY];
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        return raw as Partial<ExtensionPowerState>;
+      }
+    } catch {
+      // Ignore storage read failures
+    }
+    return {};
+  }
+
+  async saveExtensionPowerState(state: ExtensionPowerState): Promise<void> {
+    await chrome.storage.local.set({ [EXT_POWER_LOCAL_KEY]: state });
+  }
+
+  async loadExtensionProfileUndoRecords(): Promise<ExtensionProfileUndoRecord[]> {
+    try {
+      const storage = chrome.storage.session ?? chrome.storage.local;
+      const data = await storage.get(EXT_PROFILE_UNDO_SESSION_KEY);
+      const raw = data[EXT_PROFILE_UNDO_SESSION_KEY];
+      return Array.isArray(raw) ? (raw as ExtensionProfileUndoRecord[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async saveExtensionProfileUndoRecords(records: ExtensionProfileUndoRecord[]): Promise<void> {
+    try {
+      const storage = chrome.storage.session ?? chrome.storage.local;
+      await storage.set({ [EXT_PROFILE_UNDO_SESSION_KEY]: records });
+    } catch {
+      // Ignore session write failures
+    }
+  }
+
+  async getOwnCommandShortcuts(): Promise<string[]> {
+    try {
+      if (!chrome.commands?.getAll) return [];
+      const commands = await chrome.commands.getAll();
+      const out: string[] = [];
+      for (const cmd of commands) {
+        if (typeof cmd.shortcut === "string" && cmd.shortcut.trim().length > 0) {
+          out.push(cmd.shortcut.trim());
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  async hasNativeMessagingPermission(): Promise<boolean> {
+    try {
+      if (!chrome.permissions?.contains) return false;
+      return await chrome.permissions.contains({ permissions: ["nativeMessaging"] });
+    } catch {
+      return false;
+    }
+  }
+
+  private async sendNativeBridgeRaw(
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<{ ok: true; response: Record<string, unknown> } | { ok: false; error: string }> {
+    const granted = await this.hasNativeMessagingPermission();
+    if (!granted || typeof chrome.runtime?.sendNativeMessage !== "function") {
+      return { ok: false, error: "Optional nativeMessaging permission is not granted." };
+    }
+    return await new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: "Native bridge timed out." });
+      }, timeoutMs);
+
+      try {
+        chrome.runtime.sendNativeMessage(NATIVE_BRIDGE_HOST_NAME, payload, (resp: unknown) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const lastErr = chrome.runtime.lastError;
+          if (lastErr) {
+            resolve({ ok: false, error: lastErr.message || "Native bridge host not found." });
+            return;
+          }
+          if (!resp || typeof resp !== "object" || Array.isArray(resp)) {
+            resolve({ ok: false, error: "Invalid response from native bridge host." });
+            return;
+          }
+          resolve({ ok: true, response: resp as Record<string, unknown> });
+        });
+      } catch (err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+  }
+
+  async pingNativeBridge(timeoutMs = NATIVE_BRIDGE_TIMEOUT_MS): Promise<NativeBridgePingResult> {
+    const granted = await this.hasNativeMessagingPermission();
+    if (!granted) {
+      return {
+        connected: false,
+        permissionGranted: false,
+        errorCode: "PERMISSION_DENIED",
+        error: "Optional nativeMessaging permission is not granted.",
+      };
+    }
+    const started = Date.now();
+    const raw = await this.sendNativeBridgeRaw({ op: "ping" }, timeoutMs);
+    const latencyMs = Math.max(1, Date.now() - started);
+    if (!raw.ok) {
+      return {
+        connected: false,
+        permissionGranted: true,
+        latencyMs,
+        errorCode: raw.error.toLowerCase().includes("timed out") ? "TIMEOUT" : "HOST_NOT_FOUND",
+        error: raw.error,
+      };
+    }
+    const resp = raw.response;
+    const ok = resp.ok === true;
+    const platform =
+      resp.platform === "windows" || resp.platform === "macos" || resp.platform === "linux"
+        ? resp.platform
+        : undefined;
+    const displayServer =
+      resp.displayServer === "win32" ||
+      resp.displayServer === "cocoa" ||
+      resp.displayServer === "x11" ||
+      resp.displayServer === "wayland" ||
+      resp.displayServer === "headless"
+        ? (resp.displayServer as NativeBridgeDisplayServer)
+        : undefined;
+    const errorCode = typeof resp.errorCode === "string" ? resp.errorCode : undefined;
+    return {
+      connected: ok,
+      permissionGranted: true,
+      hostVersion: typeof resp.version === "string" ? resp.version : undefined,
+      platform,
+      displayServer,
+      accessibilityGranted:
+        typeof resp.accessibilityGranted === "boolean" ? resp.accessibilityGranted : undefined,
+      latencyMs,
+      errorCode,
+      error: ok ? undefined : errorCode || "Bridge ping failed.",
+    };
+  }
+
+  async triggerExtensionShortcut(
+    chord: ParsedShortcutChord,
+    timeoutMs = NATIVE_BRIDGE_TIMEOUT_MS,
+  ): Promise<NativeBridgeTriggerResult> {
+    const raw = await this.sendNativeBridgeRaw(
+      { op: "trigger_shortcut", shortcut: chord.canonical },
+      timeoutMs,
+    );
+    if (!raw.ok) {
+      const lower = raw.error.toLowerCase();
+      return {
+        ok: false,
+        errorCode: lower.includes("timed out")
+          ? "TIMEOUT"
+          : lower.includes("permission")
+            ? "PERMISSION_DENIED"
+            : "HOST_NOT_FOUND",
+        error: raw.error,
+      };
+    }
+    const resp = raw.response;
+    if (resp.ok === true) {
+      return { ok: true };
+    }
+    const errorCode = typeof resp.errorCode === "string" ? resp.errorCode : "DISPATCH_FAILED";
+    return {
+      ok: false,
+      errorCode,
+      error: errorCode,
+    };
   }
 }
 
