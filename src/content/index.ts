@@ -162,7 +162,7 @@ function bootstrap(): void {
     "dragover",
     (e: DragEvent) => {
       const types = e.dataTransfer?.types;
-      if (types && !types.includes("text/uri-list")) return;
+      if (types && !types.includes("text/uri-list") && !types.includes("text/x-moz-url")) return;
       intent.onPageLinkDragNearTop(e.clientY);
     },
     { passive: true },
@@ -176,7 +176,10 @@ function bootstrap(): void {
     const push = msg as BgPushEvent;
     switch (push.type) {
       case "BOOKMARKS_UPDATED":
-        ui?.markBookmarksDirty(push.revision);
+        ui?.markBookmarksDirty(push.revision, push.swEpoch);
+        break;
+      case "BOOKMARK_CLIPBOARD_UPDATED":
+        ui?.updateBookmarkClipboard(push.clipboard ?? null);
         break;
       case "SETTINGS_UPDATED":
         syncingFromRemote = true;

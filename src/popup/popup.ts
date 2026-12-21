@@ -1,6 +1,7 @@
 import {
   BROWSER_THEME_PRESET_MAP,
   extractHostname,
+  isBookmarkUpdateNewer,
   resolveClickDisposition,
   resolveSiteRuleDetailed,
   sanitizeAccentHex,
@@ -130,6 +131,19 @@ function folderSvg(): SVGSVGElement {
       },
     ],
     15,
+  );
+}
+
+function bookmarkManagerSvg(size = 11): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
+        },
+      },
+    ],
+    size,
   );
 }
 
@@ -468,6 +482,16 @@ async function initPopup(): Promise<void> {
 
     let currentSettings: Settings = init.settings;
     let currentBookmark = init.currentPageBookmark;
+    let activeFolderId = init.activeFolderId;
+    let activeFolderTitle = init.activeFolderTitle;
+    let lastBookmarkRevision = init.revision;
+    let lastBookmarkEpoch = init.swEpoch;
+    let bmRefreshSeq = 0;
+    let bmRefreshTimer: number | null = null;
+    let bmSyncPulseActive = false;
+    let bmSyncPulseTimer: number | null = null;
+    let foldersCache: FolderSummary[] | null = null;
+    let syncBookmarkUi: (() => void) | null = null;
 
     const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
     const syncAppearance = (settings: Settings) => {
@@ -800,17 +824,130 @@ async function initPopup(): Promise<void> {
       }
     };
 
-    const renderFolder = () => {
-      const current = folderStack.at(-1);
-      if (!current) return;
-      visibleRows = [];
-      selectedIdx = 0;
+    interface BookmarkFocusSnapshot {
+      wasInSearch: boolean;
+      focusedRowId?: string;
+      focusedRowIdx: number;
+      focusedCrumbBtnId?: string;
+      prevSelectedId?: string;
+    }
+
+    const captureBookmarkFocus = (): BookmarkFocusSnapshot => {
+      const activeEl = document.activeElement;
+      const wasInSearch = activeEl === searchInput;
+      let focusedRowId: string | undefined;
+      let focusedRowIdx = -1;
+      let focusedCrumbBtnId: string | undefined;
+
+      if (activeEl instanceof HTMLElement) {
+        if (listEl.contains(activeEl)) {
+          const rowEl = activeEl.closest<HTMLElement>(".row[data-id]");
+          if (rowEl) {
+            focusedRowId = rowEl.dataset.id;
+            focusedRowIdx = visibleRows.findIndex((r) => r.el === rowEl);
+          }
+        } else if (crumbEl.contains(activeEl) && activeEl.id) {
+          focusedCrumbBtnId = activeEl.id;
+        }
+      }
+
+      const prevSelectedId = visibleRows[selectedIdx]?.el.dataset.id;
+      return { wasInSearch, focusedRowId, focusedRowIdx, focusedCrumbBtnId, prevSelectedId };
+    };
+
+    const resolveTargetSelectedIdx = (
+      ids: readonly string[],
+      snap: BookmarkFocusSnapshot,
+      isRefresh: boolean,
+    ): number => {
+      if (ids.length === 0) return 0;
+      if (isRefresh && snap.focusedRowId) {
+        const idx = ids.indexOf(snap.focusedRowId);
+        if (idx >= 0) return idx;
+        if (snap.focusedRowIdx >= 0) return Math.min(snap.focusedRowIdx, ids.length - 1);
+      }
+      if (isRefresh && snap.prevSelectedId) {
+        const idx = ids.indexOf(snap.prevSelectedId);
+        if (idx >= 0) return idx;
+      }
+      return 0;
+    };
+
+    const restoreBookmarkFocus = (snap: BookmarkFocusSnapshot, isRefresh: boolean) => {
+      if (snap.focusedRowId) {
+        if (isRefresh) {
+          const nextRow = listEl.querySelector<HTMLElement>(
+            `.row[data-id="${CSS.escape(snap.focusedRowId)}"]`,
+          );
+          if (nextRow) {
+            nextRow.focus({ preventScroll: true });
+            return;
+          }
+          if (visibleRows.length > 0) {
+            const fallbackIdx =
+              snap.focusedRowIdx >= 0 ? Math.min(snap.focusedRowIdx, visibleRows.length - 1) : 0;
+            visibleRows[fallbackIdx]?.el.focus({ preventScroll: true });
+            return;
+          }
+        } else if (visibleRows.length > 0) {
+          visibleRows[0]?.el.focus({ preventScroll: true });
+          return;
+        }
+        searchInput.focus();
+        return;
+      }
+
+      if (snap.focusedCrumbBtnId) {
+        const nextBtn = crumbEl.querySelector<HTMLElement>(
+          `#${CSS.escape(snap.focusedCrumbBtnId)}`,
+        );
+        if (nextBtn) {
+          nextBtn.focus({ preventScroll: true });
+          return;
+        }
+        const mgrBtn = crumbEl.querySelector<HTMLElement>("#hb-popup-bm-manager-btn");
+        (mgrBtn ?? searchInput).focus();
+        return;
+      }
+
+      if (snap.wasInSearch && document.activeElement !== searchInput) {
+        searchInput.focus();
+      }
+    };
+
+    const updateSyncCueDom = () => {
+      const cue = crumbEl.querySelector<HTMLElement>(".bm-sync-cue");
+      if (!cue) return;
+      cue.dataset.synced = String(bmSyncPulseActive);
+      cue.title = bmSyncPulseActive
+        ? "Synced with Chrome Bookmarks"
+        : "2-way live sync with Chrome Bookmarks";
+    };
+
+    const triggerBmSyncCue = () => {
+      bmSyncPulseActive = true;
+      if (bmSyncPulseTimer !== null) {
+        window.clearTimeout(bmSyncPulseTimer);
+      }
+      updateSyncCueDom();
+      bmSyncPulseTimer = window.setTimeout(() => {
+        bmSyncPulseTimer = null;
+        bmSyncPulseActive = false;
+        updateSyncCueDom();
+      }, 1600);
+    };
+
+    const renderBookmarksCrumb = (titleText: string, showBack: boolean, folderId: string) => {
       crumbEl.classList.remove("ext-crumb");
+      crumbEl.classList.add("bm-crumb");
       clearNode(crumbEl);
-      if (folderStack.length > 1) {
-        crumbEl.appendChild(
+
+      const mainWrap = el("div", { className: "bm-crumb-main" });
+      if (showBack) {
+        mainWrap.appendChild(
           el("button", {
-            className: "btn-small",
+            id: "hb-popup-bm-back-btn",
+            className: "btn-small bm-crumb-back",
             type: "button",
             text: "← Back",
             on: {
@@ -822,20 +959,80 @@ async function initPopup(): Promise<void> {
           }),
         );
       }
-      crumbEl.appendChild(el("span", { text: current.title }));
+      mainWrap.appendChild(
+        el("span", {
+          className: "bm-crumb-title",
+          text: titleText,
+          title: titleText,
+        }),
+      );
+
+      const syncCue = el(
+        "span",
+        {
+          className: "bm-sync-cue",
+          title: bmSyncPulseActive
+            ? "Synced with Chrome Bookmarks"
+            : "2-way live sync with Chrome Bookmarks",
+          dataset: { synced: String(bmSyncPulseActive) },
+        },
+        el("span", { className: "bm-sync-dot", attrs: { "aria-hidden": "true" } }),
+        el("span", { className: "bm-sync-label", text: "Live" }),
+      );
+
+      const managerBtn = el(
+        "button",
+        {
+          id: "hb-popup-bm-manager-btn",
+          className: "btn-small bm-manager-btn",
+          type: "button",
+          title: "Open Chrome Bookmark Manager (chrome://bookmarks)",
+          on: {
+            click: async () => {
+              try {
+                await sendBg({ type: "OPEN_BOOKMARK_MANAGER", folderId });
+                window.close();
+              } catch {
+                // Ignore transient RPC failure
+              }
+            },
+          },
+        },
+        bookmarkManagerSvg(11),
+        el("span", { text: "Bookmark Manager" }),
+      );
+
+      crumbEl.appendChild(mainWrap);
+      crumbEl.appendChild(el("div", { className: "bm-crumb-actions" }, syncCue, managerBtn));
+    };
+
+    const renderFolder = (isRefresh = false) => {
+      const current = folderStack.at(-1);
+      if (!current) return;
+      const focusSnap = captureBookmarkFocus();
+      const items = current.items.filter((i) => i.type !== "separator");
+      const targetSelectedIdx = resolveTargetSelectedIdx(
+        items.map((item) => item.id),
+        focusSnap,
+        isRefresh,
+      );
+
+      visibleRows = [];
+      selectedIdx = targetSelectedIdx;
+      renderBookmarksCrumb(current.title, folderStack.length > 1, current.id);
 
       clearNode(listEl);
-      const items = current.items.filter((i) => i.type !== "separator");
       if (items.length === 0) {
         listEl.appendChild(el("div", { className: "empty", text: "This folder is empty." }));
         syncActiveDescendant();
+        restoreBookmarkFocus(focusSnap, isRefresh);
         return;
       }
 
       for (const item of items) {
         const isFolder = item.type === "folder";
         const rowIdx = visibleRows.length;
-        const isSelected = rowIdx === 0;
+        const isSelected = rowIdx === targetSelectedIdx;
         const childCount = isFolder
           ? (item.children ?? []).filter((c) => c.type !== "separator").length
           : 0;
@@ -848,7 +1045,7 @@ async function initPopup(): Promise<void> {
             type: "button",
             title: item.url ?? item.title,
             attrs: { role: "option", "aria-selected": String(isSelected) },
-            dataset: { selected: String(isSelected) },
+            dataset: { selected: String(isSelected), id: item.id },
           },
           isFolder
             ? el("span", { className: "row-icon" }, folderSvg())
@@ -902,9 +1099,10 @@ async function initPopup(): Promise<void> {
         listEl.appendChild(row);
       }
       syncActiveDescendant();
+      restoreBookmarkFocus(focusSnap, isRefresh);
     };
 
-    const renderSearch = async (query: string) => {
+    const renderSearch = async (query: string, isRefresh = false) => {
       const seq = ++searchSeq;
       try {
         const hits = await sendBg<SearchResultItem[]>({
@@ -915,25 +1113,31 @@ async function initPopup(): Promise<void> {
         if (activeMode !== "bookmarks" || seq !== searchSeq || searchInput.value.trim() !== query) {
           return;
         }
+        const focusSnap = captureBookmarkFocus();
+        const targetSelectedIdx = resolveTargetSelectedIdx(
+          hits.map((hit) => hit.id),
+          focusSnap,
+          isRefresh,
+        );
         visibleRows = [];
-        selectedIdx = 0;
-        crumbEl.classList.remove("ext-crumb");
-        clearNode(crumbEl);
-        crumbEl.appendChild(
-          el("span", {
-            text: `${hits.length} ${hits.length === 1 ? "result" : "results"} for "${query}"`,
-          }),
+        selectedIdx = targetSelectedIdx;
+        const currentFolderId = folderStack.at(-1)?.id ?? activeFolderId;
+        renderBookmarksCrumb(
+          `${hits.length} ${hits.length === 1 ? "result" : "results"} for "${query}"`,
+          false,
+          currentFolderId,
         );
         clearNode(listEl);
 
         if (hits.length === 0) {
           listEl.appendChild(el("div", { className: "empty", text: "No matching bookmarks." }));
           syncActiveDescendant();
+          restoreBookmarkFocus(focusSnap, isRefresh);
           return;
         }
         for (const hit of hits) {
           const rowIdx = visibleRows.length;
-          const isSelected = rowIdx === 0;
+          const isSelected = rowIdx === targetSelectedIdx;
           const titleSpan = el("span", { className: "row-title" });
           appendMatchText(titleSpan, hit.title, hit.titleMatches, query);
 
@@ -952,7 +1156,7 @@ async function initPopup(): Promise<void> {
               type: "button",
               title: hit.url,
               attrs: { role: "option", "aria-selected": String(isSelected) },
-              dataset: { selected: String(isSelected) },
+              dataset: { selected: String(isSelected), id: hit.id },
             },
             faviconNode(hit.faviconData, hit.monogram, hit.hue),
             el("span", { className: "row-text" }, titleSpan, subSpan),
@@ -978,6 +1182,7 @@ async function initPopup(): Promise<void> {
           listEl.appendChild(row);
         }
         syncActiveDescendant();
+        restoreBookmarkFocus(focusSnap, isRefresh);
       } catch {
         // Ignore stale error
       }
@@ -1331,6 +1536,7 @@ async function initPopup(): Promise<void> {
 
       visibleRows = [];
       selectedIdx = 0;
+      crumbEl.classList.remove("bm-crumb");
       clearNode(crumbEl);
       clearNode(listEl);
       renderProfilesStrip();
@@ -1881,12 +2087,27 @@ async function initPopup(): Promise<void> {
       }
     });
 
-    const refreshBookmarksView = async () => {
+    const refreshBookmarksView = async (fromLivePush = false) => {
+      if (bmRefreshTimer !== null) {
+        window.clearTimeout(bmRefreshTimer);
+        bmRefreshTimer = null;
+      }
+      const seq = ++bmRefreshSeq;
       try {
         const refreshed = await sendBg<InitStatePayload>({
           type: "GET_INIT_STATE",
           pageUrl: tabUrl,
         });
+        if (seq !== bmRefreshSeq) return;
+
+        lastBookmarkRevision = refreshed.revision;
+        lastBookmarkEpoch = refreshed.swEpoch;
+        activeFolderId = refreshed.activeFolderId;
+        activeFolderTitle = refreshed.activeFolderTitle;
+        currentBookmark = refreshed.currentPageBookmark;
+        foldersCache = null;
+        syncBookmarkUi?.();
+
         folderStack[0] = {
           id: refreshed.activeFolderId,
           title: refreshed.activeFolderTitle,
@@ -1906,16 +2127,34 @@ async function initPopup(): Promise<void> {
         }
         folderStack.length = validDepth;
 
+        if (fromLivePush) {
+          triggerBmSyncCue();
+        }
+
         if (activeMode !== "bookmarks") return;
         const q = searchInput.value.trim();
         if (q) {
-          void renderSearch(q);
+          if (timer !== null) {
+            window.clearTimeout(timer);
+            timer = null;
+          }
+          void renderSearch(q, true);
         } else {
-          renderFolder();
+          renderFolder(true);
         }
       } catch {
         // Ignore transient refresh failure
       }
+    };
+
+    const scheduleBookmarksRefresh = (fromLivePush = true) => {
+      if (bmRefreshTimer !== null) {
+        window.clearTimeout(bmRefreshTimer);
+      }
+      bmRefreshTimer = window.setTimeout(() => {
+        bmRefreshTimer = null;
+        void refreshBookmarksView(fromLivePush);
+      }, 40);
     };
 
     let timer: number | null = null;
@@ -2335,7 +2574,6 @@ async function initPopup(): Promise<void> {
 
       // 2. Bookmark / Edit Current Page Button + Inline Quick Bookmark Editor
       let bookmarkBusy = false;
-      let foldersCache: FolderSummary[] | null = null;
 
       const bmEditor = el("form", {
         id: "hb-pop-bm-editor",
@@ -2354,6 +2592,9 @@ async function initPopup(): Promise<void> {
       let bmEditorOpen = false;
 
       const setBmEditorOpen = (open: boolean) => {
+        if (!open && bmEditor.contains(document.activeElement)) {
+          bookmarkBtn.focus();
+        }
         bmEditorOpen = open;
         bmEditorCollapse.inert = !open;
         bmEditorCollapse.dataset.open = String(open);
@@ -2405,7 +2646,7 @@ async function initPopup(): Promise<void> {
         type: "button",
       });
 
-      const syncBookmarkUi = () => {
+      const syncBookmarkUiLocal = () => {
         const isBookmarked = currentBookmark !== null;
         bookmarkBtn.textContent = isBookmarked ? "★ Edit Bookmark" : "☆ Bookmark Page";
         bookmarkBtn.classList.toggle("is-active", isBookmarked);
@@ -2418,11 +2659,12 @@ async function initPopup(): Promise<void> {
           setBmEditorOpen(false);
           bookmarkBtn.removeAttribute("aria-controls");
           bookmarkBtn.removeAttribute("aria-expanded");
-          bookmarkBtn.title = `Save this page to ${init.activeFolderTitle}`;
+          bookmarkBtn.title = `Save this page to ${activeFolderTitle}`;
         }
         bmSaveBtn.disabled = bookmarkBusy;
         bmRemoveBtn.disabled = bookmarkBusy;
       };
+      syncBookmarkUi = syncBookmarkUiLocal;
 
       const populateFoldersSelect = async (selectedParentId: string) => {
         if (!foldersCache) {
@@ -2449,7 +2691,7 @@ async function initPopup(): Promise<void> {
         if (!hasSelected && selectedParentId) {
           bmFolderSelect.appendChild(
             el("option", {
-              text: init.activeFolderTitle || "Current Folder",
+              text: activeFolderTitle || "Current Folder",
               attrs: { value: selectedParentId },
             }),
           );
@@ -2457,39 +2699,39 @@ async function initPopup(): Promise<void> {
         bmFolderSelect.value = selectedParentId;
       };
 
-      syncBookmarkUi();
+      syncBookmarkUiLocal();
 
       bookmarkBtn.addEventListener("click", async () => {
         if (bookmarkBusy) return;
         if (!currentBookmark) {
           bookmarkBusy = true;
-          syncBookmarkUi();
+          syncBookmarkUiLocal();
           try {
             const created = await sendBg<BookmarkNode>({
               type: "CREATE_BOOKMARK",
               title: tabTitle || hostname || tabUrl,
               url: tabUrl,
-              parentId: init.activeFolderId,
+              parentId: activeFolderId,
             });
             currentBookmark = {
               id: created.id,
               title: created.title,
               url: created.url ?? tabUrl,
-              parentId: created.parentId || init.activeFolderId,
+              parentId: created.parentId || activeFolderId,
             };
             void refreshBookmarksView();
           } catch {
             // Ignore transient failure
           } finally {
             bookmarkBusy = false;
-            syncBookmarkUi();
+            syncBookmarkUiLocal();
           }
           return;
         }
 
         const opening = !bmEditorOpen;
         setBmEditorOpen(opening);
-        syncBookmarkUi();
+        syncBookmarkUiLocal();
         if (opening) {
           bmTitleInput.value = currentBookmark.title;
           await populateFoldersSelect(currentBookmark.parentId);
@@ -2505,7 +2747,7 @@ async function initPopup(): Promise<void> {
           e.preventDefault();
           e.stopPropagation();
           setBmEditorOpen(false);
-          syncBookmarkUi();
+          syncBookmarkUiLocal();
           bookmarkBtn.focus();
         }
       });
@@ -2517,7 +2759,7 @@ async function initPopup(): Promise<void> {
         const nextTitle = bmTitleInput.value.trim();
         const nextParentId = bmFolderSelect.value || targetBookmark.parentId;
         bookmarkBusy = true;
-        syncBookmarkUi();
+        syncBookmarkUiLocal();
         try {
           if (nextTitle !== targetBookmark.title) {
             await sendBg<BookmarkNode>({
@@ -2544,7 +2786,7 @@ async function initPopup(): Promise<void> {
           // Ignore transient failure
         } finally {
           bookmarkBusy = false;
-          syncBookmarkUi();
+          syncBookmarkUiLocal();
           bookmarkBtn.focus();
         }
       });
@@ -2553,7 +2795,7 @@ async function initPopup(): Promise<void> {
         if (bookmarkBusy || !currentBookmark) return;
         const targetId = currentBookmark.id;
         bookmarkBusy = true;
-        syncBookmarkUi();
+        syncBookmarkUiLocal();
         try {
           await sendBg<{ ok: boolean }>({ type: "DELETE_BOOKMARK", id: targetId });
           currentBookmark = null;
@@ -2563,7 +2805,7 @@ async function initPopup(): Promise<void> {
           // Ignore transient failure
         } finally {
           bookmarkBusy = false;
-          syncBookmarkUi();
+          syncBookmarkUiLocal();
           bookmarkBtn.focus();
         }
       });
@@ -2696,7 +2938,14 @@ async function initPopup(): Promise<void> {
     const handleRuntimeMessage = (message: unknown) => {
       if (!message || typeof message !== "object") return;
       const ev = message as BgPushEvent;
-      if (ev.type === "EXTENSIONS_UPDATED") {
+      if (ev.type === "BOOKMARKS_UPDATED") {
+        if (
+          !isBookmarkUpdateNewer(ev.revision, ev.swEpoch, lastBookmarkRevision, lastBookmarkEpoch)
+        ) {
+          return;
+        }
+        scheduleBookmarksRefresh(true);
+      } else if (ev.type === "EXTENSIONS_UPDATED") {
         extensionsPermissionGranted = Boolean(ev.permissionGranted);
         if (!extensionsPermissionGranted) {
           extensionsItems = [];
@@ -2711,11 +2960,20 @@ async function initPopup(): Promise<void> {
           void loadExtensionsState(true);
         }
       } else if (ev.type === "SETTINGS_UPDATED" && ev.settings) {
+        const prevRootFolderId = currentSettings.rootFolderId;
+        const prevShowFolderBadges = currentSettings.showFolderBadges;
         currentSettings = ev.settings;
         syncAppearance(currentSettings);
         for (const fn of drawerSyncFns) fn(currentSettings);
         if (activeMode === "extensions") {
           renderExtensions();
+        } else if (prevRootFolderId !== currentSettings.rootFolderId) {
+          void refreshBookmarksView();
+        } else if (
+          prevShowFolderBadges !== currentSettings.showFolderBadges &&
+          !searchInput.value.trim()
+        ) {
+          renderFolder(true);
         }
       }
     };
@@ -2725,6 +2983,18 @@ async function initPopup(): Promise<void> {
       "pagehide",
       () => {
         clearToastTimer();
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        if (bmRefreshTimer !== null) {
+          window.clearTimeout(bmRefreshTimer);
+          bmRefreshTimer = null;
+        }
+        if (bmSyncPulseTimer !== null) {
+          window.clearTimeout(bmSyncPulseTimer);
+          bmSyncPulseTimer = null;
+        }
         chrome.permissions?.onAdded?.removeListener(handlePermissionsAdded);
         chrome.permissions?.onRemoved?.removeListener(handlePermissionsRemoved);
         chrome.runtime.onMessage.removeListener(handleRuntimeMessage);

@@ -3069,6 +3069,44 @@ input.switch:focus-visible {
 }
 
 /* ============================================================================
+   v1.8 Chrome Bookmarks Bar 2-Way Live Sync Banner
+   ============================================================================ */
+.bm-sync-banner {
+  border-color: var(--ext-ok-border);
+}
+
+.bm-sync-pill {
+  background: var(--ext-ok-soft);
+  color: var(--ext-ok-text);
+  border-color: var(--ext-ok-border);
+}
+
+.bm-sync-dot {
+  background: var(--ext-ok-dot);
+  box-shadow: 0 0 0 2px var(--ext-ok-soft);
+}
+
+.bm-sync-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bm-sync-meta {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-sync-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+/* ============================================================================
    Workspaces & Folders Picker
    ============================================================================ */
 .ws-toolbar {
@@ -3340,6 +3378,18 @@ kbd {
   border-color: var(--danger);
 }
 
+.bm-sync-banner .btn:not(.btn-primary) {
+  border-color: var(--control-border);
+}
+
+.bm-sync-banner .btn:not(.btn-primary):hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.bm-sync-banner .btn[hidden] {
+  display: none;
+}
+
 /* Live Status Toast (with optional interactive Undo button) */
 .status {
   position: fixed;
@@ -3521,6 +3571,7 @@ kbd {
 /* ============================================================================
    Accessibility: Reduced Motion & Studio Motion Off
    ============================================================================ */
+:root[data-motion="off"] .bm-sync-banner,
 :root[data-motion="off"] .ext-subtab-btn,
 :root[data-motion="off"] .ext-manage-row,
 :root[data-motion="off"] .ext-pin-star-btn,
@@ -3553,7 +3604,9 @@ kbd {
   .accent-swatch svg,
   .row-icon-well,
   .ext-perm-banner,
+  .bm-sync-banner,
   .ext-perm-pill,
+  .bm-sync-pill,
   .ext-subtab-btn,
   .ext-manage-row,
   .ext-pin-star-btn,
@@ -3642,6 +3695,7 @@ kbd {
   .rule-item,
   .right-icons-toolbar,
   .ext-perm-banner,
+  .bm-sync-banner,
   .ext-subtabs,
   .ext-perm-gate,
   .ext-summary-strip,
@@ -3673,6 +3727,7 @@ kbd {
   }
 
   .ext-perm-pill,
+  .bm-sync-pill,
   .ext-perm-pill[data-state="granted"],
   .ext-perm-pill[data-state="required"],
   .ext-perm-pill[data-state="idle"],
@@ -3686,8 +3741,11 @@ kbd {
   }
 
   .ext-perm-pill[data-state="granted"] .ext-perm-dot,
+  .bm-sync-dot,
   .ext-bridge-dot[data-status="connected"] {
+    forced-color-adjust: none;
     background: Highlight;
+    box-shadow: none;
   }
 
   .ext-perm-pill[data-state="required"] .ext-perm-dot,

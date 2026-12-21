@@ -76,8 +76,9 @@ fn e2e_ping_returns_valid_six_key_framed_json() {
     let frames = decode_frames(&stdout);
     assert_eq!(frames.len(), 1);
     let json = &frames[0];
+    let ver = env!("CARGO_PKG_VERSION");
     assert!(json.contains(r#""ok":true"#), "got {json}");
-    assert!(json.contains(r#""version":"1.7.0""#), "got {json}");
+    assert!(json.contains(&format!(r#""version":"{ver}""#)), "got {json}");
     assert!(json.contains(r#""platform":"#), "got {json}");
     assert!(json.contains(r#""displayServer":"#), "got {json}");
     assert!(json.contains(r#""accessibilityGranted":"#), "got {json}");
@@ -134,13 +135,18 @@ fn e2e_linux_wayland_env_reports_wayland_unsupported() {
     assert_eq!(code, 0);
     let frames = decode_frames(&stdout);
     assert_eq!(frames.len(), 2);
+    let ver = env!("CARGO_PKG_VERSION");
     assert_eq!(
         frames[0],
-        r#"{"ok":true,"version":"1.7.0","platform":"linux","displayServer":"wayland","accessibilityGranted":true,"errorCode":null}"#
+        format!(
+            r#"{{"ok":true,"version":"{ver}","platform":"linux","displayServer":"wayland","accessibilityGranted":true,"errorCode":null}}"#
+        )
     );
     assert_eq!(
         frames[1],
-        r#"{"ok":false,"version":"1.7.0","platform":"linux","displayServer":"wayland","accessibilityGranted":true,"errorCode":"WAYLAND_UNSUPPORTED"}"#
+        format!(
+            r#"{{"ok":false,"version":"{ver}","platform":"linux","displayServer":"wayland","accessibilityGranted":true,"errorCode":"WAYLAND_UNSUPPORTED"}}"#
+        )
     );
 }
 
@@ -164,13 +170,18 @@ fn e2e_linux_headless_env_reports_display_unavailable() {
     assert_eq!(code, 0);
     let frames = decode_frames(&stdout);
     assert_eq!(frames.len(), 2);
+    let ver = env!("CARGO_PKG_VERSION");
     assert_eq!(
         frames[0],
-        r#"{"ok":true,"version":"1.7.0","platform":"linux","displayServer":"headless","accessibilityGranted":true,"errorCode":null}"#
+        format!(
+            r#"{{"ok":true,"version":"{ver}","platform":"linux","displayServer":"headless","accessibilityGranted":true,"errorCode":null}}"#
+        )
     );
     assert_eq!(
         frames[1],
-        r#"{"ok":false,"version":"1.7.0","platform":"linux","displayServer":"headless","accessibilityGranted":true,"errorCode":"DISPLAY_UNAVAILABLE"}"#
+        format!(
+            r#"{{"ok":false,"version":"{ver}","platform":"linux","displayServer":"headless","accessibilityGranted":true,"errorCode":"DISPLAY_UNAVAILABLE"}}"#
+        )
     );
 }
 

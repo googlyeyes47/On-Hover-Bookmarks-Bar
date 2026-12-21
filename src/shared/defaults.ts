@@ -1441,3 +1441,80 @@ export function firstGrapheme(text: string): string {
   const chars = Array.from(trimmed);
   return (chars[0] ?? "•").toUpperCase();
 }
+
+export const MAX_CLIPBOARD_NODES = 500;
+export const MAX_CLIPBOARD_DEPTH = 32;
+export const MAX_CLIPBOARD_BYTES = 256 * 1024;
+
+function stripControlChars(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (
+      code < 0x20 ||
+      code === 0x7f ||
+      (code >= 0x80 && code <= 0x9f) ||
+      code === 0x061c ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      continue;
+    }
+    out += input[i];
+  }
+  return out;
+}
+
+/**
+ * Formats a bookmark URL cleanly for the Chrome-native-style Shadow DOM tooltip:
+ * - Strips redundant `https://` scheme (preserves `http://` as an unencrypted indicator).
+ * - Strips bare root trailing `/`.
+ * - Soft-decodes UTF-8 paths safely and strips control + BiDi spoofing characters.
+ * - Surrogate-pair-safe smart middle-truncation over `maxChars` so trailing IDs/filenames stay legible.
+ */
+export function formatTooltipUrl(rawUrl: string, maxChars = 96): string {
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  let display: string;
+  try {
+    const parsed = new URL(trimmed);
+    const scheme = parsed.protocol === "https:" ? "" : `${parsed.protocol}//`;
+    let path = parsed.pathname;
+    try {
+      path = decodeURI(path);
+    } catch {
+      // Keep original encoded pathname on malformed escape sequences
+    }
+    const isBareRoot = path === "/" && parsed.search === "" && parsed.hash === "";
+    display = stripControlChars(
+      `${scheme}${parsed.host}${isBareRoot ? "" : path}${parsed.search}${parsed.hash}`,
+    );
+  } catch {
+    display = stripControlChars(trimmed);
+  }
+  const limit = Math.max(24, Math.floor(maxChars));
+  const chars = Array.from(display);
+  if (chars.length <= limit) return display;
+  const tailLen = Math.min(32, Math.max(12, Math.floor(limit * 0.34)));
+  const headLen = Math.max(10, limit - tailLen - 1);
+  return `${chars.slice(0, headLen).join("")}…${chars.slice(-tailLen).join("")}`;
+}
+
+/**
+ * Determines whether an incoming BOOKMARKS_UPDATED push supersedes the client's applied state.
+ * Accepts updates whenever the MV3 service worker restarted (`swEpoch` changed) or revision grew.
+ */
+export function isBookmarkUpdateNewer(
+  incomingRevision: number,
+  incomingEpoch: string | undefined,
+  currentRevision: number,
+  currentEpoch: string | undefined,
+): boolean {
+  if (incomingEpoch && currentEpoch && incomingEpoch !== currentEpoch) {
+    return true;
+  }
+  return incomingRevision > currentRevision;
+}

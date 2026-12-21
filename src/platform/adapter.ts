@@ -1,5 +1,6 @@
 import type { ParsedShortcutChord } from "../shared/shortcuts";
 import type {
+  BookmarkClipboardEntry,
   BrowserThemeColors,
   ExtensionPowerState,
   ExtensionProfileUndoRecord,
@@ -17,6 +18,7 @@ export interface RawBookmarkNode {
   title: string;
   url?: string;
   type?: "bookmark" | "folder" | "separator";
+  folderType?: string;
   children?: RawBookmarkNode[];
 }
 
@@ -80,6 +82,8 @@ export interface PlatformAdapter {
   saveSettings(settings: Settings): Promise<void>;
   loadUndoSnapshots(): Promise<UndoSnapshot[]>;
   saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<void>;
+  loadBookmarkClipboard(): Promise<BookmarkClipboardEntry | null>;
+  saveBookmarkClipboard(entry: BookmarkClipboardEntry | null): Promise<void>;
   loadFrecency(): Promise<Record<string, FrecencyRecord>>;
   saveFrecency(records: Record<string, FrecencyRecord>): Promise<void>;
   loadExtensionPowerState(): Promise<Partial<ExtensionPowerState>>;
@@ -106,9 +110,11 @@ export interface PlatformAdapter {
   ): Promise<Record<string, string>>;
   openExtensionOptions(url: string): Promise<void>;
   openExtensionDetails(id: string): Promise<void>;
+  openSelfExtensionDetails(): Promise<void>;
   openExtensionsPage(tab?: "extensions" | "shortcuts"): Promise<void>;
+  openBookmarkManager(folderId?: string): Promise<void>;
   openUrl(url: string, disposition: OpenDisposition, tabId?: number): Promise<void>;
-  openUrls(urls: string[], inNewWindow?: boolean): Promise<OpenUrlsResult>;
+  openUrls(urls: string[], inNewWindow?: boolean, incognito?: boolean): Promise<OpenUrlsResult>;
   openActionPopupFallback(): Promise<void>;
   injectIntoOpenTabs(): Promise<void>;
   broadcastToTabs(message: unknown): Promise<void>;

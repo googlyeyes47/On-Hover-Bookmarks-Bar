@@ -10,6 +10,9 @@ import {
   isSafeHttpUrl,
   isValidExtensionId,
   MAX_BOOKMARK_ALL_TABS,
+  MAX_CLIPBOARD_BYTES,
+  MAX_CLIPBOARD_DEPTH,
+  MAX_CLIPBOARD_NODES,
   normalizeHostnameInput,
   resolveSiteRule,
   sanitizeSettings,
@@ -17,14 +20,18 @@ import {
 import type {
   BgPushEvent,
   BgRequest,
+  BookmarkClipboardEntry,
+  BookmarkClipboardSummary,
   BookmarkNode,
   ExtensionsStatePayload,
   FolderSortMode,
   FolderSummary,
+  ForceSyncBookmarksResult,
   FrecencyRecord,
   InitStatePayload,
   InstalledExtensionInfo,
   OpenDisposition,
+  PasteBookmarkResult,
   SearchResultItem,
   Settings,
   SettingsWithZoom,
@@ -37,6 +44,7 @@ import { ExtensionPowerController } from "./extension-power";
 
 const adapter = new ChromePlatformAdapter();
 const wasm = new HoverBarWasmEngine();
+const swEpoch = crypto.randomUUID();
 let extStateRevision = 0;
 const extPower = new ExtensionPowerController({
   adapter,
@@ -65,6 +73,7 @@ const ALLOWED_SORT_MODES = new Set<FolderSortMode>(["folders-first-az", "az"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_UNDO_SNAPSHOTS = 10;
 const UNDO_TTL_MS = 20_000;
+const IMPORT_FAILSAFE_MS = 60_000;
 const MAX_FRECENCY_ENTRIES = 500;
 const FRECENCY_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
 const FRECENCY_MIN_DECAYED = 0.05;
@@ -78,9 +87,16 @@ let rebuildPromise: Promise<RawBookmarkNode[]> | null = null;
 let rebuildGeneration = 0;
 let indexDirty = true;
 let hasIndexed = false;
-let bookmarkRevision = 1;
+let bookmarkRevision = Date.now();
+let cachedTreeRevision = bookmarkRevision;
+let lastSyncedAt = Date.now();
 let isImporting = false;
+let importFailsafeTimer: ReturnType<typeof setTimeout> | null = null;
 let mutatingBatchDepth = 0;
+
+function isProtectedBookmarkNode(id: string, node?: RawBookmarkNode | null): boolean {
+  return PROTECTED_ROOT_IDS.has(id) || node?.parentId === "0" || Boolean(node?.folderType);
+}
 
 const lastTabNormUrl = new Map<number, string>();
 
@@ -88,6 +104,7 @@ interface FlatBookmarkMeta {
   id: string;
   parentId: string;
   title: string;
+  rawTitle: string;
   url: string;
   folderPath: string;
   hue: number;
@@ -258,108 +275,257 @@ function toUndoNode(raw: RawBookmarkNode): UndoBookmarkNode {
   };
 }
 
+async function runSingleRebuild(): Promise<RawBookmarkNode[]> {
+  const startGen = rebuildGeneration;
+  const snapRev = bookmarkRevision;
+  const settings = await getSettings();
+  const tree = await adapter.getBookmarkTree();
+  const nextById = new Map<string, FlatBookmarkMeta>();
+  const nextByNormUrl = new Map<string, FlatBookmarkMeta>();
+  const nextFolders = new Map<string, FolderSummary>();
+  const indexable: IndexableBookmark[] = [];
+  const now = Date.now();
+
+  const walk = (nodes: RawBookmarkNode[], pathParts: string[]) => {
+    for (const node of nodes) {
+      if (node.type === "separator") continue;
+      if (node.url) {
+        const host = extractHostname(node.url);
+        const hue = wasm.hostnameHue(host || node.title);
+        const monogram = getMonogram(node.url, node.title);
+        const folderPath = pathParts.join(" / ");
+        const meta: FlatBookmarkMeta = {
+          id: node.id,
+          parentId: node.parentId ?? "0",
+          title: node.title || host || node.url,
+          rawTitle: node.title,
+          url: node.url,
+          folderPath,
+          hue,
+          monogram,
+        };
+        nextById.set(node.id, meta);
+        const norm = wasm.normalizeUrl(node.url);
+        if (norm && !nextByNormUrl.has(norm)) {
+          nextByNormUrl.set(norm, meta);
+        }
+        const boost = settings.frecencyRanking
+          ? computeFrecencyBoost(frecencyMap.get(meta.id), now)
+          : 0;
+        indexable.push({
+          id: meta.id,
+          title: meta.title,
+          url: meta.url,
+          folderPath,
+          boost,
+        });
+      } else {
+        const nextPath = node.title ? [...pathParts, node.title] : pathParts;
+        if (node.id !== "0") {
+          nextFolders.set(node.id, {
+            id: node.id,
+            title: node.title || "Bookmarks",
+            path: nextPath.join(" / ") || "Bookmarks",
+            childCount: node.children?.filter((c) => c.type !== "separator").length ?? 0,
+          });
+        }
+        if (node.children) {
+          walk(node.children, nextPath);
+        }
+      }
+    }
+  };
+
+  walk(tree, []);
+
+  // Prune dead bookmark IDs from frecencyMap so deleted bookmarks never occupy quota
+  let pruned = false;
+  for (const id of frecencyMap.keys()) {
+    if (!nextById.has(id)) {
+      frecencyMap.delete(id);
+      pruned = true;
+    }
+  }
+  if (pruned) scheduleFrecencyFlush();
+
+  flatById.clear();
+  for (const [k, v] of nextById) flatById.set(k, v);
+  flatByNormUrl.clear();
+  for (const [k, v] of nextByNormUrl) flatByNormUrl.set(k, v);
+  folderSummaries.clear();
+  for (const [k, v] of nextFolders) folderSummaries.set(k, v);
+
+  wasm.indexBookmarks(indexable);
+  cachedTree = tree;
+  cachedTreeRevision = snapRev;
+  lastSyncedAt = now;
+  hasIndexed = true;
+  // Only mark clean if no mutation arrived while awaiting getBookmarkTree()
+  if (rebuildGeneration === startGen) {
+    indexDirty = false;
+  }
+  return tree;
+}
+
 async function rebuildIndexIfNeeded(): Promise<RawBookmarkNode[]> {
   await ensureReady();
-  if (!indexDirty && hasIndexed && cachedTree) {
-    return cachedTree;
-  }
-  if (rebuildPromise) {
-    return rebuildPromise;
-  }
-
-  const startGen = rebuildGeneration;
-  rebuildPromise = (async () => {
-    try {
-      const settings = await getSettings();
-      const tree = await adapter.getBookmarkTree();
-      const nextById = new Map<string, FlatBookmarkMeta>();
-      const nextByNormUrl = new Map<string, FlatBookmarkMeta>();
-      const nextFolders = new Map<string, FolderSummary>();
-      const indexable: IndexableBookmark[] = [];
-      const now = Date.now();
-
-      const walk = (nodes: RawBookmarkNode[], pathParts: string[]) => {
-        for (const node of nodes) {
-          if (node.type === "separator") continue;
-          if (node.url) {
-            const host = extractHostname(node.url);
-            const hue = wasm.hostnameHue(host || node.title);
-            const monogram = getMonogram(node.url, node.title);
-            const folderPath = pathParts.join(" / ");
-            const meta: FlatBookmarkMeta = {
-              id: node.id,
-              parentId: node.parentId ?? "0",
-              title: node.title || host || node.url,
-              url: node.url,
-              folderPath,
-              hue,
-              monogram,
-            };
-            nextById.set(node.id, meta);
-            const norm = wasm.normalizeUrl(node.url);
-            if (norm && !nextByNormUrl.has(norm)) {
-              nextByNormUrl.set(norm, meta);
-            }
-            const boost = settings.frecencyRanking
-              ? computeFrecencyBoost(frecencyMap.get(meta.id), now)
-              : 0;
-            indexable.push({
-              id: meta.id,
-              title: meta.title,
-              url: meta.url,
-              folderPath,
-              boost,
-            });
-          } else {
-            const nextPath = node.title ? [...pathParts, node.title] : pathParts;
-            if (node.id !== "0") {
-              nextFolders.set(node.id, {
-                id: node.id,
-                title: node.title || "Bookmarks",
-                path: nextPath.join(" / ") || "Bookmarks",
-                childCount: node.children?.filter((c) => c.type !== "separator").length ?? 0,
-              });
-            }
-            if (node.children) {
-              walk(node.children, nextPath);
-            }
-          }
-        }
-      };
-
-      walk(tree, []);
-
-      // Prune dead bookmark IDs from frecencyMap so deleted bookmarks never occupy quota
-      let pruned = false;
-      for (const id of frecencyMap.keys()) {
-        if (!nextById.has(id)) {
-          frecencyMap.delete(id);
-          pruned = true;
-        }
-      }
-      if (pruned) scheduleFrecencyFlush();
-
-      flatById.clear();
-      for (const [k, v] of nextById) flatById.set(k, v);
-      flatByNormUrl.clear();
-      for (const [k, v] of nextByNormUrl) flatByNormUrl.set(k, v);
-      folderSummaries.clear();
-      for (const [k, v] of nextFolders) folderSummaries.set(k, v);
-
-      wasm.indexBookmarks(indexable);
-      cachedTree = tree;
-      hasIndexed = true;
-      // Only mark clean if no mutation arrived while awaiting getBookmarkTree()
-      if (rebuildGeneration === startGen) {
-        indexDirty = false;
-      }
-      return tree;
-    } finally {
-      rebuildPromise = null;
+  let attempts = 0;
+  while (attempts++ < 4) {
+    if (!indexDirty && hasIndexed && cachedTree) {
+      return cachedTree;
     }
-  })();
+    if (rebuildPromise) {
+      await rebuildPromise;
+      if (!indexDirty && hasIndexed && cachedTree) {
+        return cachedTree;
+      }
+      continue;
+    }
+    rebuildPromise = runSingleRebuild().finally(() => {
+      rebuildPromise = null;
+    });
+    const tree = await rebuildPromise;
+    if (!indexDirty) {
+      return tree;
+    }
+  }
+  return cachedTree ?? [];
+}
 
-  return rebuildPromise;
+function toClipboardSummary(entry: BookmarkClipboardEntry | null): BookmarkClipboardSummary | null {
+  if (!entry) return null;
+  return {
+    mode: entry.mode,
+    sourceId: entry.sourceId,
+    sourceParentId: entry.sourceParentId,
+    nodeType: entry.nodeType,
+    title: entry.title,
+    nodeCount: entry.nodeCount,
+    ...(entry.truncated ? { truncated: true } : {}),
+    createdAt: entry.createdAt,
+  };
+}
+
+function buildBoundedClipboardSnapshot(root: RawBookmarkNode): {
+  snapshot: UndoBookmarkNode;
+  nodeCount: number;
+  skippedCount: number;
+  truncated: boolean;
+} {
+  let nodeCount = 0;
+  let skippedCount = 0;
+  let truncated = false;
+
+  const walk = (raw: RawBookmarkNode, depth: number): UndoBookmarkNode | null => {
+    if (nodeCount >= MAX_CLIPBOARD_NODES) {
+      truncated = true;
+      return null;
+    }
+    if (depth > MAX_CLIPBOARD_DEPTH) {
+      truncated = true;
+      return null;
+    }
+    if (raw.type === "separator") return null;
+    if (raw.url !== undefined) {
+      if (!isSafeHttpUrl(raw.url)) {
+        skippedCount++;
+        return null;
+      }
+      nodeCount++;
+      return {
+        title: raw.title,
+        url: raw.url,
+        type: "bookmark",
+      };
+    }
+    nodeCount++;
+    const children: UndoBookmarkNode[] = [];
+    if (raw.children) {
+      for (const child of raw.children) {
+        if (nodeCount >= MAX_CLIPBOARD_NODES) {
+          truncated = true;
+          break;
+        }
+        const built = walk(child, depth + 1);
+        if (built) children.push(built);
+      }
+    }
+    return {
+      title: raw.title,
+      type: "folder",
+      children,
+    };
+  };
+
+  const snapshot = walk(root, 0);
+  if (!snapshot) {
+    throw new Error("Only http:// and https:// bookmarks or folders can be copied");
+  }
+  return { snapshot, nodeCount, skippedCount, truncated };
+}
+
+async function cloneClipboardSubtree(
+  node: UndoBookmarkNode,
+  parentId: string,
+  requestedIndex: number | undefined,
+  state: { pastedCount: number; skippedCount: number },
+  depth = 0,
+): Promise<RawBookmarkNode | null> {
+  if (depth > MAX_CLIPBOARD_DEPTH || state.pastedCount >= MAX_CLIPBOARD_NODES) {
+    return null;
+  }
+  let clampedIndex = requestedIndex;
+  if (typeof clampedIndex === "number") {
+    try {
+      const siblings = await adapter.getBookmarkChildren(parentId);
+      clampedIndex = Math.max(0, Math.min(clampedIndex, siblings.length));
+    } catch {
+      clampedIndex = undefined;
+    }
+  }
+  if (node.type === "folder") {
+    const created = await adapter.createBookmark({
+      parentId,
+      index: clampedIndex,
+      title: node.title,
+    });
+    state.pastedCount++;
+    if (node.children) {
+      for (let i = 0; i < node.children.length; i++) {
+        if (state.pastedCount >= MAX_CLIPBOARD_NODES) break;
+        const child = node.children[i];
+        if (child) {
+          await cloneClipboardSubtree(child, created.id, i, state, depth + 1);
+        }
+      }
+    }
+    return created;
+  }
+  if (node.url && isSafeHttpUrl(node.url)) {
+    const created = await adapter.createBookmark({
+      parentId,
+      index: clampedIndex,
+      title: node.title,
+      url: node.url,
+    });
+    state.pastedCount++;
+    return created;
+  }
+  state.skippedCount++;
+  return null;
+}
+
+function broadcastToTabsAndExtensionViews(msg: BgPushEvent): void {
+  void adapter.broadcastToTabs(msg);
+  void chrome.runtime.sendMessage(msg).catch(() => {});
+}
+
+function broadcastBookmarkClipboard(entry: BookmarkClipboardEntry | null): void {
+  const push: BgPushEvent = {
+    type: "BOOKMARK_CLIPBOARD_UPDATED",
+    clipboard: toClipboardSummary(entry),
+  };
+  broadcastToTabsAndExtensionViews(push);
 }
 
 function findNodeInTree(nodes: RawBookmarkNode[], id: string): RawBookmarkNode | null {
@@ -537,17 +703,25 @@ async function buildInitState(
   }
 
   const currentPageBookmark = lookupPageBookmark(pageUrl);
-  const zoom = typeof tabId === "number" ? await adapter.getTabZoom(tabId) : 1;
-  const browserTheme = await adapter.getBrowserTheme();
+  const [zoom, browserTheme, clipEntry] = await Promise.all([
+    typeof tabId === "number" ? adapter.getTabZoom(tabId) : Promise.resolve(1),
+    adapter.getBrowserTheme(),
+    adapter.loadBookmarkClipboard(),
+  ]);
 
   return {
-    revision: bookmarkRevision,
+    revision: cachedTreeRevision,
+    swEpoch,
     settings,
     activeFolderId,
     activeFolderTitle,
+    defaultBookmarksBarId: defaultBarId,
+    syncedAt: lastSyncedAt,
+    totalBookmarkCount: flatById.size,
     items,
     workspaces,
     currentPageBookmark,
+    clipboard: toClipboardSummary(clipEntry),
     zoom,
     wasmActive: wasm.isWasmActive(),
     browserTheme,
@@ -566,36 +740,86 @@ async function saveAndBroadcastSettings(next: Settings): Promise<void> {
   lastBroadcastedSettingsJson = JSON.stringify(next);
   await adapter.saveSettings(next);
   const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
-  await adapter.broadcastToTabs(push);
+  broadcastToTabsAndExtensionViews(push);
 }
 
 function markBookmarksDirty(): void {
   indexDirty = true;
   rebuildGeneration++;
-  bookmarkRevision++;
+  bookmarkRevision = Math.max(Date.now(), bookmarkRevision + 1);
+}
+
+function clearImportFailsafe(): void {
+  if (importFailsafeTimer !== null) {
+    clearTimeout(importFailsafeTimer);
+    importFailsafeTimer = null;
+  }
+}
+
+function armImportFailsafe(): void {
+  clearImportFailsafe();
+  importFailsafeTimer = setTimeout(() => {
+    importFailsafeTimer = null;
+    if (isImporting) {
+      isImporting = false;
+      scheduleBookmarkBroadcast();
+    }
+  }, IMPORT_FAILSAFE_MS);
 }
 
 function scheduleBookmarkBroadcast(): void {
   markBookmarksDirty();
-  if (isImporting || mutatingBatchDepth > 0) return;
+  if (isImporting) {
+    armImportFailsafe();
+    return;
+  }
+  if (mutatingBatchDepth > 0) return;
   if (broadcastDebounce !== null) clearTimeout(broadcastDebounce);
   broadcastDebounce = setTimeout(() => {
     broadcastDebounce = null;
-    const msg: BgPushEvent = { type: "BOOKMARKS_UPDATED", revision: bookmarkRevision };
-    void adapter.broadcastToTabs(msg);
+    const msg: BgPushEvent = {
+      type: "BOOKMARKS_UPDATED",
+      revision: bookmarkRevision,
+      swEpoch,
+    };
+    broadcastToTabsAndExtensionViews(msg);
   }, 80);
+}
+
+async function clearCutClipboardIfRemoved(
+  removedId: string,
+  removedTree?: RawBookmarkNode,
+): Promise<void> {
+  const clip = await adapter.loadBookmarkClipboard();
+  if (clip?.mode !== "cut") return;
+  const hit =
+    clip.sourceId === removedId ||
+    (removedTree ? containsNodeId(removedTree, clip.sourceId) : false);
+  if (hit) {
+    await adapter.saveBookmarkClipboard(null);
+    broadcastBookmarkClipboard(null);
+  }
 }
 
 // Subscribe to Chrome bookmark mutation events (pausing broadcasts during bulk import/sort/batch)
 chrome.bookmarks.onCreated.addListener(scheduleBookmarkBroadcast);
-chrome.bookmarks.onRemoved.addListener(scheduleBookmarkBroadcast);
+chrome.bookmarks.onRemoved.addListener((id, removeInfo) => {
+  void clearCutClipboardIfRemoved(id, removeInfo?.node as unknown as RawBookmarkNode | undefined);
+  scheduleBookmarkBroadcast();
+});
 chrome.bookmarks.onChanged.addListener(scheduleBookmarkBroadcast);
 chrome.bookmarks.onMoved.addListener(scheduleBookmarkBroadcast);
 chrome.bookmarks.onChildrenReordered.addListener(scheduleBookmarkBroadcast);
 chrome.bookmarks.onImportBegan.addListener(() => {
   isImporting = true;
+  if (broadcastDebounce !== null) {
+    clearTimeout(broadcastDebounce);
+    broadcastDebounce = null;
+  }
+  armImportFailsafe();
 });
 chrome.bookmarks.onImportEnded.addListener(() => {
+  clearImportFailsafe();
   isImporting = false;
   scheduleBookmarkBroadcast();
 });
@@ -622,7 +846,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   lastBroadcastedSettingsJson = serialized;
   cachedSettings = next;
   const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
-  void adapter.broadcastToTabs(push);
+  broadcastToTabsAndExtensionViews(push);
 });
 
 // Live zoom counter-scaling push
@@ -806,6 +1030,7 @@ async function handleRequest(
             id: meta.id,
             parentId: meta.parentId,
             title: meta.title,
+            rawTitle: meta.rawTitle,
             url: meta.url,
             folderPath: meta.folderPath,
             score: hit.score,
@@ -883,7 +1108,11 @@ async function handleRequest(
       const sub = await adapter.getBookmarkSubTree(folderId);
       const urls: string[] = [];
       if (sub[0]) collectUrls(sub[0], urls);
-      const res = await adapter.openUrls(urls, Boolean(request.inNewWindow));
+      const res = await adapter.openUrls(
+        urls,
+        Boolean(request.inNewWindow),
+        Boolean(request.incognito),
+      );
       return { ok: true, count: res.openedCount, truncated: res.truncated };
     }
 
@@ -898,19 +1127,37 @@ async function handleRequest(
       }
       const tree = await rebuildIndexIfNeeded();
       const settings = await getSettings();
+      const rawParentId =
+        typeof request.parentId === "string" && request.parentId.length <= 64
+          ? request.parentId.trim()
+          : "";
       const parentId =
-        (typeof request.parentId === "string" && request.parentId.length <= 64
-          ? request.parentId
-          : "") ||
-        settings.rootFolderId ||
-        adapter.getDefaultBookmarksBarId(tree);
-      if (parentId === "0") {
+        rawParentId || settings.rootFolderId || adapter.getDefaultBookmarksBarId(tree);
+      if (!parentId || parentId === "0") {
         throw new Error("Cannot create bookmark directly under browser root");
       }
-      let safeIndex =
-        typeof request.index === "number" && Number.isFinite(request.index)
-          ? Math.max(0, Math.floor(request.index))
-          : undefined;
+      const destFolder = await adapter.getBookmarkNode(parentId);
+      if (!destFolder || destFolder.url !== undefined) {
+        throw new Error("Destination must be a folder");
+      }
+      let safeIndex: number | undefined;
+      if (
+        typeof request.afterNodeId === "string" &&
+        request.afterNodeId.length > 0 &&
+        request.afterNodeId.length <= 64
+      ) {
+        const refNode = await adapter.getBookmarkNode(request.afterNodeId);
+        if (refNode && refNode.parentId === parentId && typeof refNode.index === "number") {
+          safeIndex = refNode.index + 1;
+        }
+      }
+      if (
+        safeIndex === undefined &&
+        typeof request.index === "number" &&
+        Number.isFinite(request.index)
+      ) {
+        safeIndex = Math.max(0, Math.floor(request.index));
+      }
       if (safeIndex !== undefined) {
         const siblings = await adapter.getBookmarkChildren(parentId);
         safeIndex = Math.min(safeIndex, siblings.length);
@@ -927,7 +1174,8 @@ async function handleRequest(
 
     case "UPDATE_BOOKMARK": {
       const id = assertString(request.id, "id", 64);
-      if (PROTECTED_ROOT_IDS.has(id)) {
+      const existing = await adapter.getBookmarkNode(id);
+      if (isProtectedBookmarkNode(id, existing)) {
         throw new Error("Cannot modify browser root bookmark folder");
       }
       const changes: { title?: string; url?: string } = {};
@@ -948,11 +1196,11 @@ async function handleRequest(
 
     case "MOVE_BOOKMARK": {
       const id = assertString(request.id, "id", 64);
-      if (PROTECTED_ROOT_IDS.has(id)) {
-        throw new Error("Cannot move browser root bookmark folder");
-      }
       const source = await adapter.getBookmarkNode(id);
       if (!source) throw new Error("Bookmark not found");
+      if (isProtectedBookmarkNode(id, source)) {
+        throw new Error("Cannot move browser root bookmark folder");
+      }
 
       const destParentId =
         typeof request.parentId === "string" && request.parentId.length <= 64
@@ -960,6 +1208,11 @@ async function handleRequest(
           : source.parentId;
       if (!destParentId || destParentId === "0") {
         throw new Error("Invalid destination folder");
+      }
+
+      const destFolder = await adapter.getBookmarkNode(destParentId);
+      if (!destFolder || destFolder.url !== undefined) {
+        throw new Error("Destination must be a folder");
       }
 
       // Guard against moving a folder into itself or one of its own descendants
@@ -971,10 +1224,37 @@ async function handleRequest(
       }
 
       let destIndex: number | undefined;
-      if (typeof request.index === "number" && Number.isFinite(request.index)) {
+      if (
+        request.relativeTo &&
+        typeof request.relativeTo.id === "string" &&
+        request.relativeTo.id.length > 0 &&
+        request.relativeTo.id.length <= 64 &&
+        (request.relativeTo.position === "before" || request.relativeTo.position === "after")
+      ) {
+        const siblings = await adapter.getBookmarkChildren(destParentId);
+        const refIdx = siblings.findIndex((s) => s.id === request.relativeTo?.id);
+        if (refIdx >= 0) {
+          destIndex = request.relativeTo.position === "after" ? refIdx + 1 : refIdx;
+        }
+      }
+      if (
+        destIndex === undefined &&
+        typeof request.index === "number" &&
+        Number.isFinite(request.index)
+      ) {
         const siblings = await adapter.getBookmarkChildren(destParentId);
         // Chromium chrome.bookmarks.move expects the pre-removal insertion slot in [0, siblings.length]
         destIndex = Math.max(0, Math.min(Math.floor(request.index), siblings.length));
+      }
+
+      // Short-circuit same-parent no-op moves so menus and listeners do not churn unnecessarily
+      if (
+        destParentId === source.parentId &&
+        destIndex !== undefined &&
+        typeof source.index === "number" &&
+        (destIndex === source.index || destIndex === source.index + 1)
+      ) {
+        return enrichNodeWithFavicons(source);
       }
 
       const moved = await adapter.moveBookmark(id, {
@@ -987,12 +1267,12 @@ async function handleRequest(
 
     case "DELETE_BOOKMARK": {
       const id = assertString(request.id, "id", 64);
-      if (PROTECTED_ROOT_IDS.has(id)) {
-        throw new Error("Cannot delete browser root bookmark folder");
-      }
       const sub = await adapter.getBookmarkSubTree(id);
       const target = sub[0];
       if (!target) return { ok: false };
+      if (isProtectedBookmarkNode(id, target)) {
+        throw new Error("Cannot delete browser root bookmark folder");
+      }
       const undoNode = toUndoNode(target);
       const label =
         target.title || (target.url ? extractHostname(target.url) || target.url : "Untitled");
@@ -1008,8 +1288,274 @@ async function handleRequest(
       };
       await persistUndoSnapshot(snap);
       await adapter.removeBookmarkTree(id);
+      await clearCutClipboardIfRemoved(id, target);
       markBookmarksDirty();
       return { ok: true, undoToken: token, label };
+    }
+
+    case "SET_BOOKMARK_CLIPBOARD": {
+      const mode = request.mode === "cut" ? "cut" : request.mode === "copy" ? "copy" : null;
+      if (!mode) throw new Error("Invalid clipboard mode");
+      const id = assertString(request.id, "id", 64);
+      if (id === "0") {
+        throw new Error("Cannot copy or cut browser bookmark root");
+      }
+      const sub = await adapter.getBookmarkSubTree(id);
+      const target = sub[0];
+      if (!target) throw new Error("Bookmark not found");
+      if (mode === "cut" && isProtectedBookmarkNode(id, target)) {
+        throw new Error("Cannot cut browser root bookmark folder");
+      }
+      if (target.type === "separator") {
+        throw new Error("Cannot copy or cut a separator");
+      }
+      if (target.url !== undefined && !isSafeHttpUrl(target.url)) {
+        throw new Error("Only http:// and https:// bookmarks can be copied or cut");
+      }
+      const isFolder = target.url === undefined;
+      const label =
+        target.title || (target.url ? extractHostname(target.url) || target.url : "Untitled");
+
+      let entry: BookmarkClipboardEntry;
+      if (mode === "cut") {
+        entry = {
+          mode: "cut",
+          sourceId: target.id,
+          sourceParentId: target.parentId ?? "1",
+          nodeType: isFolder ? "folder" : "bookmark",
+          title: label,
+          nodeCount: 1,
+          createdAt: Date.now(),
+          ...(target.url ? { url: target.url } : {}),
+        };
+      } else {
+        const built = buildBoundedClipboardSnapshot(target);
+        entry = {
+          mode: "copy",
+          sourceId: target.id,
+          sourceParentId: target.parentId ?? "1",
+          nodeType: isFolder ? "folder" : "bookmark",
+          title: label,
+          nodeCount: built.nodeCount,
+          ...(built.truncated ? { truncated: true } : {}),
+          createdAt: Date.now(),
+          ...(target.url ? { url: target.url } : {}),
+          snapshot: built.snapshot,
+        };
+        const serializedBytes = new TextEncoder().encode(JSON.stringify(entry)).byteLength;
+        if (serializedBytes > MAX_CLIPBOARD_BYTES) {
+          throw new Error("Folder is too large to copy (exceeds 256 KB safety cap)");
+        }
+      }
+
+      await adapter.saveBookmarkClipboard(entry);
+      broadcastBookmarkClipboard(entry);
+      return { ok: true, clipboard: toClipboardSummary(entry) };
+    }
+
+    case "GET_BOOKMARK_CLIPBOARD": {
+      const entry = await adapter.loadBookmarkClipboard();
+      return { clipboard: toClipboardSummary(entry) };
+    }
+
+    case "CLEAR_BOOKMARK_CLIPBOARD": {
+      await adapter.saveBookmarkClipboard(null);
+      broadcastBookmarkClipboard(null);
+      return { ok: true };
+    }
+
+    case "PASTE_BOOKMARK": {
+      const clip = await adapter.loadBookmarkClipboard();
+      if (!clip) {
+        throw new Error("Nothing to paste");
+      }
+      const tree = await rebuildIndexIfNeeded();
+      const settings = await getSettings();
+      const destParentId =
+        (typeof request.parentId === "string" && request.parentId.length <= 64
+          ? request.parentId
+          : "") ||
+        settings.rootFolderId ||
+        adapter.getDefaultBookmarksBarId(tree);
+      if (!destParentId || destParentId === "0") {
+        throw new Error("Invalid paste destination folder");
+      }
+      const destFolder = await adapter.getBookmarkNode(destParentId);
+      if (!destFolder || destFolder.url !== undefined) {
+        throw new Error("Paste destination must be a folder");
+      }
+
+      let destIndex: number | undefined;
+      if (
+        typeof request.afterNodeId === "string" &&
+        request.afterNodeId.length > 0 &&
+        request.afterNodeId.length <= 64
+      ) {
+        const refNode = await adapter.getBookmarkNode(request.afterNodeId);
+        if (refNode && refNode.parentId === destParentId && typeof refNode.index === "number") {
+          destIndex = refNode.index + 1;
+        }
+      }
+      if (
+        destIndex === undefined &&
+        typeof request.index === "number" &&
+        Number.isFinite(request.index)
+      ) {
+        destIndex = Math.max(0, Math.floor(request.index));
+      }
+
+      if (clip.mode === "cut") {
+        const source = await adapter.getBookmarkNode(clip.sourceId);
+        if (!source) {
+          await adapter.saveBookmarkClipboard(null);
+          broadcastBookmarkClipboard(null);
+          throw new Error("Cut item no longer exists");
+        }
+        if (isProtectedBookmarkNode(source.id, source)) {
+          await adapter.saveBookmarkClipboard(null);
+          broadcastBookmarkClipboard(null);
+          throw new Error("Cannot move browser root bookmark folder");
+        }
+        if (source.url === undefined) {
+          const sourceSub = await adapter.getBookmarkSubTree(source.id);
+          if (sourceSub[0] && containsNodeId(sourceSub[0], destParentId)) {
+            throw new Error("Cannot paste a folder into itself");
+          }
+        }
+        const siblings = await adapter.getBookmarkChildren(destParentId);
+        const safeIndex =
+          destIndex !== undefined ? Math.max(0, Math.min(destIndex, siblings.length)) : undefined;
+        const previousParentId = source.parentId ?? "1";
+        const previousIndex = source.index ?? 0;
+
+        await adapter.moveBookmark(source.id, {
+          parentId: destParentId,
+          ...(safeIndex !== undefined ? { index: safeIndex } : {}),
+        });
+        await adapter.saveBookmarkClipboard(null);
+        broadcastBookmarkClipboard(null);
+        markBookmarksDirty();
+
+        const undoToken = crypto.randomUUID();
+        await persistUndoSnapshot({
+          kind: "move",
+          token: undoToken,
+          label: clip.title,
+          movedId: source.id,
+          previousParentId,
+          previousIndex,
+          expiresAt: Date.now() + UNDO_TTL_MS,
+        });
+
+        return {
+          ok: true,
+          mode: "cut",
+          createdOrMovedId: source.id,
+          label: clip.title,
+          pastedCount: 1,
+          skippedCount: 0,
+          truncated: false,
+          undoToken,
+        } satisfies PasteBookmarkResult;
+      }
+
+      if (!clip.snapshot) {
+        throw new Error("Clipboard snapshot is unavailable");
+      }
+
+      const cloneState = { pastedCount: 0, skippedCount: 0 };
+      let createdRoot: RawBookmarkNode | null = null;
+      mutatingBatchDepth++;
+      try {
+        createdRoot = await cloneClipboardSubtree(
+          clip.snapshot,
+          destParentId,
+          destIndex,
+          cloneState,
+        );
+      } finally {
+        mutatingBatchDepth = Math.max(0, mutatingBatchDepth - 1);
+        if (mutatingBatchDepth === 0) scheduleBookmarkBroadcast();
+      }
+
+      if (!createdRoot) {
+        throw new Error("Could not paste copied bookmark");
+      }
+
+      const undoToken = crypto.randomUUID();
+      await persistUndoSnapshot({
+        kind: "paste-copy",
+        token: undoToken,
+        label: clip.title,
+        createdId: createdRoot.id,
+        expiresAt: Date.now() + UNDO_TTL_MS,
+      });
+
+      return {
+        ok: true,
+        mode: "copy",
+        createdOrMovedId: createdRoot.id,
+        label: clip.title,
+        pastedCount: cloneState.pastedCount,
+        skippedCount: cloneState.skippedCount,
+        truncated: Boolean(clip.truncated),
+        undoToken,
+      } satisfies PasteBookmarkResult;
+    }
+
+    case "OPEN_BOOKMARK_MANAGER": {
+      const folderId =
+        typeof request.folderId === "string" && request.folderId.length <= 64
+          ? request.folderId.trim()
+          : undefined;
+      await adapter.openBookmarkManager(folderId);
+      return { ok: true };
+    }
+
+    case "OPEN_SELF_EXTENSION_DETAILS": {
+      await adapter.openSelfExtensionDetails();
+      return { ok: true };
+    }
+
+    case "FORCE_SYNC_BOOKMARKS": {
+      clearImportFailsafe();
+      isImporting = false;
+      if (broadcastDebounce !== null) {
+        clearTimeout(broadcastDebounce);
+        broadcastDebounce = null;
+      }
+      markBookmarksDirty();
+      const tree = await rebuildIndexIfNeeded();
+      const settings = await getSettings();
+      const defaultBarId = adapter.getDefaultBookmarksBarId(tree);
+      const configuredRootId = settings.rootFolderId || defaultBarId;
+      const activeNode =
+        findNodeInTree(tree, configuredRootId) ??
+        findNodeInTree(tree, defaultBarId) ??
+        tree[0]?.children?.[0];
+      const activeFolderId = activeNode?.id ?? defaultBarId;
+      const activeFolderTitle = activeNode?.title || "Bookmarks Bar";
+      const barItemCount = activeNode?.children?.filter((c) => c.type !== "separator").length ?? 0;
+
+      const msg: BgPushEvent = {
+        type: "BOOKMARKS_UPDATED",
+        revision: cachedTreeRevision,
+        swEpoch,
+      };
+      broadcastToTabsAndExtensionViews(msg);
+
+      return {
+        ok: true,
+        revision: cachedTreeRevision,
+        swEpoch,
+        syncedAt: lastSyncedAt,
+        barItemCount,
+        totalBookmarkCount: flatById.size,
+        activeFolderId,
+        activeFolderTitle,
+        defaultBookmarksBarId: defaultBarId,
+        isDefaultBar: activeFolderId === defaultBarId,
+      } satisfies ForceSyncBookmarksResult;
     }
 
     case "SORT_FOLDER": {
@@ -1199,6 +1745,28 @@ async function handleRequest(
             await adapter.removeBookmarkTree(snap.createdFolderId);
           } catch {
             // Folder may already have been removed
+          }
+        } else if (snap.kind === "paste-copy") {
+          try {
+            await adapter.removeBookmarkTree(snap.createdId);
+          } catch {
+            // Copied node may already have been removed
+          }
+        } else if (snap.kind === "move") {
+          const cur = await adapter.getBookmarkNode(snap.movedId);
+          if (cur) {
+            const siblings = await adapter.getBookmarkChildren(snap.previousParentId);
+            const rawTarget =
+              cur.parentId === snap.previousParentId &&
+              typeof cur.index === "number" &&
+              cur.index < snap.previousIndex
+                ? snap.previousIndex + 1
+                : snap.previousIndex;
+            const safeIdx = Math.max(0, Math.min(rawTarget, siblings.length));
+            await adapter.moveBookmark(snap.movedId, {
+              parentId: snap.previousParentId,
+              index: safeIdx,
+            });
           }
         } else {
           await restoreSubtree(snap.node, snap.parentId, snap.index);

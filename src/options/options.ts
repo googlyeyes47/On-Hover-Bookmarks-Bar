@@ -5,6 +5,8 @@ import {
   CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
   EXTENSION_PROFILE_ICONS,
+  formatTooltipUrl,
+  isBookmarkUpdateNewer,
   MAX_EXTENSION_PROFILES,
   MAX_PINNED_BAR_COUNT,
   MAX_PINNED_EXTENSIONS,
@@ -58,6 +60,7 @@ import type {
   ExtensionProfileMode,
   ExtensionsStatePayload,
   FolderSummary,
+  ForceSyncBookmarksResult,
   InitStatePayload,
   InstalledExtensionInfo,
   NativeBridgePingResult,
@@ -648,6 +651,30 @@ function makeExternalLinkSvg(size = 12): SVGSVGElement {
   );
 }
 
+function makeRefreshSvg(size = 13): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "polyline", attrs: { points: "23 4 23 10 17 10" } },
+      { tag: "polyline", attrs: { points: "1 20 1 14 7 14" } },
+      {
+        attrs: {
+          d: "M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15",
+        },
+      },
+    ],
+    size,
+  );
+}
+
+function formatSyncedTimestamp(ts: number): string {
+  if (!Number.isFinite(ts) || ts <= 0) return "Synced just now";
+  if (Date.now() - ts < 60_000) return "Synced just now";
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `Synced ${hh}:${mm}`;
+}
+
 function makeCopySvg(size = 13): SVGSVGElement {
   return svgIcon(
     [
@@ -872,6 +899,8 @@ interface LivePreviewController {
   update: (s: Settings) => void;
   replayReveal: (s: Settings) => void;
   setExtensionsState: (state: ExtensionsStatePayload | null) => void;
+  setItems: (items: BookmarkNode[]) => void;
+  flashTooltip: (s: Settings) => void;
 }
 
 function createLivePreview(
@@ -1137,9 +1166,216 @@ function createLivePreview(
     attrs: { role: "menu", "aria-label": "Preview folder menu", hidden: "" },
   });
 
-  const clipWrap = el("div", { className: "hb-preview-clip" }, microHandle, barEl, dropdownMenu);
+  const tooltipTitleEl = el("span", { className: "hb-tooltip-title" });
+  const tooltipKbdEl = el("kbd", {
+    className: "hb-kbd hb-kbd-sm",
+    attrs: { hidden: "" },
+  });
+  const tooltipSubEl = el("span", {
+    className: "hb-tooltip-sub",
+    attrs: { hidden: "" },
+  });
+  const previewTooltipEl = el(
+    "div",
+    {
+      id: "hb-preview-tooltip",
+      className: "hb-tooltip",
+      dataset: { kind: "bookmark", placement: "bottom" },
+      attrs: { role: "tooltip", hidden: "" },
+    },
+    el("div", { className: "hb-tooltip-head" }, tooltipTitleEl, tooltipKbdEl),
+    tooltipSubEl,
+  );
+
+  const clipWrap = el(
+    "div",
+    { className: "hb-preview-clip" },
+    microHandle,
+    barEl,
+    dropdownMenu,
+    previewTooltipEl,
+  );
   previewRoot.appendChild(clipWrap);
   shadow.appendChild(previewRoot);
+
+  // Interactive Chrome-native Shadow DOM tooltip inside Sticky Live Preview
+  const TOOLTIP_COLD_DELAY_MS = 400;
+  const TOOLTIP_WARM_DELAY_MS = 50;
+  const TOOLTIP_WARM_WINDOW_MS = 300;
+  const TOOLTIP_FLASH_MS = 2800;
+
+  interface PreviewTooltipTarget {
+    anchor: HTMLElement;
+    kind: "bookmark" | "folder" | "extension";
+    title: string;
+    url?: string;
+    subtitle?: string;
+    shortcutBadge?: string;
+    placement?: "bottom" | "side";
+  }
+
+  let tooltipShowTimer: number | null = null;
+  let tooltipFlashTimer: number | null = null;
+  let lastTooltipHideAt = 0;
+  let activeTooltipTarget: PreviewTooltipTarget | null = null;
+  let tooltipDescribedEl: HTMLElement | null = null;
+  let tooltipIsFlashing = false;
+  let firstBookmarkTooltipTarget: PreviewTooltipTarget | null = null;
+  let firstItemTooltipTarget: PreviewTooltipTarget | null = null;
+
+  const clearTooltipTimers = () => {
+    if (tooltipShowTimer !== null) {
+      window.clearTimeout(tooltipShowTimer);
+      tooltipShowTimer = null;
+    }
+    if (tooltipFlashTimer !== null) {
+      window.clearTimeout(tooltipFlashTimer);
+      tooltipFlashTimer = null;
+    }
+  };
+
+  const clearTooltipDescribedBy = () => {
+    if (tooltipDescribedEl) {
+      if (tooltipDescribedEl.getAttribute("aria-describedby") === "hb-preview-tooltip") {
+        tooltipDescribedEl.removeAttribute("aria-describedby");
+      }
+      tooltipDescribedEl = null;
+    }
+  };
+
+  const hidePreviewTooltip = (recordWarm = true) => {
+    clearTooltipTimers();
+    if (!previewTooltipEl.hidden && recordWarm) {
+      lastTooltipHideAt = performance.now();
+    }
+    previewTooltipEl.hidden = true;
+    activeTooltipTarget = null;
+    tooltipIsFlashing = false;
+    clearTooltipDescribedBy();
+  };
+
+  const renderPreviewTooltip = (target: PreviewTooltipTarget, s: Settings) => {
+    if (s.tooltipMode === "off" || collapsed || !target.anchor.isConnected) {
+      hidePreviewTooltip(false);
+      return;
+    }
+    previewTooltipEl.dataset.kind = target.kind;
+    tooltipTitleEl.textContent = target.title;
+
+    if (target.shortcutBadge) {
+      tooltipKbdEl.textContent = target.shortcutBadge;
+      tooltipKbdEl.hidden = false;
+    } else {
+      tooltipKbdEl.textContent = "";
+      tooltipKbdEl.hidden = true;
+    }
+
+    let subText = "";
+    if (s.tooltipMode === "title-and-url") {
+      if (target.url) {
+        subText = formatTooltipUrl(target.url);
+      } else if (target.subtitle) {
+        subText = target.subtitle;
+      }
+    }
+    if (subText) {
+      tooltipSubEl.textContent = subText;
+      tooltipSubEl.hidden = false;
+    } else {
+      tooltipSubEl.textContent = "";
+      tooltipSubEl.hidden = true;
+    }
+
+    clearTooltipDescribedBy();
+    target.anchor.setAttribute("aria-describedby", "hb-preview-tooltip");
+    tooltipDescribedEl = target.anchor;
+
+    previewTooltipEl.hidden = false;
+
+    const clipRect = clipWrap.getBoundingClientRect();
+    const anchorRect = target.anchor.getBoundingClientRect();
+    const tipW = previewTooltipEl.offsetWidth || 180;
+    const tipH = previewTooltipEl.offsetHeight || 36;
+    const maxLeft = Math.max(8, clipRect.width - tipW - 8);
+
+    if (target.placement === "side") {
+      const rightX = anchorRect.right - clipRect.left + 8;
+      let left: number;
+      let placement: "right" | "left" = "right";
+      if (rightX + tipW <= clipRect.width - 8) {
+        left = Math.round(rightX);
+      } else {
+        const leftX = anchorRect.left - clipRect.left - tipW - 8;
+        left = Math.max(8, Math.min(Math.round(leftX), maxLeft));
+        placement = "left";
+      }
+      const top = Math.max(
+        4,
+        Math.round(anchorRect.top - clipRect.top + (anchorRect.height - tipH) / 2),
+      );
+      previewTooltipEl.dataset.placement = placement;
+      previewTooltipEl.style.setProperty("--hb-tip-x", `${left}px`);
+      previewTooltipEl.style.setProperty("--hb-tip-y", `${top}px`);
+    } else {
+      const desiredLeft = anchorRect.left - clipRect.left + (anchorRect.width - tipW) / 2;
+      const left = Math.max(8, Math.min(Math.round(desiredLeft), maxLeft));
+      const top = Math.round(anchorRect.bottom - clipRect.top + 6);
+      previewTooltipEl.dataset.placement = "bottom";
+      previewTooltipEl.style.setProperty("--hb-tip-x", `${left}px`);
+      previewTooltipEl.style.setProperty("--hb-tip-y", `${top}px`);
+    }
+  };
+
+  const schedulePreviewTooltip = (target: PreviewTooltipTarget, immediate = false) => {
+    clearTooltipTimers();
+    tooltipIsFlashing = false;
+    const cur = getCurrentSettings();
+    if (cur.tooltipMode === "off" || collapsed) {
+      hidePreviewTooltip(false);
+      return;
+    }
+    if (immediate) {
+      activeTooltipTarget = target;
+      renderPreviewTooltip(target, cur);
+      return;
+    }
+    const isWarm =
+      !previewTooltipEl.hidden || performance.now() - lastTooltipHideAt <= TOOLTIP_WARM_WINDOW_MS;
+    const delay = isWarm ? TOOLTIP_WARM_DELAY_MS : TOOLTIP_COLD_DELAY_MS;
+    tooltipShowTimer = window.setTimeout(() => {
+      tooltipShowTimer = null;
+      activeTooltipTarget = target;
+      renderPreviewTooltip(target, getCurrentSettings());
+    }, delay);
+  };
+
+  const bindPreviewTooltip = (elBtn: HTMLElement, target: PreviewTooltipTarget) => {
+    elBtn.addEventListener("pointerenter", (ev) => {
+      if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
+      schedulePreviewTooltip(target, false);
+    });
+    elBtn.addEventListener("pointerleave", () => {
+      if (activeTooltipTarget?.anchor === elBtn || tooltipShowTimer !== null) {
+        hidePreviewTooltip(true);
+      }
+    });
+    elBtn.addEventListener("focus", () => {
+      if (elBtn.matches(":focus-visible")) {
+        schedulePreviewTooltip(target, true);
+      }
+    });
+    elBtn.addEventListener("blur", () => {
+      if (activeTooltipTarget?.anchor === elBtn) {
+        hidePreviewTooltip(false);
+      }
+    });
+    elBtn.addEventListener("pointerdown", () => {
+      hidePreviewTooltip(false);
+    });
+    elBtn.addEventListener("click", () => {
+      hidePreviewTooltip(false);
+    });
+  };
 
   // Interactive sliding hover pill inside preview itemsTrack
   const canUseHoverPill = (s: Settings): boolean =>
@@ -1272,9 +1508,9 @@ function createLivePreview(
   barEl.addEventListener("pointercancel", resetBarSheen, { passive: true });
 
   // Build preview bookmark & folder items
-  const previewNodes = selectPreviewItems(initialItems);
   const folderBadges: HTMLElement[] = [];
   const folderButtons = new Map<string, HTMLButtonElement>();
+  let lastPreviewItemsSig = "";
   let defaultMenuFolder: BookmarkNode | null = null;
   let defaultMenuAnchor: HTMLButtonElement | null = null;
   let syncMenuToggleBtn = () => {};
@@ -1311,6 +1547,7 @@ function createLivePreview(
 
   const closePreviewMenu = (resetPin = true) => {
     clearExtHoverCloseTimer();
+    hidePreviewTooltip(false);
     openMenuKind = "none";
     openFolderId = null;
     openFolderAnchor = null;
@@ -1411,10 +1648,19 @@ function createLivePreview(
           hostSub ? el("span", { className: "hb-menu-item-sub", text: hostSub }) : null,
         ),
       );
+      bindPreviewTooltip(menuItem, {
+        anchor: menuItem,
+        kind: child.type === "folder" ? "folder" : "bookmark",
+        title: child.title || "Untitled",
+        url: child.url,
+        subtitle: child.type === "folder" ? "Folder" : undefined,
+        placement: "side",
+      });
       dropdownMenu.appendChild(menuItem);
     }
 
     // Position dropdown accurately under the clicked folder button in both Edge & Floating layouts
+    hidePreviewTooltip(false);
     dropdownMenu.hidden = false;
     syncCtxToggleBtn(getCurrentSettings());
     syncPreviewMenuOpenAttr();
@@ -1641,15 +1887,14 @@ function createLivePreview(
     clearNode(pinnedExtCluster);
     for (const ext of capped) {
       const parsedChord = ext.shortcut ? parseShortcutChord(ext.shortcut) : null;
-      const chordLabel = parsedChord
-        ? ` (${formatShortcutChord(parsedChord, { platform: previewPlatform, style: "badge" })})`
+      const badgeChord = parsedChord
+        ? formatShortcutChord(parsedChord, { platform: previewPlatform, style: "badge" })
         : "";
       const pill = el(
         "button",
         {
           className: "hb-pinned-ext-pill",
           type: "button",
-          title: `${ext.name}${chordLabel} · Preview pinned pill`,
           dataset: { enabled: ext.enabled ? "true" : "false" },
           attrs: { "aria-label": `${ext.name} pinned extension preview` },
           on: {
@@ -1670,6 +1915,14 @@ function createLivePreview(
           ? createExtensionIconNode(ext, 16, "hb-pinned-ext-icon")
           : createMonogramIcon(ext.monogram, ext.hue, 16),
       );
+      bindPreviewTooltip(pill, {
+        anchor: pill,
+        kind: "extension",
+        title: ext.name,
+        shortcutBadge: badgeChord || undefined,
+        subtitle: ext.enabled ? "Enabled · Click to preview" : "Disabled · Click to preview",
+        placement: "bottom",
+      });
       pinnedExtCluster.appendChild(pill);
     }
   };
@@ -1872,6 +2125,7 @@ function createLivePreview(
 
   const openPreviewExtensions = (pin = false) => {
     clearExtHoverCloseTimer();
+    hidePreviewTooltip(false);
     const alreadyOpen = openMenuKind === "extensions" && !dropdownMenu.hidden;
     if (!alreadyOpen) {
       closePreviewMenu(false);
@@ -1897,6 +2151,7 @@ function createLivePreview(
 
   const openPreviewContextMenu = (clickX: number | null, pin = false) => {
     closePreviewMenu(false);
+    hidePreviewTooltip(false);
     menuPinned = false;
     extPinned = false;
     ctxPinned = pin;
@@ -1953,68 +2208,121 @@ function createLivePreview(
     }
   });
 
-  for (const node of previewNodes) {
-    if (node.type === "folder") {
-      const childCount =
-        node.children && node.children.length > 0
-          ? node.children.filter((c) => c.type !== "separator").length
-          : 4;
-      const badge = el("span", {
-        className: "hb-folder-badge",
-        text: String(childCount),
-      });
-      folderBadges.push(badge);
+  const computePreviewItemsSig = (nodes: BookmarkNode[]): string =>
+    nodes
+      .map(
+        (n) =>
+          `${n.id}:${n.type}:${n.title}:${n.url ?? ""}:${n.children ? n.children.map((c) => `${c.id}:${c.title}:${c.url ?? ""}`).join(",") : ""}`,
+      )
+      .join("|");
 
-      const folderBtn = el(
-        "button",
-        {
-          className: "hb-item",
-          type: "button",
-          dataset: { kind: "folder", menuOpen: "false" },
-          title: `Click to preview "${node.title}" dropdown & L2 shadow`,
-          attrs: { "aria-haspopup": "menu", "aria-expanded": "false" },
-        },
-        el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, makeFolderSvg()),
-        el("span", { className: "hb-item-label", text: node.title || "Folder" }),
-        badge,
-      );
-      folderBtn.addEventListener("click", () => {
-        if (openMenuKind === "folder" && openFolderId === node.id) {
-          closePreviewMenu(true);
-        } else {
-          openPreviewFolder(node, folderBtn, false);
+  const rebuildPreviewItems = (rawItems: BookmarkNode[], force = false) => {
+    const nextNodes = selectPreviewItems(rawItems);
+    const sig = computePreviewItemsSig(nextNodes);
+    if (!force && sig === lastPreviewItemsSig) return;
+    lastPreviewItemsSig = sig;
+
+    if (openMenuKind === "folder") {
+      closePreviewMenu(true);
+    }
+    hidePreviewTooltip(false);
+    clearHoverPill();
+
+    clearNode(itemsTrack);
+    itemsTrack.appendChild(hoverPill);
+    folderBadges.length = 0;
+    folderButtons.clear();
+    defaultMenuFolder = null;
+    defaultMenuAnchor = null;
+    firstBookmarkTooltipTarget = null;
+    firstItemTooltipTarget = null;
+
+    const showBadges = getCurrentSettings().showFolderBadges;
+
+    for (const node of nextNodes) {
+      if (node.type === "folder") {
+        const childCount =
+          node.children && node.children.length > 0
+            ? node.children.filter((c) => c.type !== "separator").length
+            : 4;
+        const badge = el("span", {
+          className: "hb-folder-badge",
+          text: String(childCount),
+        });
+        badge.hidden = !showBadges;
+        folderBadges.push(badge);
+
+        const folderBtn = el(
+          "button",
+          {
+            className: "hb-item",
+            type: "button",
+            dataset: { kind: "folder", menuOpen: "false" },
+            attrs: { "aria-haspopup": "menu", "aria-expanded": "false" },
+          },
+          el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, makeFolderSvg()),
+          el("span", { className: "hb-item-label", text: node.title || "Folder" }),
+          badge,
+        );
+        const folderTipTarget: PreviewTooltipTarget = {
+          anchor: folderBtn,
+          kind: "folder",
+          title: node.title || "Folder",
+          subtitle: `${childCount} ${childCount === 1 ? "item" : "items"} · Click to preview dropdown`,
+          placement: "bottom",
+        };
+        bindPreviewTooltip(folderBtn, folderTipTarget);
+        if (!firstItemTooltipTarget) firstItemTooltipTarget = folderTipTarget;
+
+        folderBtn.addEventListener("click", () => {
+          if (openMenuKind === "folder" && openFolderId === node.id) {
+            closePreviewMenu(true);
+          } else {
+            openPreviewFolder(node, folderBtn, false);
+          }
+        });
+        folderButtons.set(node.id, folderBtn);
+        if (
+          !defaultMenuFolder ||
+          node.id === "preview-work" ||
+          node.title.trim().toLowerCase() === "work"
+        ) {
+          defaultMenuFolder = node;
+          defaultMenuAnchor = folderBtn;
         }
-      });
-      folderButtons.set(node.id, folderBtn);
-      if (
-        !defaultMenuFolder ||
-        node.id === "preview-work" ||
-        node.title.trim().toLowerCase() === "work"
-      ) {
-        defaultMenuFolder = node;
-        defaultMenuAnchor = folderBtn;
-      }
-      itemsTrack.appendChild(folderBtn);
-    } else {
-      const bmBtn = el(
-        "button",
-        {
-          className: "hb-item",
-          type: "button",
-          dataset: { kind: "bookmark" },
-          title: node.url ? `${node.title}\n${node.url}` : node.title,
-          on: {
-            click: () => {
-              if (!menuPinned && !ctxPinned && !extPinned) closePreviewMenu(true);
+        itemsTrack.appendChild(folderBtn);
+      } else {
+        const bmBtn = el(
+          "button",
+          {
+            className: "hb-item",
+            type: "button",
+            dataset: { kind: "bookmark" },
+            on: {
+              click: () => {
+                if (!menuPinned && !ctxPinned && !extPinned) closePreviewMenu(true);
+              },
             },
           },
-        },
-        createPreviewFavicon(node),
-        el("span", { className: "hb-item-label", text: node.title || "Bookmark" }),
-      );
-      itemsTrack.appendChild(bmBtn);
+          createPreviewFavicon(node),
+          el("span", { className: "hb-item-label", text: node.title || "Bookmark" }),
+        );
+        const bmTipTarget: PreviewTooltipTarget = {
+          anchor: bmBtn,
+          kind: "bookmark",
+          title: node.title || "Bookmark",
+          url: node.url,
+          placement: "bottom",
+        };
+        bindPreviewTooltip(bmBtn, bmTipTarget);
+        if (!firstBookmarkTooltipTarget) firstBookmarkTooltipTarget = bmTipTarget;
+        if (!firstItemTooltipTarget) firstItemTooltipTarget = bmTipTarget;
+        itemsTrack.appendChild(bmBtn);
+      }
     }
-  }
+  };
+
+  rebuildPreviewItems(initialItems, true);
 
   syncPinUi = () => {
     barEl.dataset.pinned = previewPinned ? "true" : "false";
@@ -2051,6 +2359,7 @@ function createLivePreview(
 
   // Dismiss an unpinned preview menu when left-clicking elsewhere inside the stage
   shadowHost.addEventListener("pointerdown", (ev) => {
+    hidePreviewTooltip(false);
     if (ev.button === 2) return;
     if (openMenuKind === "context" && !ctxPinned) {
       if (!ev.composedPath().includes(dropdownMenu)) {
@@ -2083,14 +2392,22 @@ function createLivePreview(
   });
 
   document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || openMenuKind === "none") return;
+    if (ev.key !== "Escape") return;
     if (isRecordingShortcut()) return;
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && active.classList.contains("sidebar-search")) {
       return;
     }
-    ev.preventDefault();
-    closePreviewMenu(true);
+    const hadTooltip = !previewTooltipEl.hidden || tooltipShowTimer !== null;
+    if (hadTooltip) {
+      ev.preventDefault();
+      hidePreviewTooltip(false);
+      return;
+    }
+    if (openMenuKind !== "none") {
+      ev.preventDefault();
+      closePreviewMenu(true);
+    }
   });
 
   // Backdrop Switcher radiogroup (4 CSS-only options, zero purple)
@@ -2332,7 +2649,10 @@ function createLivePreview(
         previewCard.dataset.collapsed = collapsed ? "true" : "false";
         collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
         collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
-        if (collapsed) closePreviewMenu(true);
+        if (collapsed) {
+          hidePreviewTooltip(false);
+          closePreviewMenu(true);
+        }
       },
     },
   });
@@ -2521,6 +2841,18 @@ function createLivePreview(
       });
     }
 
+    if (s.tooltipMode === "off") {
+      hidePreviewTooltip(false);
+    } else if (activeTooltipTarget && !previewTooltipEl.hidden) {
+      const liveTarget = activeTooltipTarget;
+      renderPreviewTooltip(liveTarget, s);
+      requestAnimationFrame(() => {
+        if (activeTooltipTarget === liveTarget && !previewTooltipEl.hidden) {
+          renderPreviewTooltip(liveTarget, getCurrentSettings());
+        }
+      });
+    }
+
     const activeTexture =
       s.visualStyle !== "high-contrast" && s.surfaceTexture !== "smooth"
         ? `${TEXTURE_STAGE_LABELS[s.surfaceTexture]} · `
@@ -2549,7 +2881,50 @@ function createLivePreview(
     }
   };
 
-  return { cardEl: previewCard, update, replayReveal, setExtensionsState };
+  const setItems = (nextItems: BookmarkNode[]) => {
+    rebuildPreviewItems(nextItems, false);
+  };
+
+  const flashTooltip = (s: Settings) => {
+    if (s.tooltipMode === "off") {
+      hidePreviewTooltip(false);
+      return;
+    }
+    if (collapsed) {
+      collapsed = false;
+      stageWrap.hidden = false;
+      previewCard.dataset.collapsed = "false";
+      collapseBtn.setAttribute("aria-expanded", "true");
+      collapseBtn.textContent = "Collapse";
+    }
+    closePreviewMenu(true);
+    const target = firstBookmarkTooltipTarget ?? firstItemTooltipTarget;
+    if (!target) return;
+    clearTooltipTimers();
+    activeTooltipTarget = target;
+    tooltipIsFlashing = true;
+    renderPreviewTooltip(target, s);
+    requestAnimationFrame(() => {
+      if (activeTooltipTarget === target && !previewTooltipEl.hidden) {
+        renderPreviewTooltip(target, getCurrentSettings());
+      }
+    });
+    tooltipFlashTimer = window.setTimeout(() => {
+      tooltipFlashTimer = null;
+      if (tooltipIsFlashing) {
+        hidePreviewTooltip(false);
+      }
+    }, TOOLTIP_FLASH_MS);
+  };
+
+  return {
+    cardEl: previewCard,
+    update,
+    replayReveal,
+    setExtensionsState,
+    setItems,
+    flashTooltip,
+  };
 }
 
 async function initOptions(): Promise<void> {
@@ -2676,6 +3051,56 @@ async function initOptions(): Promise<void> {
   let syncSizePresetChips = (_s: Settings) => {};
   let refreshExtensionPermissionState = async () => {};
   let focusExtensionsSection = (_animate = true, _subTab?: ExtSubTabId) => {};
+  let syncBookmarkSyncBanner = () => {};
+  let rebuildRootFolderSelectOptions = () => {};
+  let renderWorkspaceGridFn = () => {};
+
+  let lastBookmarkRevision = initState.revision;
+  let lastBookmarkEpoch = initState.swEpoch;
+  let bookmarksRefreshSeq = 0;
+  let bookmarksRefreshTimer: number | null = null;
+
+  const scheduleBookmarksRefresh = (): void => {
+    if (bookmarksRefreshTimer !== null) {
+      window.clearTimeout(bookmarksRefreshTimer);
+    }
+    bookmarksRefreshTimer = window.setTimeout(() => {
+      bookmarksRefreshTimer = null;
+      void refreshBookmarksState();
+    }, 40);
+  };
+
+  const refreshBookmarksState = async (opts?: { ignoreRevisionGuard?: boolean }): Promise<void> => {
+    const seq = ++bookmarksRefreshSeq;
+    try {
+      const [nextInit, nextFolders] = await Promise.all([
+        sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: "" }),
+        sendBg<FolderSummary[]>({ type: "GET_ALL_FOLDERS" }),
+      ]);
+      if (seq !== bookmarksRefreshSeq) return;
+      if (
+        !opts?.ignoreRevisionGuard &&
+        nextInit.swEpoch &&
+        lastBookmarkEpoch &&
+        nextInit.swEpoch === lastBookmarkEpoch &&
+        nextInit.revision < lastBookmarkRevision
+      ) {
+        return;
+      }
+      initState = nextInit;
+      folders = nextFolders;
+      lastBookmarkRevision = nextInit.revision;
+      if (nextInit.swEpoch) {
+        lastBookmarkEpoch = nextInit.swEpoch;
+      }
+      rebuildRootFolderSelectOptions();
+      renderWorkspaceGridFn();
+      syncBookmarkSyncBanner();
+      preview.setItems(nextInit.items);
+    } catch {
+      // Preserve current state if background SW is momentarily unavailable
+    }
+  };
 
   // Serialize patches so rapid interactions never clobber each other
   const patch = (partial: Partial<Settings>, toastMsg = "Saved"): Promise<void> => {
@@ -2697,19 +3122,30 @@ async function initOptions(): Promise<void> {
     return patchQueue;
   };
 
-  // Sync UI if settings or browser theme are changed externally without tearing down focus/scroll
+  // Sync UI if settings, bookmarks, or browser theme change externally without tearing down focus/scroll
   chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
     if (sender.id !== chrome.runtime.id || !msg || typeof msg !== "object") return;
     const push = msg as BgPushEvent;
     if (push.type === "SETTINGS_UPDATED") {
       const next = sanitizeSettings(push.settings);
       const nextJson = JSON.stringify(next);
+      const prevRootFolderId = settings.rootFolderId;
       if (localWriteInFlight > 0 || nextJson === lastLocalSettingsJson) {
         settings = next;
         return;
       }
       settings = next;
       syncAllControls(settings, false);
+      if (prevRootFolderId !== next.rootFolderId) {
+        void refreshBookmarksState({ ignoreRevisionGuard: true });
+      }
+    } else if (push.type === "BOOKMARKS_UPDATED") {
+      if (
+        !isBookmarkUpdateNewer(push.revision, push.swEpoch, lastBookmarkRevision, lastBookmarkEpoch)
+      ) {
+        return;
+      }
+      scheduleBookmarksRefresh();
     } else if (push.type === "BROWSER_THEME_UPDATED") {
       currentBrowserTheme = push.theme ?? null;
       syncAllControls(settings, false);
@@ -3004,7 +3440,11 @@ async function initOptions(): Promise<void> {
     desc: string,
     key: K,
     options: ReadonlyArray<readonly [string, string]>,
-    opts?: { keywords?: string; isDimmed?: (s: Settings) => boolean },
+    opts?: {
+      keywords?: string;
+      isDimmed?: (s: Settings) => boolean;
+      onChange?: (value: string) => void;
+    },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
     const select = el("select", { id }) as HTMLSelectElement;
@@ -3014,6 +3454,7 @@ async function initOptions(): Promise<void> {
     select.value = String(settings[key]);
     select.addEventListener("change", () => {
       void patch({ [key]: select.value } as Partial<Settings>);
+      opts?.onChange?.(select.value);
     });
 
     const labelEl = el("label", { className: "row-label", text: label, attrs: { for: id } });
@@ -5117,7 +5558,12 @@ async function initOptions(): Promise<void> {
         ["title-only", "Title Only"],
         ["off", "Off"],
       ],
-      { keywords: "tooltip hover title url" },
+      {
+        keywords: "tooltip hover title url",
+        onChange: () => {
+          preview.flashTooltip(settings);
+        },
+      },
     ),
   );
   clicksCard.appendChild(
@@ -7852,23 +8298,197 @@ async function initOptions(): Promise<void> {
       el("span", { className: "card-sub", text: "Choose your root bar source" }),
     ),
   );
-  registerCard("workspaces", rootFolderCard);
+  registerCard(
+    "workspaces",
+    rootFolderCard,
+    "sync chrome bookmarks bar bookmark manager two-way sync resync live root folder",
+  );
+
+  // Chrome Bookmarks Bar 2-Way Live Sync Status Banner & Actions
+  const syncStatusTitleEl = el("span", {
+    className: "bm-sync-title",
+    id: "hb-sync-status-title",
+    text: "Synced live with Chrome Bookmarks Bar",
+  });
+  const syncStatusPill = el(
+    "span",
+    { className: "ext-perm-pill bm-sync-pill", dataset: { state: "granted" } },
+    el("span", { className: "ext-perm-dot bm-sync-dot", attrs: { "aria-hidden": "true" } }),
+    syncStatusTitleEl,
+  );
+  const syncStatusMetaEl = el("span", {
+    className: "bm-sync-meta",
+    id: "hb-sync-status-meta",
+    attrs: { "aria-live": "polite" },
+  });
+
+  const useDefaultBarBtn = el("button", {
+    className: "btn btn-sm",
+    id: "hb-use-default-bar-btn",
+    type: "button",
+    text: "Use Chrome Bookmarks Bar",
+    attrs: { hidden: "" },
+    on: {
+      click: () => {
+        void patch({ rootFolderId: "" }, "Switched to Chrome Bookmarks Bar").then(() =>
+          refreshBookmarksState({ ignoreRevisionGuard: true }),
+        );
+      },
+    },
+  }) as HTMLButtonElement;
+
+  let syncNowBusy = false;
+  const syncNowBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm",
+      id: "hb-sync-now-btn",
+      type: "button",
+    },
+    makeRefreshSvg(13),
+    "Sync Now",
+  ) as HTMLButtonElement;
+
+  syncNowBtn.addEventListener("click", async () => {
+    if (syncNowBusy) return;
+    syncNowBusy = true;
+    syncNowBtn.disabled = true;
+    try {
+      const res = await sendBg<ForceSyncBookmarksResult>({ type: "FORCE_SYNC_BOOKMARKS" });
+      if (
+        isBookmarkUpdateNewer(res.revision, res.swEpoch, lastBookmarkRevision, lastBookmarkEpoch)
+      ) {
+        lastBookmarkRevision = res.revision;
+        lastBookmarkEpoch = res.swEpoch;
+      }
+      initState = {
+        ...initState,
+        revision: res.revision,
+        swEpoch: res.swEpoch,
+        activeFolderId: res.activeFolderId,
+        activeFolderTitle: res.activeFolderTitle,
+        defaultBookmarksBarId: res.defaultBookmarksBarId,
+        syncedAt: res.syncedAt,
+        totalBookmarkCount: res.totalBookmarkCount,
+      };
+      await refreshBookmarksState({ ignoreRevisionGuard: true });
+      flash(
+        res.isDefaultBar
+          ? `Synced live with Chrome Bookmarks Bar (${res.barItemCount} items)`
+          : `Synced live · ${res.activeFolderTitle} (${res.barItemCount} items)`,
+      );
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Could not sync bookmarks");
+    } finally {
+      syncNowBusy = false;
+      syncNowBtn.disabled = false;
+    }
+  });
+
+  const openBmManagerBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-open-bm-manager-btn",
+      type: "button",
+      on: {
+        click: () => {
+          void sendBg({
+            type: "OPEN_BOOKMARK_MANAGER",
+            folderId: initState.activeFolderId || undefined,
+          }).catch((err) => {
+            flash(err instanceof Error ? err.message : "Could not open Bookmark Manager");
+          });
+        },
+      },
+    },
+    makeExternalLinkSvg(12),
+    "Open Bookmark Manager",
+  ) as HTMLButtonElement;
+
+  const bmSyncBanner = el(
+    "div",
+    {
+      className: "ext-perm-banner bm-sync-banner",
+      id: "hb-bm-sync-banner",
+      dataset: { state: "granted" },
+    },
+    el("div", { className: "ext-perm-info" }, syncStatusPill, syncStatusMetaEl),
+    el("div", { className: "bm-sync-actions" }, useDefaultBarBtn, syncNowBtn, openBmManagerBtn),
+  );
+  rootFolderCard.appendChild(bmSyncBanner);
+
+  syncBookmarkSyncBanner = () => {
+    const defaultBarId = initState.defaultBookmarksBarId ?? "";
+    const isDefaultBar =
+      !settings.rootFolderId || (Boolean(defaultBarId) && settings.rootFolderId === defaultBarId);
+    const activeTitle = isDefaultBar
+      ? "Bookmarks Bar"
+      : folders.find((f) => f.id === settings.rootFolderId)?.title ||
+        initState.activeFolderTitle ||
+        "Custom Folder";
+
+    syncStatusTitleEl.textContent = isDefaultBar
+      ? "Synced live with Chrome Bookmarks Bar"
+      : `Synced live · Custom Root: ${activeTitle}`;
+    useDefaultBarBtn.hidden = isDefaultBar;
+
+    const barItemCount = initState.items.filter((it) => it.type !== "separator").length;
+    const totalBookmarkCount =
+      typeof initState.totalBookmarkCount === "number"
+        ? initState.totalBookmarkCount
+        : barItemCount;
+    const syncedAt = typeof initState.syncedAt === "number" ? initState.syncedAt : Date.now();
+    syncStatusMetaEl.textContent = `${barItemCount} bar items · ${totalBookmarkCount} total bookmarks · ${formatSyncedTimestamp(syncedAt)}`;
+  };
+  syncControlFns.push(() => syncBookmarkSyncBanner());
 
   const rootOptions: Array<[string, string]> = [
     ["", "Browser Default (Bookmarks Bar)"],
     ...folders.map((f): [string, string] => [f.id, `${f.path} (${f.childCount})`]),
   ];
-  rootFolderCard.appendChild(
-    makeSelectRow(
-      "workspaces",
-      rootFolderCard,
-      "Primary Bookmarks Bar Folder",
-      "Pick a custom root folder (helpful on Vivaldi or multi-profile setups).",
-      "rootFolderId",
-      rootOptions,
-      { keywords: "root folder primary bookmarks bar vivaldi profile" },
-    ),
+  const rootFolderRow = makeSelectRow(
+    "workspaces",
+    rootFolderCard,
+    "Primary Bookmarks Bar Folder",
+    "Pick a custom root folder (helpful on Vivaldi or multi-profile setups).",
+    "rootFolderId",
+    rootOptions,
+    {
+      keywords:
+        "root folder primary bookmarks bar vivaldi profile sync chrome bookmarks bar bookmark manager two-way sync resync",
+      onChange: () => {
+        syncBookmarkSyncBanner();
+        void patchQueue.then(() => refreshBookmarksState({ ignoreRevisionGuard: true }));
+      },
+    },
   );
+  const rootFolderSelect = rootFolderRow.querySelector("select") as HTMLSelectElement | null;
+  rebuildRootFolderSelectOptions = () => {
+    if (!rootFolderSelect) return;
+    const currentValue = settings.rootFolderId;
+    const wasFocused = document.activeElement === rootFolderSelect;
+    clearNode(rootFolderSelect);
+    const nextOptions: Array<[string, string]> = [
+      ["", "Browser Default (Bookmarks Bar)"],
+      ...folders.map((f): [string, string] => [f.id, `${f.path} (${f.childCount})`]),
+    ];
+    let hasCurrent = currentValue === "";
+    for (const [val, text] of nextOptions) {
+      if (val === currentValue) hasCurrent = true;
+      rootFolderSelect.appendChild(el("option", { text, attrs: { value: val } }));
+    }
+    if (!hasCurrent && currentValue) {
+      rootFolderSelect.appendChild(
+        el("option", { text: `Folder (${currentValue})`, attrs: { value: currentValue } }),
+      );
+    }
+    rootFolderSelect.value = currentValue;
+    if (wasFocused && document.activeElement !== rootFolderSelect) {
+      rootFolderSelect.focus({ preventScroll: true });
+    }
+  };
+  rootFolderCard.appendChild(rootFolderRow);
   workspacesPanel.appendChild(rootFolderCard);
 
   const wsCountEl = el("span", { className: "row-desc" });
@@ -7912,6 +8532,12 @@ async function initOptions(): Promise<void> {
   const wsGrid = el("div", { className: "workspace-grid" });
 
   const renderWorkspaceGrid = () => {
+    const activeEl = document.activeElement;
+    const focusedFolderId =
+      activeEl instanceof HTMLInputElement && wsGrid.contains(activeEl)
+        ? (activeEl.dataset.folderId ?? null)
+        : null;
+
     clearNode(wsGrid);
     const q = folderFilterText.trim().toLowerCase();
     const selectedSet = new Set(settings.workspaceFolderIds);
@@ -7938,11 +8564,18 @@ async function initOptions(): Promise<void> {
       return;
     }
 
+    let restoredFocusInput: HTMLInputElement | null = null;
     for (const folder of filtered) {
       const checked = selectedSet.has(folder.id);
-      const cb = el("input", { type: "checkbox" }) as HTMLInputElement;
+      const cb = el("input", {
+        type: "checkbox",
+        dataset: { folderId: folder.id },
+      }) as HTMLInputElement;
       cb.checked = checked;
       cb.disabled = !checked && atLimit;
+      if (focusedFolderId && folder.id === focusedFolderId) {
+        restoredFocusInput = cb;
+      }
       cb.addEventListener("change", () => {
         const next = new Set(settings.workspaceFolderIds);
         if (cb.checked) {
@@ -7963,7 +8596,12 @@ async function initOptions(): Promise<void> {
         ),
       );
     }
+
+    if (restoredFocusInput && !restoredFocusInput.disabled) {
+      restoredFocusInput.focus({ preventScroll: true });
+    }
   };
+  renderWorkspaceGridFn = renderWorkspaceGrid;
 
   wsFilterInput.addEventListener("input", () => {
     folderFilterText = wsFilterInput.value;

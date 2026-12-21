@@ -9,6 +9,7 @@ import {
 } from "../shared/defaults";
 import type { ParsedShortcutChord } from "../shared/shortcuts";
 import type {
+  BookmarkClipboardEntry,
   BrowserThemeColors,
   ExtensionPowerState,
   ExtensionProfileUndoRecord,
@@ -30,10 +31,28 @@ import type {
 const SETTINGS_KEY = "hoverbar_settings_v1";
 const SETTINGS_META_KEY = "hoverbar_settings_saved_at_v1";
 const UNDO_SESSION_KEY = "hoverbar_undo_snapshots_v1";
+const BOOKMARK_CLIPBOARD_SESSION_KEY = "hoverbar_bookmark_clipboard_v1";
 const FRECENCY_LOCAL_KEY = "hoverbar_frecency_v1";
 export const EXT_POWER_LOCAL_KEY = "hoverbar_ext_power_v1";
 const EXT_PROFILE_UNDO_SESSION_KEY = "hoverbar_ext_profile_undo_v1";
 const MAX_FAVICON_CACHE = 256;
+const BOOKMARK_FOLDER_ID_RE = /^[0-9A-Za-z_-]{1,64}$/;
+
+/**
+ * Resolves Chrome's Bookmarks Bar folder ID across Chrome 134+ Account Bookmarks (`folderType`),
+ * standard Chrome IDs (`"1"`), non-English locales, and Edge ("Favorites bar").
+ */
+export function resolveDefaultBookmarksBarId(tree: RawBookmarkNode[]): string {
+  const root = tree[0];
+  if (!root?.children?.length) return "1";
+  const byFolderType = root.children.find((c) => c.folderType === "bookmarks-bar");
+  if (byFolderType) return byFolderType.id;
+  const byId = root.children.find((c) => c.id === "1");
+  if (byId) return byId.id;
+  const byTitle = root.children.find((c) => /bookmark.*bar|favorites?\s*bar/i.test(c.title));
+  if (byTitle) return byTitle.id;
+  return root.children[0]?.id ?? "1";
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -52,13 +71,7 @@ export class ChromePlatformAdapter implements PlatformAdapter {
   private readonly faviconInFlight = new Map<string, Promise<string | undefined>>();
 
   getDefaultBookmarksBarId(tree: RawBookmarkNode[]): string {
-    const root = tree[0];
-    if (!root?.children?.length) return "1";
-    const byId = root.children.find((c) => c.id === "1");
-    if (byId) return byId.id;
-    const byTitle = root.children.find((c) => /bookmark.*bar/i.test(c.title));
-    if (byTitle) return byTitle.id;
-    return root.children[0]?.id ?? "1";
+    return resolveDefaultBookmarksBarId(tree);
   }
 
   async getBookmarkTree(): Promise<RawBookmarkNode[]> {
@@ -242,6 +255,31 @@ export class ChromePlatformAdapter implements PlatformAdapter {
     }
   }
 
+  async loadBookmarkClipboard(): Promise<BookmarkClipboardEntry | null> {
+    try {
+      const storage = chrome.storage.session ?? chrome.storage.local;
+      const data = await storage.get(BOOKMARK_CLIPBOARD_SESSION_KEY);
+      const raw = data[BOOKMARK_CLIPBOARD_SESSION_KEY];
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      return raw as BookmarkClipboardEntry;
+    } catch {
+      return null;
+    }
+  }
+
+  async saveBookmarkClipboard(entry: BookmarkClipboardEntry | null): Promise<void> {
+    try {
+      const storage = chrome.storage.session ?? chrome.storage.local;
+      if (entry === null) {
+        await storage.remove(BOOKMARK_CLIPBOARD_SESSION_KEY);
+      } else {
+        await storage.set({ [BOOKMARK_CLIPBOARD_SESSION_KEY]: entry });
+      }
+    } catch {
+      // Ignore session quota errors
+    }
+  }
+
   async loadFrecency(): Promise<Record<string, FrecencyRecord>> {
     try {
       const data = await chrome.storage.local.get(FRECENCY_LOCAL_KEY);
@@ -268,6 +306,32 @@ export class ChromePlatformAdapter implements PlatformAdapter {
       return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
     } catch {
       return 1;
+    }
+  }
+
+  private async createIncognitoWindow(url: string | string[]): Promise<void> {
+    try {
+      await chrome.windows.create({ url, incognito: true });
+    } catch (err) {
+      // NEVER silently downgrade incognito to a normal window (privacy protection!)
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/policy|disabled|unavailable|not available/i.test(msg)) {
+        throw new Error("INCOGNITO_POLICY_DISABLED: Incognito mode is disabled by browser policy.");
+      }
+      let allowed = false;
+      try {
+        if (typeof chrome.extension?.isAllowedIncognitoAccess === "function") {
+          allowed = await chrome.extension.isAllowedIncognitoAccess();
+        }
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) {
+        throw new Error(
+          "INCOGNITO_NOT_ALLOWED: Enable 'Allow in Incognito' for Hover Bar to open private windows.",
+        );
+      }
+      throw new Error("INCOGNITO_FAILED: Could not open Incognito window.");
     }
   }
 
@@ -299,23 +363,20 @@ export class ChromePlatformAdapter implements PlatformAdapter {
         await chrome.windows.create({ url });
         break;
       case "incognito":
-        try {
-          await chrome.windows.create({ url, incognito: true });
-        } catch {
-          // NEVER silently downgrade incognito to a normal window (privacy protection!)
-          throw new Error(
-            "Enable 'Allow in Incognito' for Hover Bar in chrome://extensions to open incognito windows.",
-          );
-        }
+        await this.createIncognitoWindow(url);
         break;
     }
   }
 
-  async openUrls(urls: string[], inNewWindow = false): Promise<OpenUrlsResult> {
+  async openUrls(urls: string[], inNewWindow = false, incognito = false): Promise<OpenUrlsResult> {
     const valid = urls.filter(isSafeHttpUrl);
     const truncated = valid.length > MAX_OPEN_ALL_TABS;
     const safeUrls = valid.slice(0, MAX_OPEN_ALL_TABS);
     if (safeUrls.length === 0) return { openedCount: 0, truncated: false };
+    if (incognito) {
+      await this.createIncognitoWindow(safeUrls);
+      return { openedCount: safeUrls.length, truncated };
+    }
     if (inNewWindow) {
       await chrome.windows.create({ url: safeUrls });
       return { openedCount: safeUrls.length, truncated };
@@ -582,8 +643,28 @@ export class ChromePlatformAdapter implements PlatformAdapter {
     await chrome.tabs.create({ url: `chrome://extensions/?id=${id}`, active: true });
   }
 
+  async openSelfExtensionDetails(): Promise<void> {
+    const selfId = chrome.runtime.id;
+    if (!isValidExtensionId(selfId, "chrome")) {
+      await chrome.tabs.create({ url: "chrome://extensions", active: true });
+      return;
+    }
+    await chrome.tabs.create({ url: `chrome://extensions/?id=${selfId}`, active: true });
+  }
+
   async openExtensionsPage(tab: "extensions" | "shortcuts" = "extensions"): Promise<void> {
     const url = tab === "shortcuts" ? "chrome://extensions/shortcuts" : "chrome://extensions";
+    await chrome.tabs.create({ url, active: true });
+  }
+
+  async openBookmarkManager(folderId?: string): Promise<void> {
+    const cleanId =
+      typeof folderId === "string" && BOOKMARK_FOLDER_ID_RE.test(folderId.trim())
+        ? folderId.trim()
+        : "";
+    const url = cleanId
+      ? `chrome://bookmarks/?id=${encodeURIComponent(cleanId)}`
+      : "chrome://bookmarks";
     await chrome.tabs.create({ url, active: true });
   }
 

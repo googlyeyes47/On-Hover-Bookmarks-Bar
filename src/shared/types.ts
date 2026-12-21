@@ -176,6 +176,8 @@ export interface SearchResultItem {
   id: string;
   parentId: string;
   title: string;
+  /** Raw Chrome bookmark title (may be "" for untitled icon-only bookmarks). */
+  rawTitle?: string;
   url: string;
   folderPath: string;
   score: number;
@@ -192,6 +194,50 @@ export interface UndoBookmarkNode {
   url?: string;
   type: "bookmark" | "folder" | "separator";
   children?: UndoBookmarkNode[];
+}
+
+export type BookmarkClipboardMode = "cut" | "copy";
+
+/** Lightweight metadata safe to include in InitStatePayload and push across tabs. */
+export interface BookmarkClipboardSummary {
+  mode: BookmarkClipboardMode;
+  sourceId: string;
+  sourceParentId: string;
+  nodeType: "bookmark" | "folder";
+  title: string;
+  nodeCount: number;
+  truncated?: boolean;
+  createdAt: number;
+}
+
+/** Full clipboard payload stored ONLY in chrome.storage.session inside the background SW. */
+export interface BookmarkClipboardEntry extends BookmarkClipboardSummary {
+  url?: string;
+  snapshot?: UndoBookmarkNode;
+}
+
+export interface PasteBookmarkResult {
+  ok: true;
+  mode: BookmarkClipboardMode;
+  createdOrMovedId: string;
+  label: string;
+  pastedCount: number;
+  skippedCount: number;
+  truncated: boolean;
+  undoToken: string;
+}
+
+export interface ForceSyncBookmarksResult {
+  ok: true;
+  revision: number;
+  swEpoch: string;
+  syncedAt: number;
+  barItemCount: number;
+  totalBookmarkCount: number;
+  activeFolderId: string;
+  activeFolderTitle: string;
+  defaultBookmarksBarId: string;
+  isDefaultBar: boolean;
 }
 
 export type UndoSnapshot =
@@ -218,6 +264,22 @@ export type UndoSnapshot =
       label: string;
       createdFolderId: string;
       expiresAt: number;
+    }
+  | {
+      kind: "move";
+      token: string;
+      label: string;
+      movedId: string;
+      previousParentId: string;
+      previousIndex: number;
+      expiresAt: number;
+    }
+  | {
+      kind: "paste-copy";
+      token: string;
+      label: string;
+      createdId: string;
+      expiresAt: number;
     };
 
 export interface SettingsWithZoom {
@@ -228,12 +290,17 @@ export interface SettingsWithZoom {
 
 export interface InitStatePayload {
   revision: number;
+  swEpoch?: string;
   settings: Settings;
   activeFolderId: string;
   activeFolderTitle: string;
+  defaultBookmarksBarId?: string;
+  syncedAt?: number;
+  totalBookmarkCount?: number;
   items: BookmarkNode[];
   workspaces: FolderSummary[];
   currentPageBookmark: { id: string; title: string; url: string; parentId: string } | null;
+  clipboard?: BookmarkClipboardSummary | null;
   zoom: number;
   wasmActive: boolean;
   browserTheme?: BrowserThemeColors | null;
@@ -429,11 +496,31 @@ export type BgRequest =
       tabId?: number;
       bookmarkId?: string;
     }
-  | { type: "OPEN_ALL"; folderId: string; inNewWindow?: boolean }
-  | { type: "CREATE_BOOKMARK"; parentId?: string; index?: number; title: string; url?: string }
+  | { type: "OPEN_ALL"; folderId: string; inNewWindow?: boolean; incognito?: boolean }
+  | {
+      type: "CREATE_BOOKMARK";
+      parentId?: string;
+      index?: number;
+      afterNodeId?: string;
+      title: string;
+      url?: string;
+    }
   | { type: "UPDATE_BOOKMARK"; id: string; title?: string; url?: string }
-  | { type: "MOVE_BOOKMARK"; id: string; parentId?: string; index?: number }
+  | {
+      type: "MOVE_BOOKMARK";
+      id: string;
+      parentId?: string;
+      index?: number;
+      relativeTo?: { id: string; position: "before" | "after" };
+    }
   | { type: "DELETE_BOOKMARK"; id: string }
+  | { type: "SET_BOOKMARK_CLIPBOARD"; mode: BookmarkClipboardMode; id: string }
+  | { type: "GET_BOOKMARK_CLIPBOARD" }
+  | { type: "CLEAR_BOOKMARK_CLIPBOARD" }
+  | { type: "PASTE_BOOKMARK"; parentId?: string; index?: number; afterNodeId?: string }
+  | { type: "OPEN_BOOKMARK_MANAGER"; folderId?: string }
+  | { type: "OPEN_SELF_EXTENSION_DETAILS" }
+  | { type: "FORCE_SYNC_BOOKMARKS" }
   | { type: "SORT_FOLDER"; folderId: string; mode?: FolderSortMode }
   | { type: "BOOKMARK_ALL_TABS"; parentId?: string; folderTitle?: string }
   | { type: "UNDO_DELETE"; token: string }
@@ -467,7 +554,8 @@ export type BgRequest =
   | { type: "PING_NATIVE_BRIDGE" };
 
 export type BgPushEvent =
-  | { type: "BOOKMARKS_UPDATED"; revision: number }
+  | { type: "BOOKMARKS_UPDATED"; revision: number; swEpoch?: string }
+  | { type: "BOOKMARK_CLIPBOARD_UPDATED"; clipboard: BookmarkClipboardSummary | null }
   | { type: "SETTINGS_UPDATED"; settings: Settings }
   | { type: "BROWSER_THEME_UPDATED"; theme: BrowserThemeColors | null }
   | { type: "EXTENSIONS_UPDATED"; permissionGranted: boolean; revision?: number }

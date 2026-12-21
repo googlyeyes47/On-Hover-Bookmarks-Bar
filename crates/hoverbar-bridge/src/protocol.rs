@@ -531,9 +531,13 @@ mod tests {
             display_server: DisplayServer::X11,
             accessibility_granted: true,
         });
+        let ver = env!("CARGO_PKG_VERSION");
         assert_eq!(
             ok.to_json(),
-            r#"{"ok":true,"version":"1.7.0","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":null}"#
+            format!(
+                r#"{{"ok":true,"version":"{}","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":null}}"#,
+                ver
+            )
         );
 
         let err = Response::error(
@@ -546,7 +550,10 @@ mod tests {
         );
         assert_eq!(
             err.to_json(),
-            r#"{"ok":false,"version":"1.7.0","platform":"macos","displayServer":"cocoa","accessibilityGranted":false,"errorCode":"ACCESSIBILITY_DENIED"}"#
+            format!(
+                r#"{{"ok":false,"version":"{}","platform":"macos","displayServer":"cocoa","accessibilityGranted":false,"errorCode":"ACCESSIBILITY_DENIED"}}"#,
+                ver
+            )
         );
     }
 }

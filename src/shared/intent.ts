@@ -268,15 +268,12 @@ export class HoverIntentController {
         if (inTopRightCorner) {
           this.callbacks.onCornerHover?.();
         }
-      } else if (
-        this.state === "visible" &&
-        !this.pointerInsideBar &&
-        !this.pinned &&
-        !this.hasActiveLocks()
-      ) {
+      } else if (this.state === "visible" && !this.pinned && !this.hasActiveLocks()) {
         const effectiveBarBand =
           (Math.max(this.settings.barHeightPx, this.settings.iconSizePx + 12) + 22) / this.zoom;
         if (sample.clientY > effectiveBarBand) {
+          // Self-heal stale pointerInsideBar (e.g. when HTML5 DnD suppressed pointerleave)
+          this.pointerInsideBar = false;
           this.scheduleClose();
         }
       }
@@ -360,6 +357,15 @@ export class HoverIntentController {
     const band = Math.max(12, 20 / this.zoom);
     if (clientY >= 0 && clientY <= band) {
       this.forceShow();
+      return;
+    }
+    if (this.state === "visible" && !this.pinned && !this.hasActiveLocks()) {
+      const effectiveBarBand =
+        (Math.max(this.settings.barHeightPx, this.settings.iconSizePx + 12) + 22) / this.zoom;
+      if (clientY > Math.max(effectiveBarBand, band)) {
+        this.pointerInsideBar = false;
+        this.scheduleClose();
+      }
     }
   }
 

@@ -588,7 +588,17 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
             const r = el.getBoundingClientRect();
             return {
               text: (el.textContent || "").trim(),
-              disabled: el.disabled,
+              disabled: el.disabled || el.getAttribute("aria-disabled") === "true",
+              cx: Math.round(r.left + r.width / 2),
+              cy: Math.round(r.top + r.height / 2),
+            };
+          });
+          const ctxSubMenu = sr.querySelector('.hb-menu[data-context-sub="true"]');
+          const ctxSubItems = Array.from(ctxSubMenu ? ctxSubMenu.querySelectorAll(".hb-menu-item") : []).map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              text: (el.textContent || "").trim(),
+              disabled: el.disabled || el.getAttribute("aria-disabled") === "true",
               cx: Math.round(r.left + r.width / 2),
               cy: Math.round(r.top + r.height / 2),
             };
@@ -608,6 +618,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
             activeHidden: Boolean(ae && (ae.hidden || ae.closest?.("[hidden]"))),
             iconBtns,
             ctxItems,
+            ctxSubItems,
             searchResults,
             firstItemCenter: firstRect ? { x: Math.round(firstRect.left + firstRect.width / 2), y: Math.round(firstRect.top + firstRect.height / 2) } : null,
             emptyBarPoint: itemsRect && lastRect ? { x: Math.round(Math.min(itemsRect.right - 16, lastRect.right + 40)), y: Math.round(itemsRect.top + itemsRect.height / 2) } : null,
@@ -626,6 +637,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
         activeHidden: boolean;
         iconBtns: Array<{ label: string; hidden: boolean; width: number }>;
         ctxItems: Array<{ text: string; disabled: boolean; cx: number; cy: number }>;
+        ctxSubItems: Array<{ text: string; disabled: boolean; cx: number; cy: number }>;
         searchResults: string[];
         firstItemCenter: { x: number; y: number } | null;
         emptyBarPoint: { x: number; y: number } | null;
@@ -763,25 +775,33 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(allHiddenAfterEsc.actionsWidth).toBe(0);
     expect(allHiddenAfterEsc.activeHidden).toBe(false);
 
-    // Right-click directly on a bookmark item (packed-bar anti-lockout) exposes all hidden actions
+    // Right-click directly on a bookmark item (packed-bar anti-lockout) exposes all 5 hidden actions via adaptive Bar controls submenu
     await v15Page.mouse.click(allHiddenBar.firstItemCenter.x, allHiddenBar.firstItemCenter.y, {
       button: "right",
     });
     await v15Page.waitForTimeout(120);
     const itemCtx = await readClosedBar();
-    expect(itemCtx.ctxItems.some((i) => /Extensions list/i.test(i.text))).toBe(true);
-    expect(itemCtx.ctxItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
-    expect(itemCtx.ctxItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(true);
-    expect(itemCtx.ctxItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
-    expect(itemCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
+    const barControlsRow = itemCtx.ctxItems.find((i) => /Bar controls/i.test(i.text));
+    expect(barControlsRow).toBeDefined();
+    if (!barControlsRow) throw new Error("Bar controls submenu item missing");
+    await v15Page.mouse.click(barControlsRow.cx, barControlsRow.cy);
+    await v15Page.waitForTimeout(140);
+    const itemSubCtx = await readClosedBar();
+    expect(itemSubCtx.ctxSubItems.some((i) => /Extensions list/i.test(i.text))).toBe(true);
+    expect(itemSubCtx.ctxSubItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
+    expect(itemSubCtx.ctxSubItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(true);
+    expect(itemSubCtx.ctxSubItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
+    expect(itemSubCtx.ctxSubItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
+    await v15Page.keyboard.press("Escape");
+    await v15Page.waitForTimeout(80);
     await v15Page.keyboard.press("Escape");
     await v15Page.waitForTimeout(100);
 
-    // Keyboard Shift+F10 recovery check (WCAG 2.1.1): opens context menu with all hidden actions
+    // Keyboard Shift+F10 recovery check (WCAG 2.1.1): opens context menu with Bar controls / Hover Bar Settings
     await v15Page.keyboard.press("Shift+F10");
     await v15Page.waitForTimeout(120);
     const kbdCtx = await readClosedBar();
-    expect(kbdCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
+    expect(kbdCtx.ctxItems.some((i) => /Hover Bar Settings|Bar controls/i.test(i.text))).toBe(true);
     await v15Page.keyboard.press("Escape");
 
     // 8. v1.6–v1.7 Least-Privilege Manifest & Ungranted Extensions List Hover-Expand Verification
@@ -1070,7 +1090,15 @@ test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed e
     if (!btnPos) throw new Error("Missing extensions button");
 
     await page.mouse.move(btnPos.cx, btnPos.cy);
-    await page.waitForTimeout(350);
+    await expect
+      .poll(
+        async () =>
+          evalShadow<boolean>(
+            `function() { return Boolean(this.querySelector('.hb-menu[data-panel="extensions"] .hb-ext-row')); }`,
+          ),
+        { timeout: 3000 },
+      )
+      .toBe(true);
 
     const extPanel = await evalShadow<{
       open: boolean;
@@ -1560,5 +1588,590 @@ test("Hover Bar v1.7 Pinned Bar Pills, Shortcut Badges, Multi-Extension Profile 
     rmSync(grantedExtDir, { recursive: true, force: true });
     rmSync(alphaExtDir, { recursive: true, force: true });
     rmSync(betaExtDir, { recursive: true, force: true });
+  }
+});
+
+test("Hover Bar v1.8 Chrome-native Shadow DOM tooltips, native right-click Cut/Copy/Paste/Undo & Bookmark Manager, real mouse HTML5 drag-and-drop sync, and live 2-way Chrome Bookmarks Bar sync", async () => {
+  // Verify minimal permissions invariant stays untouched in v1.8
+  const manifest = JSON.parse(readFileSync(join(EXT_PATH, "manifest.json"), "utf8")) as {
+    version?: string;
+    permissions?: string[];
+    optional_permissions?: string[];
+    web_accessible_resources?: unknown;
+  };
+  expect(manifest.version).toBe("1.8.0");
+  expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
+  expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
+  expect(manifest.web_accessible_resources).toBeUndefined();
+
+  const { server, baseUrl } = await startTortureServer();
+  const userDataDir = mkdtempSync(join(tmpdir(), "hoverbar-v18-profile-"));
+
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    headless: false,
+    args: [
+      `--disable-extensions-except=${EXT_PATH}`,
+      `--load-extension=${EXT_PATH}`,
+      "--no-sandbox",
+      "--disable-gpu",
+    ],
+  });
+
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    const extId = new URL(sw.url()).host;
+    expect(extId).toBeTruthy();
+
+    // Seed deterministic real Chrome Bookmarks Bar ("1")
+    const seeded = await sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      const gh = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "GitHub Pull Requests",
+        url: "https://github.com/pulls",
+      });
+      const rust = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Rust Language",
+        url: "https://www.rust-lang.org/",
+      });
+      const mdn = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "MDN Web Docs",
+        url: "https://developer.mozilla.org/",
+      });
+      const work = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Work Folder",
+      });
+      const gdocs = await chrome.bookmarks.create({
+        parentId: work.id,
+        title: "Google Docs",
+        url: "https://docs.google.com/",
+      });
+      return {
+        ghId: gh.id,
+        rustId: rust.id,
+        mdnId: mdn.id,
+        workId: work.id,
+        gdocsId: gdocs.id,
+      };
+    });
+
+    // Open Options page (Workspaces tab) & pin Hover Bar globally so it stays cleanly open for interactions
+    const optionsPage = await context.newPage();
+    const optionsErrors: string[] = [];
+    optionsPage.on("pageerror", (err) => optionsErrors.push(err.message));
+    await optionsPage.goto(`chrome-extension://${extId}/options.html#workspaces`, {
+      waitUntil: "networkidle",
+    });
+
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: {
+          pinScope: "global",
+          globalPinned: true,
+          tooltipMode: "title-and-url",
+        },
+      });
+    });
+
+    // Open strict-CSP page (img-src 'none', style-src-attr 'none', Trusted Types)
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${baseUrl}/strict-csp`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(450);
+
+    const cdp = await context.newCDPSession(page);
+    const evalShadow = async <T>(fnSrc: string): Promise<T> => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!sbId) throw new Error("hoverbar-root closed shadowRoot not found");
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const res = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: fnSrc,
+      });
+      return res.result.value as T;
+    };
+
+    type BarItemRect = {
+      id: string;
+      title: string;
+      hasNativeTitle: boolean;
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+      cx: number;
+      cy: number;
+    };
+    const getBarItems = () =>
+      evalShadow<BarItemRect[]>(`function() {
+        return Array.from(this.querySelectorAll(".hb-items .hb-item")).filter((el) => !el.hidden).map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            id: el.dataset.id || "",
+            title: (el.textContent || "").trim(),
+            hasNativeTitle: el.hasAttribute("title"),
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+            cx: Math.round(r.left + r.width / 2),
+            cy: Math.round(r.top + r.height / 2),
+          };
+        });
+      }`);
+
+    const items0 = await getBarItems();
+    expect(items0.map((i) => i.title)).toEqual([
+      "GitHub Pull Requests",
+      "Rust Language",
+      "MDN Web Docs",
+      "Work Folder",
+    ]);
+    // Suite A.1: Zero native HTML title clash on bookmarks/folders
+    expect(items0.every((i) => !i.hasNativeTitle)).toBe(true);
+
+    // Suite A.2: 400ms cold hover shows Shadow DOM Chrome-native tooltip with title + formatted URL
+    const ghItem = items0[0];
+    const rustItem = items0[1];
+    const mdnItem = items0[2];
+    const workItem = items0[3];
+    if (!ghItem || !rustItem || !mdnItem || !workItem) {
+      throw new Error("Expected 4 seeded items");
+    }
+
+    await page.mouse.move(ghItem.cx, ghItem.cy);
+    await page.waitForTimeout(480);
+
+    const tipGh = await evalShadow<{
+      visible: boolean;
+      title: string;
+      sub: string;
+      subHidden: boolean;
+      describedby: string | null;
+    }>(`function() {
+      const tip = this.querySelector('#hb-tooltip[role="tooltip"]');
+      const titleEl = tip?.querySelector(".hb-tooltip-title");
+      const subEl = tip?.querySelector(".hb-tooltip-sub");
+      const item = this.querySelector('.hb-item[data-id="${ghItem.id}"]');
+      return {
+        visible: Boolean(tip && !tip.hidden),
+        title: (titleEl?.textContent || "").trim(),
+        sub: (subEl?.textContent || "").trim(),
+        subHidden: Boolean(!subEl || subEl.hidden),
+        describedby: item?.getAttribute("aria-describedby") ?? null,
+      };
+    }`);
+    expect(tipGh.visible).toBe(true);
+    expect(tipGh.title).toBe("GitHub Pull Requests");
+    expect(tipGh.sub).toBe("github.com/pulls");
+    expect(tipGh.subHidden).toBe(false);
+    expect(tipGh.describedby).toBe("hb-tooltip");
+
+    // Suite A.3: Warm handoff (50ms) to adjacent Rust bookmark
+    await page.mouse.move(rustItem.cx, rustItem.cy);
+    await page.waitForTimeout(90);
+    const tipRust = await evalShadow<{ visible: boolean; title: string; sub: string }>(`function() {
+      const tip = this.querySelector('#hb-tooltip[role="tooltip"]');
+      return {
+        visible: Boolean(tip && !tip.hidden),
+        title: (tip?.querySelector(".hb-tooltip-title")?.textContent || "").trim(),
+        sub: (tip?.querySelector(".hb-tooltip-sub")?.textContent || "").trim(),
+      };
+    }`);
+    expect(tipRust.visible).toBe(true);
+    expect(tipRust.title).toBe("Rust Language");
+    expect(tipRust.sub).toBe("www.rust-lang.org");
+
+    // Suite A.4: tooltipMode = "title-only" hides URL line, "off" suppresses tooltip
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { tooltipMode: "title-only" },
+      });
+    });
+    await page.waitForTimeout(120);
+    await page.mouse.move(mdnItem.cx, mdnItem.cy);
+    await page.waitForTimeout(480);
+    const tipTitleOnly = await evalShadow<{ visible: boolean; title: string; subHidden: boolean }>(
+      `function() {
+        const tip = this.querySelector('#hb-tooltip[role="tooltip"]');
+        const subEl = tip?.querySelector(".hb-tooltip-sub");
+        return {
+          visible: Boolean(tip && !tip.hidden),
+          title: (tip?.querySelector(".hb-tooltip-title")?.textContent || "").trim(),
+          subHidden: Boolean(!subEl || subEl.hidden),
+        };
+      }`,
+    );
+    expect(tipTitleOnly.visible).toBe(true);
+    expect(tipTitleOnly.title).toBe("MDN Web Docs");
+    expect(tipTitleOnly.subHidden).toBe(true);
+
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { tooltipMode: "off" },
+      });
+    });
+    await page.waitForTimeout(120);
+    await page.mouse.move(ghItem.cx, ghItem.cy);
+    await page.waitForTimeout(480);
+    const tipOff = await evalShadow<boolean>(
+      `function() { const tip = this.querySelector('#hb-tooltip[role="tooltip"]'); return Boolean(tip && !tip.hidden); }`,
+    );
+    expect(tipOff).toBe(false);
+
+    // Restore title-and-url mode
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { tooltipMode: "title-and-url" },
+      });
+    });
+    await page.waitForTimeout(100);
+
+    // Suite B: Native-parity Bookmark Right-Click Menu (Copy->Paste, Cut->Paste, Add folder, Delete->Undo, Bookmark Manager)
+    const clickContextMenuLabel = async (labelPattern: RegExp) => {
+      const rows = await evalShadow<
+        Array<{ text: string; ariaDisabled: string | null; cx: number; cy: number }>
+      >(`function() {
+        const menu = this.querySelector('.hb-menu[data-context="true"]');
+        if (!menu) return [];
+        return Array.from(menu.querySelectorAll('.hb-menu-item[role="menuitem"]')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            text: (el.textContent || "").trim(),
+            ariaDisabled: el.getAttribute("aria-disabled"),
+            cx: Math.round(r.left + r.width / 2),
+            cy: Math.round(r.top + r.height / 2),
+          };
+        });
+      }`);
+      const match = rows.find((r) => labelPattern.test(r.text));
+      if (!match) {
+        throw new Error(
+          `Context menu item matching ${labelPattern} not found in: ${rows.map((r) => r.text).join(" | ")}`,
+        );
+      }
+      await page.mouse.click(match.cx, match.cy);
+      return rows;
+    };
+
+    await page.mouse.click(ghItem.cx, ghItem.cy, { button: "right" });
+    await page.waitForTimeout(160);
+    const ctxItems = await evalShadow<Array<{ text: string; ariaDisabled: string | null }>>(
+      `function() {
+        const menu = this.querySelector('.hb-menu[data-context="true"]');
+        if (!menu) return [];
+        return Array.from(menu.querySelectorAll('.hb-menu-item[role="menuitem"]')).map((el) => ({
+          text: (el.textContent || "").trim(),
+          ariaDisabled: el.getAttribute("aria-disabled"),
+        }));
+      }`,
+    );
+    const labels = ctxItems.map((i) => i.text);
+    expect(labels.some((l) => /Open in new tab/i.test(l))).toBe(true);
+    expect(labels.some((l) => /Open in new window/i.test(l))).toBe(true);
+    expect(labels.some((l) => /Open in Incognito/i.test(l))).toBe(true);
+    expect(labels.some((l) => /^Cut/i.test(l))).toBe(true);
+    expect(labels.some((l) => /^Copy(?! URL)/i.test(l))).toBe(true);
+    expect(labels.some((l) => /^Copy URL/i.test(l))).toBe(true);
+    expect(labels.some((l) => /^Add page/i.test(l))).toBe(true);
+    expect(labels.some((l) => /^Add folder/i.test(l))).toBe(true);
+    expect(labels.some((l) => /^Bookmark manager/i.test(l))).toBe(true);
+    const pasteEntry = ctxItems.find((i) => /^Paste/i.test(i.text));
+    expect(pasteEntry?.ariaDisabled).toBe("true");
+
+    // B.1: Copy GitHub -> Right-click Work Folder -> Paste (clones inside Work Folder while keeping original on bar!)
+    await clickContextMenuLabel(/^Copy(?! URL)/i);
+    await page.waitForTimeout(160);
+    await page.mouse.click(workItem.cx, workItem.cy, { button: "right" });
+    await page.waitForTimeout(160);
+    await clickContextMenuLabel(/^Paste/i);
+    await page.waitForTimeout(300);
+
+    const workAfterCopy = await sw.evaluate(
+      async (wid) => (await chrome.bookmarks.getChildren(wid)).map((c) => c.title),
+      seeded.workId,
+    );
+    expect(workAfterCopy).toContain("GitHub Pull Requests");
+    const barAfterCopy = await sw.evaluate(async () =>
+      (await chrome.bookmarks.getChildren("1")).map((c) => c.title),
+    );
+    expect(barAfterCopy).toContain("GitHub Pull Requests");
+
+    // B.2: Cut Rust Language -> Paste into Work Folder (moves out of bar into Work Folder!)
+    const itemsAfterCopy = await getBarItems();
+    const rustPos = itemsAfterCopy.find((i) => i.id === seeded.rustId);
+    const workPos = itemsAfterCopy.find((i) => i.id === seeded.workId);
+    if (!rustPos || !workPos) throw new Error("Missing Rust or Work items");
+
+    await page.mouse.click(rustPos.cx, rustPos.cy, { button: "right" });
+    await page.waitForTimeout(140);
+    await clickContextMenuLabel(/^Cut/i);
+    await page.waitForTimeout(160);
+    await page.mouse.click(workPos.cx, workPos.cy, { button: "right" });
+    await page.waitForTimeout(140);
+    await clickContextMenuLabel(/^Paste/i);
+    await page.waitForTimeout(300);
+
+    const barAfterCut = await sw.evaluate(async () =>
+      (await chrome.bookmarks.getChildren("1")).map((c) => c.title),
+    );
+    const workAfterCut = await sw.evaluate(
+      async (wid) => (await chrome.bookmarks.getChildren(wid)).map((c) => c.title),
+      seeded.workId,
+    );
+    expect(barAfterCut).not.toContain("Rust Language");
+    expect(workAfterCut).toContain("Rust Language");
+
+    // B.3: Add folder… right after MDN Web Docs -> Delete -> Undo restores it!
+    const itemsBeforeAddFolder = await getBarItems();
+    const mdnPos = itemsBeforeAddFolder.find((i) => i.id === seeded.mdnId);
+    if (!mdnPos) throw new Error("Missing MDN item");
+    await page.mouse.click(mdnPos.cx, mdnPos.cy, { button: "right" });
+    await page.waitForTimeout(140);
+    await clickContextMenuLabel(/^Add folder/i);
+    await page.waitForTimeout(180);
+    await page.keyboard.type("Sprint Links");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(320);
+
+    const barAfterAddFolder = await sw.evaluate(async () =>
+      (await chrome.bookmarks.getChildren("1")).map((c) => c.title),
+    );
+    expect(barAfterAddFolder).toContain("Sprint Links");
+
+    const itemsWithSprint = await getBarItems();
+    const sprintPos = itemsWithSprint.find((i) => i.title === "Sprint Links");
+    if (!sprintPos) throw new Error("Missing Sprint Links folder on bar");
+    await page.mouse.click(sprintPos.cx, sprintPos.cy, { button: "right" });
+    await page.waitForTimeout(140);
+    await clickContextMenuLabel(/^Delete/i);
+    await page.waitForTimeout(260);
+    expect(
+      await sw.evaluate(async () => (await chrome.bookmarks.getChildren("1")).map((c) => c.title)),
+    ).not.toContain("Sprint Links");
+
+    // Click Undo inside bottom toast
+    const undoBtnPos = await evalShadow<{ cx: number; cy: number } | null>(`function() {
+      const btn = this.querySelector(".hb-toast .hb-toast-btn");
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
+    }`);
+    expect(undoBtnPos).not.toBeNull();
+    if (undoBtnPos) {
+      await page.mouse.click(undoBtnPos.cx, undoBtnPos.cy);
+      await page.waitForTimeout(320);
+    }
+    expect(
+      await sw.evaluate(async () => (await chrome.bookmarks.getChildren("1")).map((c) => c.title)),
+    ).toContain("Sprint Links");
+
+    // Suite C: Real Mouse HTML5 Drag-and-Drop Reorder + Drop-Into-Folder syncing straight to chrome.bookmarks!
+    const itemsBeforeDrag = await getBarItems();
+    const firstItem = itemsBeforeDrag[0];
+    const secondItem = itemsBeforeDrag[1];
+    if (!firstItem || !secondItem) throw new Error("Expected at least 2 bar items for drag test");
+
+    // Drag first bookmark onto right half of second bookmark
+    await page.mouse.move(firstItem.cx, firstItem.cy);
+    await page.mouse.down();
+    await page.mouse.move(Math.round(secondItem.left + secondItem.width * 0.84), secondItem.cy, {
+      steps: 14,
+    });
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+
+    const barIdsAfterReorder = await sw.evaluate(async () =>
+      (await chrome.bookmarks.getChildren("1")).map((c) => c.id),
+    );
+    expect(barIdsAfterReorder[0]).toBe(secondItem.id);
+    expect(barIdsAfterReorder[1]).toBe(firstItem.id);
+
+    // Drag MDN Web Docs into the center of Work Folder!
+    const itemsBeforeFolderDrop = await getBarItems();
+    const mdnDrag = itemsBeforeFolderDrop.find((i) => i.id === seeded.mdnId);
+    const workDrop = itemsBeforeFolderDrop.find((i) => i.id === seeded.workId);
+    if (!mdnDrag || !workDrop) throw new Error("Missing MDN or Work Folder for folder drop");
+
+    await page.mouse.move(mdnDrag.cx, mdnDrag.cy);
+    await page.mouse.down();
+    await page.mouse.move(workDrop.cx, workDrop.cy, { steps: 14 });
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+
+    const barIdsAfterDropInto = await sw.evaluate(async () =>
+      (await chrome.bookmarks.getChildren("1")).map((c) => c.id),
+    );
+    const workIdsAfterDropInto = await sw.evaluate(
+      async (wid) => (await chrome.bookmarks.getChildren(wid)).map((c) => c.id),
+      seeded.workId,
+    );
+    expect(barIdsAfterDropInto).not.toContain(seeded.mdnId);
+    expect(workIdsAfterDropInto).toContain(seeded.mdnId);
+
+    // Suite D: Live 2-Way Sync from External Chrome Native Bookmarks Bar Mutations (Open Bar + Open Submenu + Popup + Options!)
+    const popupPage = await context.newPage();
+    const popupErrors: string[] = [];
+    popupPage.on("pageerror", (err) => popupErrors.push(err.message));
+    await popupPage.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: "networkidle" });
+    await expect(popupPage.locator("#hb-popup-bm-manager-btn")).toBeVisible();
+
+    // Bring strict-CSP page to front and open Work Folder dropdown so it stays OPEN during external mutations
+    await page.bringToFront();
+    const workBtnNow = (await getBarItems()).find((i) => i.id === seeded.workId);
+    if (!workBtnNow) throw new Error("Missing Work Folder button");
+    await page.mouse.click(workBtnNow.cx, workBtnNow.cy);
+    await page.waitForTimeout(220);
+
+    const submenuOpenBefore = await evalShadow<boolean>(
+      `function() { return Boolean(this.querySelector('.hb-menu[data-level="0"]')); }`,
+    );
+    expect(submenuOpenBefore).toBe(true);
+
+    // External chrome.bookmarks.create on Bookmarks Bar ("1") AND inside open Work Folder
+    const extCreated = await sw.evaluate(
+      async ({ wid, pageUrl }) => {
+        const barBm = await chrome.bookmarks.create({
+          parentId: "1",
+          title: "Ext Native Link",
+          url: "https://example.com/native",
+        });
+        const subBm = await chrome.bookmarks.create({
+          parentId: wid,
+          title: "Ext Submenu Item",
+          url: "https://example.com/sub",
+        });
+        const pageBm = await chrome.bookmarks.create({
+          parentId: "1",
+          title: "Strict CSP Saved",
+          url: pageUrl,
+        });
+        return { barBmId: barBm.id, subBmId: subBm.id, pageBmId: pageBm.id };
+      },
+      { wid: seeded.workId, pageUrl: `${baseUrl}/strict-csp` },
+    );
+
+    await page.waitForTimeout(450);
+
+    // Verify open Hover Bar updated, open Work Folder submenu STAYED OPEN and contains Ext Submenu Item, and Quick Bookmark star lit up!
+    const liveAfterCreate = await evalShadow<{
+      barTitles: string[];
+      submenuOpen: boolean;
+      submenuTitles: string[];
+      starActive: string | null;
+    }>(`function() {
+      const barTitles = Array.from(this.querySelectorAll(".hb-items .hb-item")).map((el) => (el.textContent || "").trim());
+      const menu = this.querySelector('.hb-menu[data-level="0"]');
+      const submenuTitles = menu
+        ? Array.from(menu.querySelectorAll(".hb-menu-item")).map((el) => (el.textContent || "").trim())
+        : [];
+      const star = this.querySelector('.hb-actions .hb-icon-btn[aria-haspopup="menu"]');
+      return {
+        barTitles,
+        submenuOpen: Boolean(menu),
+        submenuTitles,
+        starActive: star?.getAttribute("data-active") ?? null,
+      };
+    }`);
+    expect(liveAfterCreate.barTitles).toContain("Ext Native Link");
+    expect(liveAfterCreate.submenuOpen).toBe(true);
+    expect(liveAfterCreate.submenuTitles).toContain("Ext Submenu Item");
+    expect(liveAfterCreate.starActive).toBe("true");
+
+    // Verify Toolbar Popup auto-updated live without reload!
+    await expect(popupPage.locator(".list")).toContainText("Ext Native Link");
+
+    // External update + move + remove
+    await sw.evaluate(async ({ barBmId, subBmId, pageBmId }) => {
+      await chrome.bookmarks.update(barBmId, { title: "Ext Renamed Bar" });
+      await chrome.bookmarks.update(subBmId, { title: "Ext Renamed Sub" });
+      await chrome.bookmarks.move(barBmId, { parentId: "1", index: 0 });
+      await chrome.bookmarks.remove(pageBmId);
+    }, extCreated);
+    await page.waitForTimeout(450);
+
+    const liveAfterMutate = await evalShadow<{
+      firstBarTitle: string;
+      submenuOpen: boolean;
+      submenuTitles: string[];
+      starActive: string | null;
+    }>(`function() {
+      const first = this.querySelector(".hb-items .hb-item");
+      const menu = this.querySelector('.hb-menu[data-level="0"]');
+      const submenuTitles = menu
+        ? Array.from(menu.querySelectorAll(".hb-menu-item")).map((el) => (el.textContent || "").trim())
+        : [];
+      const star = this.querySelector('.hb-actions .hb-icon-btn[aria-haspopup="menu"]');
+      return {
+        firstBarTitle: (first?.textContent || "").trim(),
+        submenuOpen: Boolean(menu),
+        submenuTitles,
+        starActive: star?.getAttribute("data-active") ?? null,
+      };
+    }`);
+    expect(liveAfterMutate.firstBarTitle).toBe("Ext Renamed Bar");
+    expect(liveAfterMutate.submenuOpen).toBe(true);
+    expect(liveAfterMutate.submenuTitles).toContain("Ext Renamed Sub");
+    expect(liveAfterMutate.starActive).toBe("false");
+    await expect(popupPage.locator(".row-title").first()).toContainText("Ext Renamed Bar");
+
+    // Verify Settings Studio Live Sync pill + Sync Now button + Bookmark Manager RPC
+    await optionsPage.bringToFront();
+    await expect(optionsPage.locator("#hb-sync-status-title")).toContainText(
+      /Synced live with Chrome Bookmarks Bar/i,
+    );
+    await optionsPage.locator("#hb-sync-now-btn").click();
+    await optionsPage.waitForTimeout(220);
+
+    // Open Bookmark Manager via Options button and verify chrome://bookmarks tab opens cleanly
+    const bmTabPromise = context.waitForEvent("page", { timeout: 8_000 });
+    await optionsPage.locator("#hb-open-bm-manager-btn").click();
+    const bmTab = await bmTabPromise;
+    expect(bmTab.url()).toMatch(/^chrome:\/\/bookmarks/);
+    await bmTab.close();
+
+    // Final strict-CSP & zero-error assertions
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(optionsErrors).toEqual([]);
+    expect(popupErrors).toEqual([]);
+  } finally {
+    await context.close();
+    server.close();
+    rmSync(userDataDir, { recursive: true, force: true });
   }
 });

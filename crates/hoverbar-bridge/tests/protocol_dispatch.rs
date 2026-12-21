@@ -87,22 +87,19 @@ fn ping_and_valid_trigger_dispatch_and_rate_limit() {
 
     let responses = decode_all_frames(&output);
     assert_eq!(responses.len(), 4);
-    assert_eq!(
-        responses[0],
-        r#"{"ok":true,"version":"1.7.0","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":null}"#
+    let ver = env!("CARGO_PKG_VERSION");
+    let ok_json = format!(
+        r#"{{"ok":true,"version":"{ver}","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":null}}"#
     );
-    assert_eq!(
-        responses[1],
-        r#"{"ok":true,"version":"1.7.0","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":null}"#
-    );
+    assert_eq!(responses[0], ok_json);
+    assert_eq!(responses[1], ok_json);
     assert_eq!(
         responses[2],
-        r#"{"ok":false,"version":"1.7.0","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":"RATE_LIMITED"}"#
+        format!(
+            r#"{{"ok":false,"version":"{ver}","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":"RATE_LIMITED"}}"#
+        )
     );
-    assert_eq!(
-        responses[3],
-        r#"{"ok":true,"version":"1.7.0","platform":"linux","displayServer":"x11","accessibilityGranted":true,"errorCode":null}"#
-    );
+    assert_eq!(responses[3], ok_json);
     assert_eq!(mock.dispatched, vec!["Alt+Shift+J".to_string()]);
 }
 

@@ -414,6 +414,13 @@
   font-size: max(11px, calc(var(--hb-font-size) - 1px));
   color: var(--hb-menu-text-muted);
 }
+.hb-root[data-preview="true"] .hb-tooltip {
+  position: absolute;
+  top: var(--hb-tip-y, 0px);
+  left: var(--hb-tip-x, 0px);
+  z-index: 20;
+  max-width: 320px;
+}
 .hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-row .hb-preview-ext-switch,
 .hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-row .hb-preview-ext-switch::after,
 .hb-root[data-preview="true"][data-motion="off"] .hb-pinned-ext-pill,
