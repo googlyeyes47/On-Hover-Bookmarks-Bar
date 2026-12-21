@@ -1,8 +1,8 @@
 import HOVER_BAR_CSS from "../content/styles.shadow.css";
 import {
   CURATED_VISUAL_PRESETS,
-  type CuratedVisualPreset,
   DEFAULT_SETTINGS,
+  matchesVisualPreset,
   normalizeHostnameInput,
   sanitizeAccentHex,
   sanitizeSettings,
@@ -11,6 +11,7 @@ import {
   ACCENT_PRESET_OPTIONS,
   appendQueryHighlightedText,
   applyAccentTokensToElement,
+  attachTactileTilt,
   clearNode,
   createMonogramIcon,
   deriveAccentTokens,
@@ -33,7 +34,7 @@ const MAX_IMPORT_BYTES = 256 * 1024;
 const MAX_WORKSPACES = 12;
 
 type TabId = "appearance" | "behavior" | "bookmarks" | "workspaces" | "sites" | "backup";
-type PreviewBackdrop = "light" | "dark" | "gradient";
+type PreviewBackdrop = "light" | "dark" | "mesh" | "paper";
 
 const TAB_ORDER: readonly TabId[] = [
   "appearance",
@@ -67,6 +68,19 @@ const STYLE_LABELS: Record<Settings["visualStyle"], string> = {
   native: "Native",
   glass: "Glass",
   "high-contrast": "High-Contrast",
+};
+
+const DEPTH_STAGE_LABELS: Record<Settings["depth3d"], string> = {
+  flat: "Flat",
+  subtle: "Subtle 3D",
+  sculpted: "Sculpted 3D",
+};
+
+const MOTION_STAGE_LABELS: Record<Settings["motionStyle"], string> = {
+  spring: "Spring",
+  smooth: "Smooth",
+  crisp: "Crisp",
+  off: "Motion Off",
 };
 
 const FALLBACK_PREVIEW_ITEMS: readonly BookmarkNode[] = [
@@ -188,6 +202,7 @@ const PREVIEW_LAYOUT_CSS = `
   position: relative;
   width: 100%;
   overflow: visible;
+  clip-path: inset(0 -48px -280px -48px);
 }
 .hb-root[data-preview="true"] .hb-micro-handle {
   position: absolute;
@@ -205,25 +220,30 @@ const PREVIEW_LAYOUT_CSS = `
 .hb-root[data-preview="true"] .hb-bar[data-open="false"] {
   opacity: 0;
   visibility: hidden;
-  transform: translateY(-108%);
+  transform: var(--hb-bar-closed-transform);
+}
+.hb-root[data-preview="true"] .hb-bar[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
 }
 .hb-root[data-preview="true"] .hb-folder-badge[hidden] {
   display: none;
 }
 .hb-root[data-preview="true"] .hb-menu {
   position: absolute;
-  top: calc(var(--hb-height) + 6px);
+  top: calc(var(--hb-eff-height) + 6px);
   left: var(--hb-preview-menu-left, 12px);
   z-index: 10;
 }
 .hb-root[data-preview="true"][data-layout="floating"] .hb-menu {
-  top: calc(var(--hb-height) + var(--hb-dock-top, 8px) + 6px);
+  top: calc(var(--hb-eff-height) + var(--hb-dock-top, 8px) + 6px);
 }
 .hb-root[data-preview="true"][data-has-handle="true"] .hb-menu {
-  top: calc(var(--hb-height) + 16px);
+  top: calc(var(--hb-eff-height) + 16px);
 }
 .hb-root[data-preview="true"][data-layout="floating"][data-has-handle="true"] .hb-menu {
-  top: calc(var(--hb-height) + 22px);
+  top: calc(var(--hb-eff-height) + 22px);
 }
 .hb-root[data-preview="true"] .hb-menu[hidden] {
   display: none;
@@ -240,14 +260,6 @@ async function sendBg<T>(req: BgRequest): Promise<T> {
 
 function isTabId(raw: string): raw is TabId {
   return (TAB_ORDER as readonly string[]).includes(raw);
-}
-
-function matchesPreset(settings: Settings, preset: CuratedVisualPreset): boolean {
-  const keys = Object.keys(preset.patch) as Array<keyof CuratedVisualPreset["patch"]>;
-  for (const key of keys) {
-    if (settings[key] !== preset.patch[key]) return false;
-  }
-  return true;
 }
 
 function selectPreviewItems(rawItems: BookmarkNode[]): BookmarkNode[] {
@@ -413,11 +425,35 @@ function createLivePreview(
   let openFolderAnchor: HTMLButtonElement | null = null;
   let revealRaf1: number | null = null;
   let revealRaf2: number | null = null;
+  let activePillItem: HTMLElement | null = null;
+  let pillSnapRaf: number | null = null;
+  let sheenRaf: number | null = null;
+  let lastSheenX = 0;
+  let lastSheenY = 0;
 
   const summaryEl = el("span", {
     className: "preview-summary",
     text: "Live Preview · Edge · Native · Elevated Shadow",
   });
+
+  const stageTagEl = el("span", {
+    className: "preview-stage-tag",
+    text: "Subtle 3D · Spring",
+  });
+
+  const browserBar = el(
+    "div",
+    { className: "preview-browser-bar", attrs: { "aria-hidden": "true" } },
+    el(
+      "div",
+      { className: "preview-win-dots" },
+      el("span", { className: "preview-win-dot" }),
+      el("span", { className: "preview-win-dot" }),
+      el("span", { className: "preview-win-dot" }),
+    ),
+    el("div", { className: "preview-omnibox", text: "hoverbar.app/studio" }),
+    stageTagEl,
+  );
 
   const stageWrap = el("div", {
     className: "preview-stage-wrap",
@@ -466,8 +502,9 @@ function createLivePreview(
   );
 
   const shadowHost = el("div", { className: "preview-shadow-host" });
-  stageWrap.appendChild(fauxBackdrop);
-  stageWrap.appendChild(shadowHost);
+  const previewViewport = el("div", { className: "preview-viewport" }, fauxBackdrop, shadowHost);
+  stageWrap.appendChild(browserBar);
+  stageWrap.appendChild(previewViewport);
 
   const shadow = shadowHost.attachShadow({ mode: "open" });
   const baseSheet = new CSSStyleSheet();
@@ -484,6 +521,9 @@ function createLivePreview(
       layout: "edge",
       style: "native",
       shadow: "elevated",
+      depth: "subtle",
+      motionStyle: "spring",
+      motion: "on",
     },
   });
 
@@ -505,7 +545,17 @@ function createLivePreview(
     svgIcon([{ tag: "polyline", attrs: { points: "6 9 12 15 18 9" } }], 11),
   );
 
-  const itemsTrack = el("div", { className: "hb-items" });
+  const hoverPill = el("span", {
+    className: "hb-hover-pill",
+    dataset: { visible: "false" },
+    attrs: { "aria-hidden": "true" },
+  });
+
+  const itemsTrack = el(
+    "div",
+    { className: "hb-items", dataset: { pillReady: "true" } },
+    hoverPill,
+  );
 
   const searchBtn = el(
     "button",
@@ -581,6 +631,10 @@ function createLivePreview(
     quickBookmarkBtn,
     pinBtn,
   );
+  const barSheen = el("span", {
+    className: "hb-bar-sheen",
+    attrs: { "aria-hidden": "true" },
+  });
   const gripStrip = el("div", { className: "hb-grip-strip", attrs: { "aria-hidden": "true" } });
 
   const barEl = el(
@@ -590,6 +644,7 @@ function createLivePreview(
       dataset: { open: "true", pinned: "false" },
       attrs: { role: "toolbar", "aria-label": "Live Hover Bar preview" },
     },
+    barSheen,
     workspaceBtn,
     itemsTrack,
     actionsCluster,
@@ -604,6 +659,132 @@ function createLivePreview(
   const clipWrap = el("div", { className: "hb-preview-clip" }, microHandle, barEl, dropdownMenu);
   previewRoot.appendChild(clipWrap);
   shadow.appendChild(previewRoot);
+
+  // Interactive sliding hover pill inside preview itemsTrack
+  const canUseHoverPill = (s: Settings): boolean =>
+    !getReducedMotion() &&
+    s.motionStyle !== "off" &&
+    s.animationMs > 0 &&
+    s.visualStyle !== "high-contrast";
+
+  const clearHoverPill = () => {
+    if (pillSnapRaf !== null) {
+      cancelAnimationFrame(pillSnapRaf);
+      pillSnapRaf = null;
+    }
+    activePillItem = null;
+    hoverPill.dataset.visible = "false";
+    delete hoverPill.dataset.snap;
+    delete hoverPill.dataset.pressed;
+  };
+
+  const syncHoverPillToItem = (item: HTMLElement, forceSnap = false) => {
+    if (!canUseHoverPill(getCurrentSettings())) {
+      clearHoverPill();
+      return;
+    }
+    const x = item.offsetLeft;
+    const y = item.offsetTop;
+    const w = item.offsetWidth;
+    const h = item.offsetHeight;
+    if (w <= 0 || h <= 0) return;
+    if (pillSnapRaf !== null) {
+      cancelAnimationFrame(pillSnapRaf);
+      pillSnapRaf = null;
+    }
+    const wasHidden = hoverPill.dataset.visible !== "true";
+    if (wasHidden || forceSnap) {
+      hoverPill.dataset.snap = "true";
+    } else {
+      delete hoverPill.dataset.snap;
+    }
+    hoverPill.style.setProperty("--hb-pill-x", `${x}px`);
+    hoverPill.style.setProperty("--hb-pill-y", `${y}px`);
+    hoverPill.style.setProperty("--hb-pill-w", `${w}px`);
+    hoverPill.style.setProperty("--hb-pill-h", `${h}px`);
+    hoverPill.dataset.visible = "true";
+    activePillItem = item;
+    if (wasHidden || forceSnap) {
+      pillSnapRaf = requestAnimationFrame(() => {
+        pillSnapRaf = requestAnimationFrame(() => {
+          pillSnapRaf = null;
+          delete hoverPill.dataset.snap;
+        });
+      });
+    }
+  };
+
+  const handleTrackItemTarget = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return;
+    const item = target.closest<HTMLElement>(".hb-item");
+    if (item && itemsTrack.contains(item)) {
+      syncHoverPillToItem(item);
+    }
+  };
+
+  itemsTrack.addEventListener("pointerover", (ev) => handleTrackItemTarget(ev.target));
+  itemsTrack.addEventListener("focusin", (ev) => handleTrackItemTarget(ev.target));
+  itemsTrack.addEventListener("pointerdown", (ev) => {
+    if (
+      canUseHoverPill(getCurrentSettings()) &&
+      ev.target instanceof Element &&
+      ev.target.closest(".hb-item")
+    ) {
+      hoverPill.dataset.pressed = "true";
+    }
+  });
+  itemsTrack.addEventListener("pointerup", () => delete hoverPill.dataset.pressed);
+  itemsTrack.addEventListener("pointercancel", () => delete hoverPill.dataset.pressed);
+  itemsTrack.addEventListener("pointerleave", () => clearHoverPill());
+  itemsTrack.addEventListener("focusout", (ev) => {
+    const next = ev.relatedTarget;
+    if (!(next instanceof Node) || !itemsTrack.contains(next)) {
+      clearHoverPill();
+    }
+  });
+
+  // Subtle pointer-tracked sheen inside preview bar (matches HOVER_BAR_CSS --hb-spot-x/y + data-sheen="on")
+  const resetBarSheen = () => {
+    if (sheenRaf !== null) {
+      cancelAnimationFrame(sheenRaf);
+      sheenRaf = null;
+    }
+    delete barEl.dataset.sheen;
+  };
+
+  barEl.addEventListener(
+    "pointermove",
+    (ev) => {
+      if (ev.pointerType !== "mouse" && ev.pointerType !== "pen") return;
+      const cur = getCurrentSettings();
+      if (
+        getReducedMotion() ||
+        cur.motionStyle === "off" ||
+        cur.animationMs === 0 ||
+        cur.depth3d === "flat" ||
+        cur.visualStyle === "high-contrast"
+      ) {
+        if (barEl.dataset.sheen) resetBarSheen();
+        return;
+      }
+      lastSheenX = ev.clientX;
+      lastSheenY = ev.clientY;
+      if (sheenRaf !== null) return;
+      sheenRaf = requestAnimationFrame(() => {
+        sheenRaf = null;
+        const rect = barEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const nx = Math.max(0, Math.min(1, (lastSheenX - rect.left) / rect.width));
+        const ny = Math.max(0, Math.min(1, (lastSheenY - rect.top) / rect.height));
+        barEl.style.setProperty("--hb-spot-x", `${(nx * 100).toFixed(1)}%`);
+        barEl.style.setProperty("--hb-spot-y", `${(ny * 100).toFixed(1)}%`);
+        barEl.dataset.sheen = "on";
+      });
+    },
+    { passive: true },
+  );
+  barEl.addEventListener("pointerleave", resetBarSheen, { passive: true });
+  barEl.addEventListener("pointercancel", resetBarSheen, { passive: true });
 
   // Build preview bookmark & folder items
   const previewNodes = selectPreviewItems(initialItems);
@@ -762,11 +943,12 @@ function createLivePreview(
     }
   });
 
-  // Backdrop Switcher radiogroup
+  // Backdrop Switcher radiogroup (4 CSS-only options, zero purple)
   const backdropOpts: ReadonlyArray<readonly [PreviewBackdrop, string]> = [
     ["light", "Light Page"],
     ["dark", "Dark Page"],
-    ["gradient", "Gradient"],
+    ["mesh", "Soft Mesh"],
+    ["paper", "Warm Paper"],
   ];
   const backdropBtns = new Map<PreviewBackdrop, HTMLButtonElement>();
   const setBackdrop = (next: PreviewBackdrop) => {
@@ -839,7 +1021,7 @@ function createLivePreview(
       cancelAnimationFrame(revealRaf2);
       revealRaf2 = null;
     }
-    if (getReducedMotion()) {
+    if (getReducedMotion() || s.motionStyle === "off" || s.animationMs === 0) {
       barEl.dataset.open = "true";
       return;
     }
@@ -915,11 +1097,30 @@ function createLivePreview(
     previewRoot.dataset.style = s.visualStyle;
     previewRoot.dataset.layout = s.barLayout;
     previewRoot.dataset.shadow = s.shadowPreset;
+    previewRoot.dataset.depth = s.depth3d;
+    previewRoot.dataset.motionStyle = s.motionStyle;
     previewRoot.dataset.tint = String(s.glassTint);
     previewRoot.dataset.density = s.density;
     previewRoot.dataset.align = s.barAlignment;
     previewRoot.dataset.overflowMode = s.overflowMode;
-    previewRoot.dataset.motion = s.animationMs === 0 ? "off" : "on";
+    previewRoot.dataset.motion = s.motionStyle === "off" || s.animationMs === 0 ? "off" : "on";
+
+    if (canUseHoverPill(s)) {
+      itemsTrack.dataset.pillReady = "true";
+    } else {
+      delete itemsTrack.dataset.pillReady;
+      clearHoverPill();
+    }
+
+    if (
+      getReducedMotion() ||
+      s.motionStyle === "off" ||
+      s.animationMs === 0 ||
+      s.depth3d === "flat" ||
+      s.visualStyle === "high-contrast"
+    ) {
+      resetBarSheen();
+    }
 
     const showHandle = s.showMicroHandle || s.triggerMode === "micro-handle";
     previewRoot.dataset.hasHandle = showHandle ? "true" : "false";
@@ -954,6 +1155,15 @@ function createLivePreview(
       badge.hidden = !s.showFolderBadges;
     }
 
+    if (activePillItem && hoverPill.dataset.visible === "true") {
+      const pillTarget = activePillItem;
+      requestAnimationFrame(() => {
+        if (activePillItem === pillTarget && pillTarget.isConnected) {
+          syncHoverPillToItem(pillTarget);
+        }
+      });
+    }
+
     if (openFolderAnchor && !dropdownMenu.hidden) {
       const anchor = openFolderAnchor;
       requestAnimationFrame(() => {
@@ -963,6 +1173,7 @@ function createLivePreview(
       });
     }
 
+    stageTagEl.textContent = `${DEPTH_STAGE_LABELS[s.depth3d]} · ${MOTION_STAGE_LABELS[s.motionStyle]}`;
     summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${SHADOW_LABELS[s.shadowPreset]}`;
   };
 
@@ -1154,16 +1365,84 @@ async function initOptions(): Promise<void> {
     el("span", { className: "sidebar-search-kbd", text: "/", attrs: { "aria-hidden": "true" } }),
   );
 
-  const setActiveTab = (tabId: TabId, updateHash = true) => {
+  const tabIndicator = el("span", {
+    className: "tab-indicator",
+    attrs: { "aria-hidden": "true" },
+  });
+
+  const tabList = el(
+    "div",
+    {
+      className: "tab-list",
+      attrs: { role: "tablist", "aria-label": "Settings categories" },
+    },
+    tabIndicator,
+  );
+
+  let tabInstantRaf: number | null = null;
+
+  const positionTabIndicator = (instant = false) => {
+    const activeBtn = tabButtons.get(activeTab);
+    if (!activeBtn) return;
+    const x = activeBtn.offsetLeft;
+    const y = activeBtn.offsetTop;
+    const w = activeBtn.offsetWidth;
+    const h = activeBtn.offsetHeight;
+    if (w <= 0 || h <= 0) return;
+    if (tabInstantRaf !== null) {
+      cancelAnimationFrame(tabInstantRaf);
+      tabInstantRaf = null;
+    }
+    if (instant) {
+      tabIndicator.dataset.instant = "true";
+    } else {
+      delete tabIndicator.dataset.instant;
+    }
+    tabIndicator.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    tabIndicator.style.width = `${w}px`;
+    tabIndicator.style.height = `${h}px`;
+    tabList.dataset.indicatorReady = "true";
+    if (instant) {
+      tabInstantRaf = requestAnimationFrame(() => {
+        tabInstantRaf = requestAnimationFrame(() => {
+          tabInstantRaf = null;
+          delete tabIndicator.dataset.instant;
+        });
+      });
+    }
+  };
+
+  if (typeof ResizeObserver === "function") {
+    const tabResizeObserver = new ResizeObserver(() => {
+      positionTabIndicator(true);
+    });
+    tabResizeObserver.observe(tabList);
+  }
+
+  const setActiveTab = (tabId: TabId, updateHash = true, animate = true) => {
+    const prevTab = activeTab;
+    const prevIdx = TAB_ORDER.indexOf(prevTab);
+    const nextIdx = TAB_ORDER.indexOf(tabId);
     activeTab = tabId;
     for (const [id, btn] of tabButtons) {
       const selected = id === tabId;
       btn.setAttribute("aria-selected", selected ? "true" : "false");
       btn.tabIndex = selected ? 0 : -1;
     }
+    const shouldAnimatePanel =
+      animate && prevTab !== tabId && !reducedMotionMedia.matches && settings.motionStyle !== "off";
     for (const [id, panel] of tabPanels) {
-      panel.hidden = id !== tabId;
+      const isTarget = id === tabId;
+      panel.hidden = !isTarget;
+      panel.classList.remove("opt-panel-in");
+      if (isTarget && shouldAnimatePanel) {
+        panel.dataset.enterDir = nextIdx >= prevIdx ? "down" : "up";
+        panel.classList.add("opt-panel-in");
+      } else {
+        delete panel.dataset.enterDir;
+      }
     }
+    positionTabIndicator(!animate);
     if (updateHash && window.location.hash !== `#${tabId}`) {
       window.history.replaceState(null, "", `#${tabId}`);
     }
@@ -1172,13 +1451,8 @@ async function initOptions(): Promise<void> {
   window.addEventListener("hashchange", () => {
     const hash = window.location.hash.replace(/^#/, "");
     if (isTabId(hash) && hash !== activeTab) {
-      setActiveTab(hash, false);
+      setActiveTab(hash, false, true);
     }
-  });
-
-  const tabList = el("div", {
-    className: "tab-list",
-    attrs: { role: "tablist", "aria-label": "Settings categories" },
   });
 
   for (const def of tabDefinitions) {
@@ -1201,7 +1475,7 @@ async function initOptions(): Promise<void> {
               searchInput.value = "";
               applySettingsFilter("");
             }
-            setActiveTab(def.id, true);
+            setActiveTab(def.id, true, true);
           },
         },
       },
@@ -1230,7 +1504,7 @@ async function initOptions(): Promise<void> {
             searchInput.value = "";
             applySettingsFilter("");
           }
-          setActiveTab(nextId, true);
+          setActiveTab(nextId, true, true);
           tabButtons.get(nextId)?.focus();
         }
       }
@@ -1344,6 +1618,129 @@ async function initOptions(): Promise<void> {
       originalDesc: desc,
       keywords:
         `${label} ${desc} ${options.map((o) => o[1]).join(" ")} ${opts?.keywords ?? ""}`.toLowerCase(),
+    });
+
+    return rowEl;
+  };
+
+  const makeSegmentedRow = <K extends keyof Settings>(
+    panelId: TabId,
+    cardEl: HTMLElement,
+    label: string,
+    desc: string,
+    key: K,
+    options: ReadonlyArray<readonly [Settings[K] & string, string]>,
+    opts?: {
+      keywords?: string;
+      isDimmed?: (s: Settings) => boolean;
+      dynamicDesc?: (s: Settings) => string;
+      onSelect?: (value: Settings[K] & string) => void;
+    },
+  ) => {
+    const labelId = `hb-seg-label-${++controlCounter}`;
+    const labelEl = el("span", { id: labelId, className: "row-label", text: label });
+    const initialDesc = opts?.dynamicDesc ? opts.dynamicDesc(settings) : desc;
+    const descEl = el("span", { className: "row-desc", text: initialDesc });
+
+    const track = el("div", {
+      className: "seg-track",
+      attrs: { role: "radiogroup", "aria-labelledby": labelId },
+    });
+
+    const optBtns = new Map<string, HTMLButtonElement>();
+    const selectOption = (val: Settings[K] & string) => {
+      void patch({ [key]: val } as Partial<Settings>);
+      opts?.onSelect?.(val);
+    };
+
+    for (let i = 0; i < options.length; i++) {
+      const opt = options[i];
+      if (!opt) continue;
+      const [val, text] = opt;
+      const selected = String(settings[key]) === val;
+      const btn = el("button", {
+        className: "seg-option",
+        type: "button",
+        text,
+        attrs: {
+          role: "radio",
+          "aria-checked": selected ? "true" : "false",
+          tabindex: selected ? "0" : "-1",
+        },
+        on: {
+          click: () => selectOption(val),
+        },
+      });
+
+      btn.addEventListener("keydown", (ev) => {
+        let nextIdx = -1;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          nextIdx = (i + 1) % options.length;
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          nextIdx = (i - 1 + options.length) % options.length;
+        } else if (ev.key === "Home") {
+          nextIdx = 0;
+        } else if (ev.key === "End") {
+          nextIdx = options.length - 1;
+        }
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          const nextOpt = options[nextIdx];
+          if (nextOpt) {
+            selectOption(nextOpt[0]);
+            optBtns.get(nextOpt[0])?.focus();
+          }
+        }
+      });
+
+      optBtns.set(val, btn);
+      track.appendChild(btn);
+    }
+
+    const rowEl = el(
+      "div",
+      { className: "row" },
+      el("div", { className: "row-info" }, labelEl, descEl),
+      track,
+    );
+
+    const searchEntry: SearchableRow = {
+      panelId,
+      cardEl,
+      rowEl,
+      labelEl,
+      originalLabel: label,
+      descEl,
+      originalDesc: initialDesc,
+      keywords:
+        `${label} ${desc} ${options.map((o) => o[1]).join(" ")} ${opts?.keywords ?? ""}`.toLowerCase(),
+    };
+    searchableRows.push(searchEntry);
+
+    syncControlFns.push((s) => {
+      const curVal = String(s[key]);
+      let anyChecked = false;
+      for (const [val, btn] of optBtns) {
+        const checked = curVal === val;
+        if (checked) anyChecked = true;
+        btn.setAttribute("aria-checked", checked ? "true" : "false");
+        btn.tabIndex = checked ? 0 : -1;
+      }
+      if (!anyChecked) {
+        const firstOpt = options[0];
+        const firstBtn = firstOpt ? optBtns.get(firstOpt[0]) : undefined;
+        if (firstBtn) firstBtn.tabIndex = 0;
+      }
+      if (opts?.isDimmed) {
+        rowEl.dataset.dimmed = opts.isDimmed(s) ? "true" : "false";
+      }
+      if (opts?.dynamicDesc) {
+        const nextDesc = opts.dynamicDesc(s);
+        searchEntry.originalDesc = nextDesc;
+        if (!searchInput.value.trim()) {
+          descEl.textContent = nextDesc;
+        }
+      }
     });
 
     return rowEl;
@@ -1524,14 +1921,14 @@ async function initOptions(): Promise<void> {
   });
   tabPanels.set("appearance", appearancePanel);
 
-  // 3A. 5 Curated 1-Click Visual Presets
+  // 3A. 6 Curated 1-Click Tactile Visual Presets (3x2 Desktop Grid)
   const presetCardBtns = new Map<string, HTMLButtonElement>();
   const syncPresetCards = (s: Settings) => {
     let anyChecked = false;
     for (const preset of CURATED_VISUAL_PRESETS) {
       const btn = presetCardBtns.get(preset.id);
       if (!btn) continue;
-      const active = matchesPreset(s, preset);
+      const active = matchesVisualPreset(s, preset);
       if (active) anyChecked = true;
       btn.setAttribute("aria-checked", active ? "true" : "false");
       btn.tabIndex = active ? 0 : -1;
@@ -1569,6 +1966,8 @@ async function initOptions(): Promise<void> {
       ),
     );
 
+    const specText = `${DEPTH_STAGE_LABELS[preset.patch.depth3d]} · ${MOTION_STAGE_LABELS[preset.patch.motionStyle]}`;
+
     const btn = el(
       "button",
       {
@@ -1585,7 +1984,10 @@ async function initOptions(): Promise<void> {
       thumb,
       el("span", { className: "preset-name", text: preset.name }),
       el("span", { className: "preset-tag", text: preset.tagline }),
+      el("span", { className: "preset-spec", text: specText }),
     );
+
+    attachTactileTilt(btn, 3.0, () => reducedMotionMedia.matches || settings.motionStyle === "off");
 
     btn.addEventListener("keydown", (ev) => {
       let nextIdx = -1;
@@ -1626,7 +2028,7 @@ async function initOptions(): Promise<void> {
   registerCard(
     "appearance",
     presetsCard,
-    `curated presets ${CURATED_VISUAL_PRESETS.map((p) => `${p.name} ${p.tagline}`).join(" ")}`,
+    `curated presets ${CURATED_VISUAL_PRESETS.map((p) => `${p.name} ${p.tagline} ${DEPTH_STAGE_LABELS[p.patch.depth3d]} ${MOTION_STAGE_LABELS[p.patch.motionStyle]}`).join(" ")}`,
   );
   syncControlFns.push((s) => syncPresetCards(s));
   appearancePanel.appendChild(presetsCard);
@@ -1639,19 +2041,19 @@ async function initOptions(): Promise<void> {
       "div",
       { className: "card-head" },
       el("h2", { text: "Layout, Surface & Shadows" }),
-      el("span", { className: "card-sub", text: "Geometry, material & elevation" }),
+      el("span", { className: "card-sub", text: "Geometry, material & 3D elevation" }),
     ),
   );
   registerCard("appearance", surfaceCard);
   surfaceCard.appendChild(
-    makeSelectRow(
+    makeSegmentedRow(
       "appearance",
       surfaceCard,
       "Bar Layout",
       "Attach flush to the top viewport edge or float as an inset pill dock.",
       "barLayout",
       [
-        ["edge", "Edge-Attached"],
+        ["edge", "Edge"],
         ["floating", "Floating Pill"],
       ],
       { keywords: "dock pill inset edge floating layout" },
@@ -1673,18 +2075,18 @@ async function initOptions(): Promise<void> {
     ),
   );
   surfaceCard.appendChild(
-    makeSelectRow(
+    makeSegmentedRow(
       "appearance",
       surfaceCard,
       "Theme",
       "Follow system Light/Dark preference or lock to a specific theme.",
       "themeMode",
       [
-        ["auto", "Auto (Follow System)"],
+        ["auto", "Auto"],
         ["light", "Light"],
         ["dark", "Dark"],
       ],
-      { keywords: "color scheme dark mode light mode" },
+      { keywords: "color scheme dark mode light mode follow system" },
     ),
   );
   surfaceCard.appendChild(
@@ -1702,6 +2104,21 @@ async function initOptions(): Promise<void> {
         ["glow", "Accent Glow"],
       ],
       { keywords: "elevation depth glow shadow" },
+    ),
+  );
+  surfaceCard.appendChild(
+    makeSegmentedRow(
+      "appearance",
+      surfaceCard,
+      "3D Depth Finish",
+      "Add specular bevels, perspective unfold, and sculpted tactile elevation.",
+      "depth3d",
+      [
+        ["flat", "Flat"],
+        ["subtle", "Subtle"],
+        ["sculpted", "Sculpted"],
+      ],
+      { keywords: "3d depth bevel finish flat subtle sculpted ceramic perspective tilt" },
     ),
   );
   appearancePanel.appendChild(surfaceCard);
@@ -2096,6 +2513,34 @@ async function initOptions(): Promise<void> {
     ),
   );
   sizingCard.appendChild(
+    makeSegmentedRow(
+      "appearance",
+      sizingCard,
+      "Motion Feel",
+      "Choose the reveal curve physics — selecting a style previews it live.",
+      "motionStyle",
+      [
+        ["spring", "Spring"],
+        ["smooth", "Smooth"],
+        ["crisp", "Crisp"],
+        ["off", "Off"],
+      ],
+      {
+        keywords: "motion feel curve spring smooth crisp off physics animation easing",
+        isDimmed: () => reducedMotionMedia.matches,
+        dynamicDesc: () =>
+          reducedMotionMedia.matches
+            ? "System Reduce Motion is active — motion curves are disabled automatically."
+            : "Choose the reveal curve physics — selecting a style previews it live.",
+        onSelect: (val) => {
+          if (val !== "off") {
+            preview.replayReveal(settings);
+          }
+        },
+      },
+    ),
+  );
+  sizingCard.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -2108,11 +2553,13 @@ async function initOptions(): Promise<void> {
       "ms",
       {
         keywords: "animation speed slide motion transition",
-        isDimmed: () => reducedMotionMedia.matches,
-        dynamicDesc: () =>
+        isDimmed: (s) => reducedMotionMedia.matches || s.motionStyle === "off",
+        dynamicDesc: (s) =>
           reducedMotionMedia.matches
             ? "System Reduce Motion is active — animations are disabled automatically."
-            : "Set to 0ms for instant motion-free reveal.",
+            : s.motionStyle === "off"
+              ? "Disabled while Motion Feel is set to Off."
+              : "Set to 0ms for instant motion-free reveal.",
       },
     ),
   );
@@ -3166,20 +3613,31 @@ async function initOptions(): Promise<void> {
     backupPanel,
   );
 
+  for (const panel of tabPanels.values()) {
+    panel.addEventListener("animationend", () => {
+      panel.classList.remove("opt-panel-in");
+    });
+  }
+
   clearNode(app);
   app.appendChild(sidebar);
   app.appendChild(mainCol);
 
   syncAllControls = (s: Settings, force = false) => {
+    document.documentElement.dataset.motionStyle = s.motionStyle;
+    document.documentElement.dataset.motion =
+      reducedMotionMedia.matches || s.motionStyle === "off" ? "off" : "on";
     syncPageAccent(s);
     preview.update(s);
     for (const fn of syncControlFns) {
       fn(s, force);
     }
+    positionTabIndicator(true);
   };
 
-  setActiveTab(activeTab, false);
+  setActiveTab(activeTab, false, false);
   syncAllControls(settings, true);
+  requestAnimationFrame(() => positionTabIndicator(true));
 }
 
 void initOptions();

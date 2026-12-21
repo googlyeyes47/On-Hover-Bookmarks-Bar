@@ -17,6 +17,7 @@ import type {
   BarLayout,
   BgRequest,
   BookmarkNode,
+  Depth3DMode,
   FolderSummary,
   HighlightRange,
   InitStatePayload,
@@ -274,6 +275,7 @@ async function initPopup(): Promise<void> {
       } else {
         document.documentElement.dataset.theme = settings.themeMode;
       }
+      document.documentElement.dataset.motion = settings.motionStyle;
       const tokens = deriveAccentTokens(settings.accentPreset, settings.accentCustomHex, isDark);
       applyAccentTokensToElement(document.documentElement, tokens, "--");
     };
@@ -616,7 +618,16 @@ async function initPopup(): Promise<void> {
       className: "card drawer",
       attrs: { "aria-label": "Quick appearance settings" },
     });
-    styleDrawer.hidden = true;
+    const drawerCollapse = el(
+      "div",
+      {
+        className: "collapse-shell",
+        dataset: { open: "false" },
+      },
+      el("div", { className: "collapse-inner" }, styleDrawer),
+    );
+    drawerCollapse.inert = true;
+    let styleDrawerOpen = false;
 
     const drawerSyncFns: Array<(s: Settings) => void> = [];
     const applySettingPatch = async (patch: Partial<Settings>) => {
@@ -678,6 +689,18 @@ async function initPopup(): Promise<void> {
     );
     drawerSyncFns.push((s) => shadowRow.sync(s.shadowPreset));
 
+    const depthRow = buildSegmentedRow<Depth3DMode>(
+      "Depth",
+      [
+        { value: "flat", label: "Flat" },
+        { value: "subtle", label: "Subtle" },
+        { value: "sculpted", label: "Sculpted" },
+      ],
+      currentSettings.depth3d,
+      (value) => void applySettingPatch({ depth3d: value }),
+    );
+    drawerSyncFns.push((s) => depthRow.sync(s.depth3d));
+
     const openOptions = async () => {
       try {
         await chrome.runtime.openOptionsPage();
@@ -691,6 +714,7 @@ async function initPopup(): Promise<void> {
     styleDrawer.appendChild(layoutRow.row);
     styleDrawer.appendChild(styleRow.row);
     styleDrawer.appendChild(shadowRow.row);
+    styleDrawer.appendChild(depthRow.row);
     styleDrawer.appendChild(
       el("button", {
         className: "drawer-footer-btn",
@@ -712,15 +736,29 @@ async function initPopup(): Promise<void> {
         },
         on: {
           click: () => {
-            const nextOpen = styleDrawer.hidden;
-            styleDrawer.hidden = !nextOpen;
-            styleToggleBtn.setAttribute("aria-expanded", String(nextOpen));
+            setStyleDrawerOpen(!styleDrawerOpen);
           },
         },
       },
       slidersSvg(),
       el("span", { text: "Style" }),
     );
+
+    const setStyleDrawerOpen = (open: boolean) => {
+      styleDrawerOpen = open;
+      drawerCollapse.inert = !open;
+      drawerCollapse.dataset.open = String(open);
+      styleToggleBtn.setAttribute("aria-expanded", String(open));
+    };
+
+    styleDrawer.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setStyleDrawerOpen(false);
+        styleToggleBtn.focus();
+      }
+    });
 
     const header = el(
       "header",
@@ -870,7 +908,22 @@ async function initPopup(): Promise<void> {
         className: "bm-editor",
         attrs: { "aria-label": "Edit bookmark" },
       });
-      bmEditor.hidden = true;
+      const bmEditorCollapse = el(
+        "div",
+        {
+          className: "collapse-shell",
+          dataset: { open: "false" },
+        },
+        el("div", { className: "collapse-inner" }, bmEditor),
+      );
+      bmEditorCollapse.inert = true;
+      let bmEditorOpen = false;
+
+      const setBmEditorOpen = (open: boolean) => {
+        bmEditorOpen = open;
+        bmEditorCollapse.inert = !open;
+        bmEditorCollapse.dataset.open = String(open);
+      };
 
       const bmTitleInput = el("input", {
         id: "hb-pop-bm-title",
@@ -925,10 +978,10 @@ async function initPopup(): Promise<void> {
         bookmarkBtn.disabled = bookmarkBusy;
         if (isBookmarked) {
           bookmarkBtn.setAttribute("aria-controls", "hb-pop-bm-editor");
-          bookmarkBtn.setAttribute("aria-expanded", String(!bmEditor.hidden));
+          bookmarkBtn.setAttribute("aria-expanded", String(bmEditorOpen));
           bookmarkBtn.title = "Edit or remove this page's bookmark";
         } else {
-          bmEditor.hidden = true;
+          setBmEditorOpen(false);
           bookmarkBtn.removeAttribute("aria-controls");
           bookmarkBtn.removeAttribute("aria-expanded");
           bookmarkBtn.title = `Save this page to ${init.activeFolderTitle}`;
@@ -1000,14 +1053,16 @@ async function initPopup(): Promise<void> {
           return;
         }
 
-        const opening = bmEditor.hidden;
-        bmEditor.hidden = !opening;
+        const opening = !bmEditorOpen;
+        setBmEditorOpen(opening);
         syncBookmarkUi();
         if (opening) {
           bmTitleInput.value = currentBookmark.title;
           await populateFoldersSelect(currentBookmark.parentId);
-          bmTitleInput.focus();
-          bmTitleInput.select();
+          if (bmEditorOpen) {
+            bmTitleInput.focus();
+            bmTitleInput.select();
+          }
         }
       });
 
@@ -1015,7 +1070,7 @@ async function initPopup(): Promise<void> {
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          bmEditor.hidden = true;
+          setBmEditorOpen(false);
           syncBookmarkUi();
           bookmarkBtn.focus();
         }
@@ -1049,7 +1104,7 @@ async function initPopup(): Promise<void> {
             title: nextTitle,
             parentId: nextParentId,
           };
-          bmEditor.hidden = true;
+          setBmEditorOpen(false);
           void refreshBookmarksView();
         } catch {
           // Ignore transient failure
@@ -1068,7 +1123,7 @@ async function initPopup(): Promise<void> {
         try {
           await sendBg<{ ok: boolean }>({ type: "DELETE_BOOKMARK", id: targetId });
           currentBookmark = null;
-          bmEditor.hidden = true;
+          setBmEditorOpen(false);
           void refreshBookmarksView();
         } catch {
           // Ignore transient failure
@@ -1133,8 +1188,13 @@ async function initPopup(): Promise<void> {
         siteSelect,
       );
 
-      pageCard.appendChild(el("div", { className: "page-actions" }, pinBtn, bookmarkBtn));
-      pageCard.appendChild(bmEditor);
+      const actionsStack = el(
+        "div",
+        { className: "actions-stack" },
+        el("div", { className: "page-actions" }, pinBtn, bookmarkBtn),
+        bmEditorCollapse,
+      );
+      pageCard.appendChild(actionsStack);
       pageCard.appendChild(siteRow);
       pageSection = pageCard;
     } else {
@@ -1160,8 +1220,8 @@ async function initPopup(): Promise<void> {
       listEl,
     );
 
-    container.appendChild(header);
-    container.appendChild(styleDrawer);
+    const headerStack = el("div", { className: "header-stack" }, header, drawerCollapse);
+    container.appendChild(headerStack);
     container.appendChild(pageSection);
     container.appendChild(browserCard);
 

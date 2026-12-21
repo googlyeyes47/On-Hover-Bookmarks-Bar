@@ -4,7 +4,9 @@ import type {
   BarLayout,
   DefaultClickAction,
   DensityMode,
+  Depth3DMode,
   ModifierKey,
+  MotionStyle,
   OpenDisposition,
   OverflowMode,
   PinScope,
@@ -34,11 +36,13 @@ export const DEFAULT_SETTINGS: Settings = {
   globalPinned: false,
   suppressInFullscreen: true,
 
-  // Visual Design, Shadows & Layout
+  // Visual Design, Shadows, 3D Depth & Motion
   visualStyle: "native",
   themeMode: "auto",
   barLayout: "edge",
   shadowPreset: "elevated",
+  depth3d: "subtle",
+  motionStyle: "spring",
   accentPreset: "blue",
   accentCustomHex: "#1a73e8",
   glassBlurPx: 18,
@@ -84,6 +88,8 @@ export interface CuratedVisualPreset {
     | "barLayout"
     | "visualStyle"
     | "shadowPreset"
+    | "depth3d"
+    | "motionStyle"
     | "density"
     | "barAlignment"
     | "barHeightPx"
@@ -107,6 +113,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       barLayout: "edge",
       visualStyle: "native",
       shadowPreset: "elevated",
+      depth3d: "subtle",
+      motionStyle: "spring",
       density: "native",
       barAlignment: "left",
       barHeightPx: 34,
@@ -121,13 +129,38 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
     },
   },
   {
+    id: "tactile-studio",
+    name: "Tactile 3D Studio",
+    tagline: "Sculpted ceramic dock",
+    patch: {
+      barLayout: "floating",
+      visualStyle: "native",
+      shadowPreset: "elevated",
+      depth3d: "sculpted",
+      motionStyle: "spring",
+      density: "native",
+      barAlignment: "center",
+      barHeightPx: 38,
+      cornerRadiusPx: 14,
+      glassBlurPx: 16,
+      glassOpacityPct: 92,
+      glassTint: false,
+      showHairlineBorder: true,
+      fontSizePx: 12,
+      iconSizePx: 16,
+      showFolderBadges: true,
+    },
+  },
+  {
     id: "floating-glass",
     name: "Floating Glass",
-    tagline: "Frosted pill dock",
+    tagline: "Frosted 3D capsule",
     patch: {
       barLayout: "floating",
       visualStyle: "glass",
       shadowPreset: "floating",
+      depth3d: "sculpted",
+      motionStyle: "spring",
       density: "native",
       barAlignment: "center",
       barHeightPx: 38,
@@ -144,11 +177,13 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
   {
     id: "minimal-dock",
     name: "Minimal Icon Dock",
-    tagline: "Icon-only capsule",
+    tagline: "Icon-only floating pill",
     patch: {
       barLayout: "floating",
       visualStyle: "glass",
       shadowPreset: "floating",
+      depth3d: "sculpted",
+      motionStyle: "spring",
       density: "icon-only",
       barAlignment: "center",
       barHeightPx: 36,
@@ -170,6 +205,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       barLayout: "edge",
       visualStyle: "high-contrast",
       shadowPreset: "subtle",
+      depth3d: "flat",
+      motionStyle: "crisp",
       density: "native",
       barAlignment: "left",
       barHeightPx: 36,
@@ -191,6 +228,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       barLayout: "edge",
       visualStyle: "native",
       shadowPreset: "subtle",
+      depth3d: "subtle",
+      motionStyle: "crisp",
       density: "compact",
       barAlignment: "left",
       barHeightPx: 30,
@@ -206,6 +245,15 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
   },
 ];
 
+export function matchesVisualPreset(settings: Settings, preset: CuratedVisualPreset): boolean {
+  for (const [k, v] of Object.entries(preset.patch)) {
+    if (settings[k as keyof CuratedVisualPreset["patch"]] !== v) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const TRIGGER_MODES = new Set<TriggerMode>([
   "smart-dwell",
   "micro-handle",
@@ -216,6 +264,8 @@ const VISUAL_STYLES = new Set<VisualStyle>(["native", "glass", "high-contrast"])
 const THEME_MODES = new Set<ThemeMode>(["auto", "light", "dark"]);
 const BAR_LAYOUTS = new Set<BarLayout>(["edge", "floating"]);
 const SHADOW_PRESETS = new Set<ShadowPreset>(["none", "subtle", "elevated", "floating", "glow"]);
+const DEPTH_3D_MODES = new Set<Depth3DMode>(["flat", "subtle", "sculpted"]);
+const MOTION_STYLES = new Set<MotionStyle>(["spring", "smooth", "crisp", "off"]);
 const ACCENT_PRESETS = new Set<AccentPreset>([
   "blue",
   "indigo",
@@ -433,6 +483,14 @@ export function sanitizeSettings(raw: unknown): Settings {
       SHADOW_PRESETS.has(input.shadowPreset as ShadowPreset)
         ? (input.shadowPreset as ShadowPreset)
         : DEFAULT_SETTINGS.shadowPreset,
+    depth3d:
+      typeof input.depth3d === "string" && DEPTH_3D_MODES.has(input.depth3d as Depth3DMode)
+        ? (input.depth3d as Depth3DMode)
+        : DEFAULT_SETTINGS.depth3d,
+    motionStyle:
+      typeof input.motionStyle === "string" && MOTION_STYLES.has(input.motionStyle as MotionStyle)
+        ? (input.motionStyle as MotionStyle)
+        : DEFAULT_SETTINGS.motionStyle,
     accentPreset:
       typeof input.accentPreset === "string" &&
       ACCENT_PRESETS.has(input.accentPreset as AccentPreset)

@@ -272,8 +272,11 @@ export class HoverBarUI {
   private stage: HTMLElement;
   private microHandle: HTMLButtonElement;
   private bar: HTMLElement;
+  private barSheenEl: HTMLElement;
   private workspaceBtn: HTMLButtonElement;
   private itemsEl: HTMLElement;
+  private hoverPillEl: HTMLElement;
+  private dropLineEl: HTMLElement;
   private overflowBtn: HTMLButtonElement;
   private searchWrap: HTMLElement;
   private searchInput: HTMLInputElement;
@@ -302,15 +305,31 @@ export class HoverBarUI {
   private lastAdaptiveMax = "";
   private layoutRafId: number | null = null;
   private scrollOverflowRafId: number | null = null;
+  private spatialRafId: number | null = null;
+  private pillRafId: number | null = null;
+  private pillSnapClearRafId: number | null = null;
   private hidePopoverTimer: number | null = null;
   private microHoverTimer: number | null = null;
   private barHoverSwitchTimer: number | null = null;
   private submenuHoverTimer: number | null = null;
   private dragHoverFolderTimer: number | null = null;
+  private pillHideTimer: number | null = null;
+  private starPopTimer: number | null = null;
+  private pinAnimTimer: number | null = null;
   private searchTimer: number | null = null;
   private toastTimer: number | null = null;
+  private toastLeaveTimer: number | null = null;
   private toastRemainingMs = 0;
   private toastStartedAt = 0;
+
+  private barRect: DOMRect | null = null;
+  private pendingPtrX = 0;
+  private pendingPtrY = 0;
+  private activePillTarget: HTMLElement | null = null;
+  private pillVisible = false;
+  private pendingStarPop = false;
+  private starPopCleanup: (() => void) | null = null;
+  private pinAnimCleanup: (() => void) | null = null;
 
   private nodeById = new Map<string, BookmarkNode>();
   private submenuRowMeta = new WeakMap<HTMLElement, { node: BookmarkNode; nextLevel: number }>();
@@ -328,6 +347,7 @@ export class HoverBarUI {
   private prevFocusEl: Element | null = null;
   private resizeObserver: ResizeObserver;
   private themeMedia: MediaQueryList;
+  private reducedMotionMedia: MediaQueryList;
 
   constructor(initialSettings: Settings, hooks: BarUIHooks) {
     this.settings = initialSettings;
@@ -426,6 +446,14 @@ export class HoverBarUI {
     });
 
     // Main items track (event delegation — minimal listeners regardless of bookmark count!)
+    this.hoverPillEl = el("span", {
+      className: "hb-hover-pill",
+      attrs: { "aria-hidden": "true" },
+    });
+    this.dropLineEl = el("span", {
+      className: "hb-drop-line",
+      attrs: { "aria-hidden": "true" },
+    });
     this.itemsEl = el("div", {
       className: "hb-items",
       attrs: { role: "menubar", "aria-label": "Bookmarks" },
@@ -530,7 +558,7 @@ export class HoverBarUI {
     this.pinBtn = el(
       "button",
       {
-        className: "hb-icon-btn",
+        className: "hb-icon-btn hb-pin-btn",
         type: "button",
         title: "Pin / Unpin bar (or double-click bar)",
         attrs: { "aria-label": "Pin Hover Bar open", "aria-pressed": "false" },
@@ -579,12 +607,18 @@ export class HoverBarUI {
       }
     });
 
+    this.barSheenEl = el("div", {
+      className: "hb-bar-sheen",
+      attrs: { "aria-hidden": "true" },
+    });
+
     this.bar = el(
       "div",
       {
         className: "hb-bar",
         attrs: { role: "toolbar", "aria-label": "Hover Bar Bookmarks", "data-open": "false" },
       },
+      this.barSheenEl,
       this.workspaceBtn,
       this.itemsEl,
       actionsEl,
@@ -611,8 +645,28 @@ export class HoverBarUI {
       }
     });
 
-    this.bar.addEventListener("pointerenter", () => this.hooks.onBarEnter());
-    this.bar.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
+    this.bar.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "touch" && this.canRunBarSpatialEffects()) {
+        this.barRect = this.bar.getBoundingClientRect();
+      }
+      this.hooks.onBarEnter();
+    });
+    this.bar.addEventListener("pointermove", (e) => this.handleBarPointerMove(e), {
+      passive: true,
+    });
+    this.bar.addEventListener("pointerleave", (e) => {
+      this.resetBarSpatialEffects();
+      this.handlePointerLeaveSurface(e);
+    });
+    this.bar.addEventListener("transitionend", (e) => {
+      if (
+        e.target === this.bar &&
+        e.propertyName === "transform" &&
+        this.bar.dataset.tilting !== "true"
+      ) {
+        this.barRect = null;
+      }
+    });
 
     this.toastEl = el("div", {
       className: "hb-toast",
@@ -655,8 +709,11 @@ export class HoverBarUI {
 
     this.themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
     this.themeMedia.addEventListener("change", this.handleThemeChange);
+    this.reducedMotionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.reducedMotionMedia.addEventListener("change", this.handleReducedMotionChange);
 
     this.resizeObserver = new ResizeObserver(() => {
+      this.barRect = null;
       if (this.isOpen && this.state) {
         this.scheduleLayout(false);
       }
@@ -669,6 +726,7 @@ export class HoverBarUI {
       passive: true,
     });
     window.addEventListener("keydown", this.handleGlobalKeyDown, { capture: false });
+    window.addEventListener("blur", this.handleWindowBlur);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
     this.applyAppearance();
@@ -679,8 +737,20 @@ export class HoverBarUI {
     this.applyAppearance();
   };
 
+  private handleReducedMotionChange = (): void => {
+    this.syncMotionSensitiveState();
+  };
+
+  private handleWindowBlur = (): void => {
+    this.resetBarSpatialEffects();
+    this.hideHoverPill(false);
+  };
+
   private handleVisibilityChange = (): void => {
     if (document.hidden) {
+      this.resetBarSpatialEffects();
+      this.hideHoverPill(true);
+      this.hideDropLine();
       if (this.isOpen && !this.isPinned) {
         this.hooks.onRequestHide();
       }
@@ -688,6 +758,243 @@ export class HoverBarUI {
       void this.refreshState();
     }
   };
+
+  private isMotionDisabled(): boolean {
+    return (
+      this.reducedMotionMedia.matches ||
+      this.settings.motionStyle === "off" ||
+      this.settings.animationMs <= 0
+    );
+  }
+
+  private getEffectiveDismissMs(): number {
+    if (this.isMotionDisabled()) return 0;
+    const scale =
+      this.settings.motionStyle === "smooth"
+        ? 1.15
+        : this.settings.motionStyle === "crisp"
+          ? 0.72
+          : 1;
+    return Math.ceil(this.settings.animationMs * 0.75 * scale);
+  }
+
+  private syncMotionSensitiveState(): void {
+    const motionOff = this.isMotionDisabled();
+    const highContrast = this.settings.visualStyle === "high-contrast";
+    if (motionOff || highContrast || this.settings.depth3d === "flat") {
+      this.resetBarSpatialEffects();
+    }
+    if (motionOff || highContrast) {
+      delete this.itemsEl.dataset.pillReady;
+      this.hideHoverPill(true);
+    } else if (this.state && this.state.items.length > 0) {
+      this.itemsEl.dataset.pillReady = "true";
+    }
+    if (motionOff) {
+      this.hideDropLine();
+    }
+  }
+
+  private canRunBarSpatialEffects(): boolean {
+    return (
+      this.isOpen &&
+      !this.isMotionDisabled() &&
+      this.settings.depth3d !== "flat" &&
+      this.settings.visualStyle !== "high-contrast"
+    );
+  }
+
+  private handleBarPointerMove(e: PointerEvent): void {
+    if (e.pointerType === "touch" || !this.canRunBarSpatialEffects()) return;
+    this.pendingPtrX = e.clientX;
+    this.pendingPtrY = e.clientY;
+    if (this.spatialRafId !== null) return;
+    this.spatialRafId = window.requestAnimationFrame(() => {
+      this.spatialRafId = null;
+      this.applyBarSpatialFrame();
+    });
+  }
+
+  private applyBarSpatialFrame(): void {
+    if (!this.canRunBarSpatialEffects()) {
+      this.resetBarSpatialEffects();
+      return;
+    }
+    if (!this.barRect || this.barRect.width <= 0 || this.barRect.height <= 0) {
+      this.barRect = this.bar.getBoundingClientRect();
+    }
+    const rect = this.barRect;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+
+    const nx = Math.max(0, Math.min(1, (this.pendingPtrX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (this.pendingPtrY - rect.top) / rect.height));
+    this.bar.style.setProperty("--hb-spot-x", `${(nx * 100).toFixed(1)}%`);
+    this.bar.style.setProperty("--hb-spot-y", `${(ny * 100).toFixed(1)}%`);
+    this.bar.dataset.sheen = "on";
+
+    const canTilt =
+      this.settings.depth3d === "sculpted" &&
+      this.settings.barLayout === "floating" &&
+      this.openMenus.length === 0 &&
+      this.searchMenuEl === null &&
+      this.contextMenuEl === null &&
+      this.searchWrap.hidden &&
+      !this.dialogEl.open;
+
+    if (canTilt) {
+      const cx = (nx - 0.5) * 2;
+      const cy = (ny - 0.5) * 2;
+      const tiltX = Math.max(-1.2, Math.min(1.2, -cy * 1.2));
+      const tiltY = Math.max(-1.8, Math.min(1.8, cx * 1.8));
+      this.bar.style.setProperty("--hb-tilt-x", `${tiltX.toFixed(2)}deg`);
+      this.bar.style.setProperty("--hb-tilt-y", `${tiltY.toFixed(2)}deg`);
+      this.bar.dataset.tilting = "true";
+    } else {
+      this.clearBarTilt();
+    }
+  }
+
+  private clearBarTilt(): void {
+    delete this.bar.dataset.tilting;
+    this.bar.style.removeProperty("--hb-tilt-x");
+    this.bar.style.removeProperty("--hb-tilt-y");
+  }
+
+  private resetBarSpatialEffects(): void {
+    if (this.spatialRafId !== null) {
+      window.cancelAnimationFrame(this.spatialRafId);
+      this.spatialRafId = null;
+    }
+    this.barRect = null;
+    delete this.bar.dataset.sheen;
+    this.clearBarTilt();
+  }
+
+  private canUseHoverPill(): boolean {
+    return (
+      this.isOpen &&
+      !this.isMotionDisabled() &&
+      this.settings.visualStyle !== "high-contrast" &&
+      this.draggedBookmarkId === null &&
+      this.hoverPillEl.isConnected
+    );
+  }
+
+  private moveHoverPillTo(target: HTMLElement): void {
+    if (!this.canUseHoverPill() || !target.isConnected || target.hidden) return;
+    if (this.pillHideTimer !== null) {
+      window.clearTimeout(this.pillHideTimer);
+      this.pillHideTimer = null;
+    }
+    this.activePillTarget = target;
+    if (this.pillRafId !== null) return;
+    this.pillRafId = window.requestAnimationFrame(() => {
+      this.pillRafId = null;
+      this.commitHoverPillGeometry();
+    });
+  }
+
+  private commitHoverPillGeometry(): void {
+    const target = this.activePillTarget;
+    if (!target?.isConnected || target.hidden || !this.canUseHoverPill()) {
+      this.hideHoverPill(true);
+      return;
+    }
+    const x = target.offsetLeft;
+    const y = target.offsetTop;
+    const w = target.offsetWidth;
+    const h = target.offsetHeight;
+    if (w <= 0 || h <= 0) return;
+
+    if (!this.pillVisible) {
+      this.hoverPillEl.dataset.snap = "true";
+      this.hoverPillEl.style.setProperty("--hb-pill-x", `${x}px`);
+      this.hoverPillEl.style.setProperty("--hb-pill-y", `${y}px`);
+      this.hoverPillEl.style.setProperty("--hb-pill-w", `${w}px`);
+      this.hoverPillEl.style.setProperty("--hb-pill-h", `${h}px`);
+      this.hoverPillEl.dataset.visible = "true";
+      this.pillVisible = true;
+      if (this.pillSnapClearRafId !== null) {
+        window.cancelAnimationFrame(this.pillSnapClearRafId);
+      }
+      this.pillSnapClearRafId = window.requestAnimationFrame(() => {
+        this.pillSnapClearRafId = null;
+        delete this.hoverPillEl.dataset.snap;
+      });
+      return;
+    }
+
+    if (this.pillSnapClearRafId !== null) {
+      window.cancelAnimationFrame(this.pillSnapClearRafId);
+      this.pillSnapClearRafId = null;
+    }
+    delete this.hoverPillEl.dataset.snap;
+    this.hoverPillEl.style.setProperty("--hb-pill-x", `${x}px`);
+    this.hoverPillEl.style.setProperty("--hb-pill-y", `${y}px`);
+    this.hoverPillEl.style.setProperty("--hb-pill-w", `${w}px`);
+    this.hoverPillEl.style.setProperty("--hb-pill-h", `${h}px`);
+    this.hoverPillEl.dataset.visible = "true";
+  }
+
+  private scheduleHideHoverPill(): void {
+    if (this.pillHideTimer !== null) {
+      window.clearTimeout(this.pillHideTimer);
+    }
+    this.pillHideTimer = window.setTimeout(() => {
+      this.pillHideTimer = null;
+      this.hideHoverPill(false);
+    }, 65);
+  }
+
+  private hideHoverPill(immediate: boolean): void {
+    if (this.pillHideTimer !== null) {
+      window.clearTimeout(this.pillHideTimer);
+      this.pillHideTimer = null;
+    }
+    if (this.pillRafId !== null) {
+      window.cancelAnimationFrame(this.pillRafId);
+      this.pillRafId = null;
+    }
+    if (this.pillSnapClearRafId !== null) {
+      window.cancelAnimationFrame(this.pillSnapClearRafId);
+      this.pillSnapClearRafId = null;
+    }
+    this.activePillTarget = null;
+    this.pillVisible = false;
+    delete this.hoverPillEl.dataset.visible;
+    delete this.hoverPillEl.dataset.pressed;
+    if (immediate) {
+      this.hoverPillEl.dataset.snap = "true";
+    }
+  }
+
+  private showDropLine(targetEl: HTMLElement, pos: "before" | "after"): void {
+    if (this.isMotionDisabled() || !this.dropLineEl.isConnected) {
+      this.hideDropLine();
+      return;
+    }
+    const x =
+      pos === "before"
+        ? Math.max(0, targetEl.offsetLeft - 2)
+        : targetEl.offsetLeft + targetEl.offsetWidth;
+    this.dropLineEl.style.setProperty("--hb-drop-x", `${Math.round(x)}px`);
+    this.dropLineEl.dataset.visible = "true";
+    this.itemsEl.dataset.dropLine = "true";
+  }
+
+  private hideDropLine(): void {
+    delete this.dropLineEl.dataset.visible;
+    delete this.itemsEl.dataset.dropLine;
+  }
+
+  private getFlowItemChildren(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    for (const child of Array.from(this.itemsEl.children)) {
+      if (child === this.hoverPillEl || child === this.dropLineEl) continue;
+      out.push(child as HTMLElement);
+    }
+    return out;
+  }
 
   private captureCurrentFocus(): void {
     this.prevFocusEl = this.shadow.activeElement ?? document.activeElement;
@@ -735,6 +1042,8 @@ export class HoverBarUI {
       cancelHoverTimer();
       startY = e.clientY;
       pulled = false;
+      this.microHandle.dataset.pulling = "true";
+      this.microHandle.style.setProperty("--hb-pull-y", "0px");
       try {
         this.microHandle.setPointerCapture(e.pointerId);
       } catch {
@@ -744,8 +1053,13 @@ export class HoverBarUI {
 
     this.microHandle.addEventListener("pointermove", (e) => {
       if (startY === null || pulled) return;
-      if (e.clientY - startY > 18) {
+      const dy = Math.max(0, e.clientY - startY);
+      const pullY = Math.min(6, dy * 0.3);
+      this.microHandle.style.setProperty("--hb-pull-y", `${pullY.toFixed(1)}px`);
+      if (dy > 18) {
         pulled = true;
+        delete this.microHandle.dataset.pulling;
+        this.microHandle.style.removeProperty("--hb-pull-y");
         this.hooks.onMicroHandlePullDown();
       }
     });
@@ -753,6 +1067,8 @@ export class HoverBarUI {
     const endDrag = () => {
       startY = null;
       pulled = false;
+      delete this.microHandle.dataset.pulling;
+      this.microHandle.style.removeProperty("--hb-pull-y");
     };
     this.microHandle.addEventListener("pointerup", endDrag);
     this.microHandle.addEventListener("pointercancel", endDrag);
@@ -817,9 +1133,9 @@ export class HoverBarUI {
       this.hidePopoverTimer = null;
     }
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (deferForAnimation && !reducedMotion && this.settings.animationMs > 0) {
-      this.hidePopoverTimer = window.setTimeout(doClose, this.settings.animationMs + 20);
+    const dismissMs = this.getEffectiveDismissMs();
+    if (deferForAnimation && dismissMs > 0) {
+      this.hidePopoverTimer = window.setTimeout(doClose, dismissMs + 24);
     } else {
       doClose();
     }
@@ -889,11 +1205,42 @@ export class HoverBarUI {
     const next = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
     if (next === this.zoom) return;
     this.zoom = next;
+    this.barRect = null;
     this.root.style.setProperty("--hb-zoom", String(this.zoom));
     this.root.dataset.zoomed = String(Math.abs(this.zoom - 1) > 0.005);
     if (triggerLayout && this.isOpen && this.state) {
       this.scheduleLayout(true);
     }
+  }
+
+  private clearPinAnim(): void {
+    if (this.pinAnimCleanup) {
+      this.pinAnimCleanup();
+      this.pinAnimCleanup = null;
+    }
+    if (this.pinAnimTimer !== null) {
+      window.clearTimeout(this.pinAnimTimer);
+      this.pinAnimTimer = null;
+    }
+    delete this.pinBtn.dataset.pinAnim;
+  }
+
+  private triggerPinAnim(anim: "lock" | "unlock"): void {
+    this.clearPinAnim();
+    if (this.isMotionDisabled()) return;
+    this.pinBtn.dataset.pinAnim = anim;
+    const onEnd = (e: AnimationEvent) => {
+      if (e.animationName !== "hb-pin-lock" && e.animationName !== "hb-pin-unlock") return;
+      this.clearPinAnim();
+    };
+    this.pinBtn.addEventListener("animationend", onEnd);
+    this.pinAnimCleanup = () => {
+      this.pinBtn.removeEventListener("animationend", onEnd);
+    };
+    const fallbackMs = Math.max(360, Math.ceil(this.settings.animationMs * 3));
+    this.pinAnimTimer = window.setTimeout(() => {
+      this.clearPinAnim();
+    }, fallbackMs);
   }
 
   setPinned(pinned: boolean, announce = false): void {
@@ -909,6 +1256,9 @@ export class HoverBarUI {
       : "Pin Hover Bar open (or double-click bar)";
     this.pinBtn.title = label;
     this.pinBtn.setAttribute("aria-label", label);
+    if (changed) {
+      this.triggerPinAnim(pinned ? "lock" : "unlock");
+    }
     if (announce && changed) {
       this.showToast(pinned ? "Hover Bar pinned open" : "Auto-hide enabled", undefined, 1800);
     }
@@ -924,6 +1274,36 @@ export class HoverBarUI {
     this.syncCurrentPageIndicators(url);
   }
 
+  private clearStarPop(): void {
+    if (this.starPopCleanup) {
+      this.starPopCleanup();
+      this.starPopCleanup = null;
+    }
+    if (this.starPopTimer !== null) {
+      window.clearTimeout(this.starPopTimer);
+      this.starPopTimer = null;
+    }
+    delete this.quickBookmarkBtn.dataset.pop;
+  }
+
+  private triggerStarPop(): void {
+    this.clearStarPop();
+    if (this.isMotionDisabled() || this.settings.visualStyle === "high-contrast") return;
+    this.quickBookmarkBtn.dataset.pop = "star";
+    const onEnd = (e: AnimationEvent) => {
+      if (e.animationName !== "hb-star-ring") return;
+      this.clearStarPop();
+    };
+    this.quickBookmarkBtn.addEventListener("animationend", onEnd);
+    this.starPopCleanup = () => {
+      this.quickBookmarkBtn.removeEventListener("animationend", onEnd);
+    };
+    const fallbackMs = Math.max(420, Math.ceil(this.settings.animationMs * 3.5));
+    this.starPopTimer = window.setTimeout(() => {
+      this.clearStarPop();
+    }, fallbackMs);
+  }
+
   private syncCurrentPageIndicators(pageUrl: string): void {
     if (!this.state) return;
 
@@ -931,6 +1311,12 @@ export class HoverBarUI {
     const isBookmarked = this.state.currentPageBookmark !== null;
     this.quickBookmarkBtn.appendChild(cloneIcon(isBookmarked ? "starFilled" : "plus"));
     this.quickBookmarkBtn.dataset.active = String(isBookmarked);
+    if (isBookmarked && this.pendingStarPop) {
+      this.pendingStarPop = false;
+      this.triggerStarPop();
+    } else if (!isBookmarked) {
+      this.pendingStarPop = false;
+    }
     const qbLabel = isBookmarked
       ? "Edit bookmark for this page (right-click to choose folder)"
       : this.settings.quickBookmarkMode === "choose-folder"
@@ -967,11 +1353,14 @@ export class HoverBarUI {
     this.root.dataset.style = this.settings.visualStyle;
     this.root.dataset.layout = this.settings.barLayout;
     this.root.dataset.shadow = this.settings.shadowPreset;
+    this.root.dataset.depth = this.settings.depth3d;
+    this.root.dataset.motionStyle = this.settings.motionStyle;
     this.root.dataset.tint = String(this.settings.glassTint);
     this.root.dataset.density = this.settings.density;
     this.root.dataset.align = this.settings.barAlignment;
     this.root.dataset.overflowMode = this.settings.overflowMode;
-    this.root.dataset.motion = this.settings.animationMs === 0 ? "off" : "on";
+    this.root.dataset.motion =
+      this.settings.motionStyle === "off" || this.settings.animationMs === 0 ? "off" : "on";
     this.root.dataset.zoomed = String(Math.abs(this.zoom - 1) > 0.005);
 
     const accentTokens = deriveAccentTokens(
@@ -1003,6 +1392,8 @@ export class HoverBarUI {
     this.searchBtn.hidden = !this.settings.showSearchButton || !this.searchWrap.hidden;
     this.pinBtn.hidden = !this.settings.showPinButton;
     this.quickBookmarkBtn.hidden = !this.settings.showQuickBookmarkButton;
+
+    this.syncMotionSensitiveState();
   }
 
   async show(focusFirst = false): Promise<void> {
@@ -1032,6 +1423,9 @@ export class HoverBarUI {
   hide(): void {
     const hadShadowFocus = this.shadow.activeElement !== null;
     this.isOpen = false;
+    this.resetBarSpatialEffects();
+    this.hideHoverPill(true);
+    this.hideDropLine();
     this.closeAllMenus();
     this.closeSearch(false);
     this.bar.dataset.open = "false";
@@ -1097,6 +1491,9 @@ export class HoverBarUI {
           addBtn,
         ),
       );
+      this.hideHoverPill(true);
+      this.hideDropLine();
+      delete this.itemsEl.dataset.pillReady;
       this.itemsEl.replaceChildren(frag);
       this.overflowItems = [];
       this.overflowBtn.hidden = true;
@@ -1124,7 +1521,14 @@ export class HoverBarUI {
       frag.appendChild(itemEl);
     }
 
-    this.itemsEl.replaceChildren(frag);
+    this.hideHoverPill(true);
+    this.hideDropLine();
+    this.itemsEl.replaceChildren(this.hoverPillEl, this.dropLineEl, frag);
+    if (!this.isMotionDisabled() && this.settings.visualStyle !== "high-contrast") {
+      this.itemsEl.dataset.pillReady = "true";
+    } else {
+      delete this.itemsEl.dataset.pillReady;
+    }
     this.syncCurrentPageIndicators(window.location.href);
     this.lastLayoutWidth = -1;
     this.layoutItemsAndOverflow();
@@ -1243,10 +1647,15 @@ export class HoverBarUI {
       }
     });
 
-    // Debounced hover-switch between top-level folders when a level-0 menu is already open
+    // Debounced hover-switch between top-level folders + sliding hover pill tracking
     this.itemsEl.addEventListener("pointerover", (e) => {
       if (e.pointerType === "touch") return;
       const hit = this.findItemButton(e.target);
+      if (hit) {
+        this.moveHoverPillTo(hit.el);
+      } else {
+        this.scheduleHideHoverPill();
+      }
       if (hit?.node.type !== "folder") {
         this.clearBarHoverSwitchTimer();
         return;
@@ -1262,7 +1671,48 @@ export class HoverBarUI {
 
     this.itemsEl.addEventListener("pointerleave", () => {
       this.clearBarHoverSwitchTimer();
+      delete this.hoverPillEl.dataset.pressed;
+      const active = this.shadow.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active.classList.contains("hb-item") &&
+        this.itemsEl.contains(active) &&
+        active.matches(":focus-visible")
+      ) {
+        this.moveHoverPillTo(active);
+      } else {
+        this.scheduleHideHoverPill();
+      }
     });
+
+    this.itemsEl.addEventListener("focusin", (e) => {
+      const hit = this.findItemButton(e.target);
+      if (hit) {
+        this.moveHoverPillTo(hit.el);
+      }
+    });
+
+    this.itemsEl.addEventListener("focusout", (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (!next || !this.itemsEl.contains(next)) {
+        this.scheduleHideHoverPill();
+      }
+    });
+
+    this.itemsEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const hit = this.findItemButton(e.target);
+      if (hit && this.canUseHoverPill()) {
+        this.moveHoverPillTo(hit.el);
+        this.hoverPillEl.dataset.pressed = "true";
+      }
+    });
+
+    const clearPillPressed = () => {
+      delete this.hoverPillEl.dataset.pressed;
+    };
+    this.itemsEl.addEventListener("pointerup", clearPillPressed);
+    this.itemsEl.addEventListener("pointercancel", clearPillPressed);
 
     this.itemsEl.addEventListener(
       "wheel",
@@ -1305,6 +1755,7 @@ export class HoverBarUI {
       const hit = this.findItemButton(e.target);
       if (!hit) return;
       e.stopPropagation();
+      this.hideHoverPill(true);
       this.draggedBookmarkId = hit.node.id;
       hit.el.dataset.dragging = "true";
       this.hooks.onLockChange("drag", true);
@@ -1332,7 +1783,7 @@ export class HoverBarUI {
       const rect = hit.el.getBoundingClientRect();
       const relX = (e.clientX - rect.left) / Math.max(rect.width, 1);
 
-      let nextPos: string;
+      let nextPos: "into" | "before" | "after";
       if (hit.node.type === "folder" && relX > 0.25 && relX < 0.75) {
         nextPos = "into";
         if (this.dragHoverFolderTimer === null && this.openMenus[0]?.folderId !== hit.node.id) {
@@ -1353,6 +1804,11 @@ export class HoverBarUI {
         hit.el.dataset.dragOver = nextPos;
         this.activeDragOverEl = hit.el;
         this.activeDragOverPos = nextPos;
+      }
+      if (nextPos === "before" || nextPos === "after") {
+        this.showDropLine(hit.el, nextPos);
+      } else {
+        this.hideDropLine();
       }
     });
 
@@ -1423,6 +1879,9 @@ export class HoverBarUI {
       const externalUrl = this.extractDroppedUrl(dt);
       if (!externalUrl) return;
       const title = this.extractDroppedTitle(dt, externalUrl);
+      const isNewCurrentPage =
+        !this.state?.currentPageBookmark &&
+        normalizePageUrl(externalUrl) === normalizePageUrl(window.location.href);
       if (targetNode) {
         const isIntoFolder = dropPos === "into" && targetNode.type === "folder";
         const parentId = isIntoFolder ? targetNode.id : targetNode.parentId;
@@ -1439,6 +1898,9 @@ export class HoverBarUI {
           title,
           url: externalUrl,
         });
+      }
+      if (isNewCurrentPage) {
+        this.pendingStarPop = true;
       }
       this.showToast(`Saved "${title}"`);
       await this.refreshState();
@@ -1467,6 +1929,7 @@ export class HoverBarUI {
   }
 
   private clearDragHighlight(): void {
+    this.hideDropLine();
     if (this.activeDragOverEl) {
       delete this.activeDragOverEl.dataset.dragOver;
       this.activeDragOverEl = null;
@@ -1501,7 +1964,7 @@ export class HoverBarUI {
     if (avail === this.lastLayoutWidth) return;
     this.lastLayoutWidth = avail;
 
-    const children = Array.from(this.itemsEl.children) as HTMLElement[];
+    const children = this.getFlowItemChildren();
     if (children.length === 0) return;
 
     // 1. Update adaptive max-width on itemsEl ONLY if changed
@@ -1522,6 +1985,7 @@ export class HoverBarUI {
     if (this.settings.overflowMode === "scroll") {
       this.updateScrollOverflowState();
       this.ensureVisibleTabStop(children);
+      this.resyncHoverPillAfterLayout();
       return;
     }
 
@@ -1569,6 +2033,16 @@ export class HoverBarUI {
     this.overflowItems = overflow;
     this.overflowBtn.hidden = overflow.length === 0;
     this.ensureVisibleTabStop(children);
+    this.resyncHoverPillAfterLayout();
+  }
+
+  private resyncHoverPillAfterLayout(): void {
+    if (!this.activePillTarget) return;
+    if (!this.activePillTarget.isConnected || this.activePillTarget.hidden) {
+      this.hideHoverPill(true);
+    } else {
+      this.moveHoverPillTo(this.activePillTarget);
+    }
   }
 
   private scheduleScrollOverflowSync(): void {
@@ -1587,7 +2061,7 @@ export class HoverBarUI {
     const rightEdge = scrollL + clientW;
     const isOverflowing = scrollW > clientW + 2;
 
-    const children = Array.from(this.itemsEl.children) as HTMLElement[];
+    const children = this.getFlowItemChildren();
     const clipped: BookmarkNode[] = [];
     if (isOverflowing) {
       for (let i = 0; i < children.length; i++) {
@@ -1834,6 +2308,9 @@ export class HoverBarUI {
       dataset: { level: level === 0 ? "0" : "sub" },
       attrs: { role: "menu", "aria-label": `${folder.title} folder` },
     });
+    if (level > 0) {
+      menu.style.setProperty("--hb-sub-level", String(level));
+    }
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
     menu.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
     menu.addEventListener("pointermove", (e) => {
@@ -1862,6 +2339,8 @@ export class HoverBarUI {
       level === 0,
     );
 
+    this.bar.dataset.hasMenu = "true";
+    this.clearBarTilt();
     this.stage.appendChild(menu);
     this.positionMenu(menu, anchor, level > 0);
 
@@ -2098,6 +2577,8 @@ export class HoverBarUI {
       true,
     );
 
+    this.bar.dataset.hasMenu = "true";
+    this.clearBarTilt();
     this.stage.appendChild(menu);
     this.positionMenu(menu, this.overflowBtn, false);
     this.overflowBtn.setAttribute("aria-expanded", "true");
@@ -2173,6 +2654,8 @@ export class HoverBarUI {
       true,
     );
 
+    this.bar.dataset.hasMenu = "true";
+    this.clearBarTilt();
     this.stage.appendChild(menu);
     this.positionMenu(menu, this.workspaceBtn, false);
     this.workspaceBtn.setAttribute("aria-expanded", "true");
@@ -2282,6 +2765,8 @@ export class HoverBarUI {
       this.quickBookmarkBtn.focus();
     });
 
+    this.bar.dataset.hasMenu = "true";
+    this.clearBarTilt();
     this.stage.appendChild(menu);
     this.positionMenu(menu, this.quickBookmarkBtn, false);
     this.quickBookmarkBtn.dataset.menuOpen = "true";
@@ -2314,23 +2799,54 @@ export class HoverBarUI {
     const mH = menu.offsetHeight;
 
     // Overlap by -2px horizontally; floating layout adds 4px air gap bridged by CSS ::before/::after
+    let unfold: "down" | "right" | "left" = side ? "right" : "down";
     let left = side ? aRight - 2 : aLeft;
     let top = side ? aTop - 4 : this.settings.barLayout === "floating" ? aBottom + 4 : aBottom - 1;
 
     if (left + mW > stageW - 8) {
-      left = side ? Math.max(8, aLeft - mW + 2) : Math.max(8, stageW - mW - 8);
+      if (side) {
+        left = Math.max(8, aLeft - mW + 2);
+        unfold = "left";
+      } else {
+        left = Math.max(8, stageW - mW - 8);
+      }
     }
     if (top + mH > stageH - 8) {
       top = Math.max(8, stageH - mH - 8);
     }
 
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
+    menu.style.setProperty("left", `${Math.round(left)}px`);
+    menu.style.setProperty("top", `${Math.round(top)}px`);
+    menu.dataset.unfold = unfold;
+
+    let originX: string;
+    let originY: string;
+    if (unfold === "right") {
+      originX = "0px";
+      const relY = Math.max(0, Math.min(mH, (aTop + aBottom) / 2 - top));
+      originY = `${Math.round(relY)}px`;
+    } else if (unfold === "left") {
+      originX = "100%";
+      const relY = Math.max(0, Math.min(mH, (aTop + aBottom) / 2 - top));
+      originY = `${Math.round(relY)}px`;
+    } else {
+      const relX = Math.max(12, Math.min(Math.max(12, mW - 12), (aLeft + aRight) / 2 - left));
+      originX = `${Math.round(relX)}px`;
+      originY = "0px";
+    }
+    menu.style.setProperty("--hb-origin-x", originX);
+    menu.style.setProperty("--hb-origin-y", originY);
   }
 
   private syncBarMenuState(): void {
-    if (this.openMenus.length > 0 || this.searchMenuEl !== null) {
+    const hasMenu =
+      this.openMenus.length > 0 ||
+      this.searchMenuEl !== null ||
+      this.contextMenuEl !== null ||
+      !this.searchWrap.hidden;
+    if (hasMenu) {
       this.bar.dataset.hasMenu = "true";
+      this.clearBarTilt();
     } else {
       delete this.bar.dataset.hasMenu;
     }
@@ -2831,12 +3347,20 @@ export class HoverBarUI {
     this.stage.appendChild(menu);
     const stageW = this.stage.clientWidth || window.innerWidth * this.zoom;
     const stageH = this.stage.clientHeight || window.innerHeight * this.zoom;
-    const left = Math.min(clientX * this.zoom, Math.max(8, stageW - menu.offsetWidth - 8));
-    const top = Math.min(clientY * this.zoom, Math.max(8, stageH - menu.offsetHeight - 8));
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
+    const cursorX = clientX * this.zoom;
+    const cursorY = clientY * this.zoom;
+    const left = Math.min(cursorX, Math.max(8, stageW - menu.offsetWidth - 8));
+    const top = Math.min(cursorY, Math.max(8, stageH - menu.offsetHeight - 8));
+    menu.style.setProperty("left", `${Math.round(left)}px`);
+    menu.style.setProperty("top", `${Math.round(top)}px`);
+    menu.dataset.unfold = "cursor";
+    const originX = Math.max(0, Math.min(menu.offsetWidth, cursorX - left));
+    const originY = Math.max(0, Math.min(menu.offsetHeight, cursorY - top));
+    menu.style.setProperty("--hb-origin-x", `${Math.round(originX)}px`);
+    menu.style.setProperty("--hb-origin-y", `${Math.round(originY)}px`);
 
     this.contextMenuEl = menu;
+    this.syncBarMenuState();
     this.hooks.onLockChange("context", true);
     menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
   }
@@ -2845,6 +3369,7 @@ export class HoverBarUI {
     if (this.contextMenuEl) {
       this.contextMenuEl.remove();
       this.contextMenuEl = null;
+      this.syncBarMenuState();
       this.hooks.onLockChange("context", false);
     }
   }
@@ -2904,6 +3429,7 @@ export class HoverBarUI {
     this.captureCurrentFocus();
     this.searchWrap.hidden = false;
     this.searchBtn.hidden = true;
+    this.syncBarMenuState();
     this.hooks.onLockChange("search", true);
     this.searchInput.value = "";
     this.searchInput.focus();
@@ -2919,6 +3445,7 @@ export class HoverBarUI {
     this.searchBtn.hidden = !this.settings.showSearchButton;
     this.searchInput.value = "";
     this.closeSearchMenu();
+    this.syncBarMenuState();
     this.hooks.onLockChange("search", false);
     if (restoreFocus) {
       this.restorePreviousFocus();
@@ -2963,16 +3490,21 @@ export class HoverBarUI {
   }
 
   private renderSearchDropdown(): void {
+    const wasOpen = this.searchMenuEl !== null;
     this.closeSearchMenu();
     const query = this.searchInput.value.trim();
     const menu = el("div", {
       className: "hb-menu",
       id: "hb-search-listbox",
-      dataset: { level: "0" },
+      dataset: {
+        level: "0",
+        panel: "search",
+        ...(wasOpen ? { animate: "false" } : {}),
+      },
       attrs: { role: "listbox", "aria-label": "Bookmark search results" },
     });
-    menu.style.minWidth = "280px";
-    menu.style.maxWidth = "380px";
+    menu.style.setProperty("min-width", "280px");
+    menu.style.setProperty("max-width", "380px");
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
     menu.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
 
@@ -3084,12 +3616,16 @@ export class HoverBarUI {
     }
     try {
       const title = document.title || window.location.hostname || "Untitled";
+      const wasUnbookmarked = !this.state?.currentPageBookmark;
       await sendBg({
         type: "CREATE_BOOKMARK",
         parentId,
         title,
         url: window.location.href,
       });
+      if (wasUnbookmarked) {
+        this.pendingStarPop = true;
+      }
       this.showToast(`Added to "${folderLabel}"`);
       await this.refreshState();
     } catch (err) {
@@ -3152,16 +3688,54 @@ export class HoverBarUI {
   }
 
   private pauseToastTimer(): void {
+    if (this.toastEl.dataset.leaving === "true") return;
     if (this.toastTimer === null) return;
     window.clearTimeout(this.toastTimer);
     this.toastTimer = null;
     const elapsed = Date.now() - this.toastStartedAt;
     this.toastRemainingMs = Math.max(800, this.toastRemainingMs - elapsed);
+    this.toastEl.dataset.paused = "true";
   }
 
   private resumeToastTimer(): void {
-    if (this.toastEl.hidden || this.toastTimer !== null || this.toastRemainingMs <= 0) return;
+    if (
+      this.toastEl.hidden ||
+      this.toastEl.dataset.leaving === "true" ||
+      this.toastTimer !== null ||
+      this.toastRemainingMs <= 0
+    ) {
+      return;
+    }
+    delete this.toastEl.dataset.paused;
     this.scheduleToastDismiss(this.toastRemainingMs);
+  }
+
+  private dismissToast(immediate: boolean): void {
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    if (this.toastLeaveTimer !== null) {
+      window.clearTimeout(this.toastLeaveTimer);
+      this.toastLeaveTimer = null;
+    }
+    this.toastRemainingMs = 0;
+    const dismissMs = immediate ? 0 : this.getEffectiveDismissMs();
+    if (dismissMs <= 0 || this.toastEl.hidden) {
+      delete this.toastEl.dataset.leaving;
+      delete this.toastEl.dataset.paused;
+      this.toastEl.hidden = true;
+      this.closeTopLayerIfIdle(false);
+      return;
+    }
+    this.toastEl.dataset.leaving = "true";
+    this.toastLeaveTimer = window.setTimeout(() => {
+      this.toastLeaveTimer = null;
+      delete this.toastEl.dataset.leaving;
+      delete this.toastEl.dataset.paused;
+      this.toastEl.hidden = true;
+      this.closeTopLayerIfIdle(false);
+    }, dismissMs + 16);
   }
 
   private scheduleToastDismiss(delayMs: number): void {
@@ -3170,9 +3744,7 @@ export class HoverBarUI {
     this.toastStartedAt = Date.now();
     this.toastTimer = window.setTimeout(() => {
       this.toastTimer = null;
-      this.toastRemainingMs = 0;
-      this.toastEl.hidden = true;
-      this.closeTopLayerIfIdle(false);
+      this.dismissToast(false);
     }, delayMs);
   }
 
@@ -3185,6 +3757,12 @@ export class HoverBarUI {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    if (this.toastLeaveTimer !== null) {
+      window.clearTimeout(this.toastLeaveTimer);
+      this.toastLeaveTimer = null;
+    }
+    delete this.toastEl.dataset.leaving;
+    delete this.toastEl.dataset.paused;
     clearNode(this.toastEl);
     this.toastEl.appendChild(el("span", { text: message }));
     if (action) {
@@ -3195,17 +3773,17 @@ export class HoverBarUI {
       });
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (this.toastTimer !== null) {
-          window.clearTimeout(this.toastTimer);
-          this.toastTimer = null;
-        }
-        this.toastRemainingMs = 0;
-        this.toastEl.hidden = true;
-        this.closeTopLayerIfIdle(false);
+        this.dismissToast(true);
         action.onClick();
       });
       this.toastEl.appendChild(btn);
     }
+    const progressEl = el("span", {
+      className: "hb-toast-progress",
+      attrs: { "aria-hidden": "true" },
+    });
+    progressEl.style.setProperty("--hb-toast-dur", `${durationMs}ms`);
+    this.toastEl.appendChild(progressEl);
     this.ensureTopLayerOpen(false);
     this.toastEl.hidden = false;
     this.scheduleToastDismiss(durationMs);
@@ -3213,6 +3791,7 @@ export class HoverBarUI {
 
   private prepareDialogFocus(): void {
     const existingPrev = this.prevFocusEl;
+    this.resetBarSpatialEffects();
     this.closeAllMenus();
     const activeInShadow = this.shadow.activeElement;
     if (
@@ -3441,12 +4020,19 @@ export class HoverBarUI {
           await sendBg({ type: "CREATE_BOOKMARK", parentId: opts.parentId, title });
         } else if (opts.mode === "create-bookmark") {
           const chosenParent = folderSelect?.value || opts.parentId;
+          const cleanUrl = urlInput.value.trim();
+          const isNewCurrentPage =
+            !this.state?.currentPageBookmark &&
+            normalizePageUrl(cleanUrl) === normalizePageUrl(window.location.href);
           await sendBg({
             type: "CREATE_BOOKMARK",
             parentId: chosenParent,
             title,
-            url: urlInput.value.trim(),
+            url: cleanUrl,
           });
+          if (isNewCurrentPage) {
+            this.pendingStarPop = true;
+          }
         } else if (opts.mode === "edit-folder") {
           await sendBg({ type: "UPDATE_BOOKMARK", id: opts.id, title });
         } else if (opts.mode === "edit-bookmark") {
@@ -3578,9 +4164,16 @@ export class HoverBarUI {
   destroy(): void {
     this.resizeObserver.disconnect();
     this.themeMedia.removeEventListener("change", this.handleThemeChange);
+    this.reducedMotionMedia.removeEventListener("change", this.handleReducedMotionChange);
     window.removeEventListener("pointerdown", this.handleGlobalPointerDown, { capture: true });
     window.removeEventListener("keydown", this.handleGlobalKeyDown);
+    window.removeEventListener("blur", this.handleWindowBlur);
     document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+    this.resetBarSpatialEffects();
+    this.hideHoverPill(true);
+    this.hideDropLine();
+    this.clearStarPop();
+    this.clearPinAnim();
     if (this.layoutRafId !== null) window.cancelAnimationFrame(this.layoutRafId);
     if (this.scrollOverflowRafId !== null) window.cancelAnimationFrame(this.scrollOverflowRafId);
     if (this.hidePopoverTimer !== null) window.clearTimeout(this.hidePopoverTimer);
@@ -3590,6 +4183,7 @@ export class HoverBarUI {
     if (this.dragHoverFolderTimer !== null) window.clearTimeout(this.dragHoverFolderTimer);
     if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    if (this.toastLeaveTimer !== null) window.clearTimeout(this.toastLeaveTimer);
     this.host.remove();
   }
 }

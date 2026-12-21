@@ -7,29 +7,215 @@
     <link rel="stylesheet" href="welcome.css" />
   </head>
   <body>
-    <main>
-      <div class="banner">
-        ↑ Move your mouse to the top edge of this window — or press Alt+B — to try Hover Bar right now!
-      </div>
-      <section class="card">
-        <h1>Welcome to Hover Bar</h1>
-        <p>Your real browser bookmarks bar — hidden until you hover the top edge, with zero page layout shift.</p>
-        <h2>Recommended 1-Second Setup</h2>
-        <ul>
-          <li>Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> (<kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> on macOS) to hide Chrome's built-in bookmarks bar. It will still appear automatically on New Tab pages!</li>
-          <li><strong>Double-click</strong> empty bar space or the bottom grip strip to <strong>Pin</strong> the bar open — double-click again to auto-hide.</li>
-          <li>Press <kbd>/</kbd> while the bar is open for instant Rust/WASM fuzzy search across all bookmarks, or <kbd>Alt</kbd> + <kbd>B</kbd> anytime to toggle.</li>
-          <li>Middle-click or <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+click bookmarks inside folders to open multiple tabs without closing the folder.</li>
-          <li>Drag any link from a webpage up to the top edge to bookmark it instantly.</li>
-        </ul>
-        <div class="actions">
-          <button id="open-settings" class="btn btn-primary" type="button">Customize Settings</button>
-          <button id="customize-style" class="btn" type="button">Customize Style &amp; Shadows</button>
-          <a class="btn" href="https://developer.chrome.com/docs/extensions" draggable="true">
-            Drag this sample link to top edge to test
-          </a>
+    <main class="playground">
+      <section class="top-cue" aria-label="Live top-edge preview cue">
+        <div class="top-cue-copy">
+          <span class="top-cue-icon" aria-hidden="true">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="12" y1="19" x2="12" y2="5"></line>
+              <polyline points="5 12 12 5 19 12"></polyline>
+            </svg>
+          </span>
+          <p class="top-cue-text">
+            Move your cursor to the top edge — or press <kbd>Alt</kbd> + <kbd>B</kbd> — to test
+            Hover Bar live.
+          </p>
+        </div>
+        <div id="welcome-active-style" class="active-style-chip" aria-live="polite">
+          Chrome Native · Subtle 3D · Spring
         </div>
       </section>
+
+      <section class="hero-card" aria-labelledby="welcome-heading">
+        <div class="hero-top">
+          <h1 id="welcome-heading">Welcome to Hover Bar</h1>
+          <p class="hero-sub">
+            Your real browser bookmarks bar — hidden until you hover the top edge, with zero page
+            layout shift.
+          </p>
+          <div class="hero-actions">
+            <button id="open-settings" class="btn btn-primary" type="button">
+              Open Studio Settings
+            </button>
+            <a
+              class="btn btn-drag"
+              href="https://developer.chrome.com/docs/extensions"
+              draggable="true"
+            >
+              <svg
+                class="btn-drag-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="6" r="1.2" fill="currentColor"></circle>
+                <circle cx="15" cy="6" r="1.2" fill="currentColor"></circle>
+                <circle cx="9" cy="12" r="1.2" fill="currentColor"></circle>
+                <circle cx="15" cy="12" r="1.2" fill="currentColor"></circle>
+                <circle cx="9" cy="18" r="1.2" fill="currentColor"></circle>
+                <circle cx="15" cy="18" r="1.2" fill="currentColor"></circle>
+              </svg>
+              <span>Drag me to the top edge to bookmark</span>
+            </a>
+          </div>
+        </div>
+
+        <section class="try-strip" aria-labelledby="try-strip-heading">
+          <div class="try-strip-head">
+            <h2 id="try-strip-heading">Try a Visual Style Live</h2>
+            <p class="try-strip-hint">
+              Pick a preset or 3D finish below, then hover the top edge to feel it live.
+            </p>
+          </div>
+
+          <div
+            id="try-presets"
+            class="try-presets"
+            role="radiogroup"
+            aria-label="Visual style presets"
+          ></div>
+
+          <div class="try-controls">
+            <div class="control-group">
+              <span id="depth-control-label" class="control-label">3D Depth</span>
+              <div
+                id="depth-track"
+                class="seg-track"
+                role="radiogroup"
+                aria-labelledby="depth-control-label"
+              ></div>
+            </div>
+            <div class="control-group">
+              <span id="motion-control-label" class="control-label">Motion</span>
+              <div
+                id="motion-track"
+                class="seg-track"
+                role="radiogroup"
+                aria-labelledby="motion-control-label"
+              ></div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="gesture-grid" aria-label="Core gestures and shortcuts">
+        <article class="gesture-card">
+          <div class="gesture-icon-well" aria-hidden="true">
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 17v5"></path>
+              <path
+                d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1v4.76z"
+              ></path>
+            </svg>
+          </div>
+          <h3>Hover &amp; Pin</h3>
+          <p>
+            Double-click empty bar space or the bottom grip strip to <strong>Pin</strong> the bar
+            open — double-click again to auto-hide.
+          </p>
+        </article>
+
+        <article class="gesture-card">
+          <div class="gesture-icon-well" aria-hidden="true">
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+            </svg>
+          </div>
+          <h3>Fuzzy Search</h3>
+          <p>
+            Press <kbd>/</kbd> while the bar is open for instant Rust/WASM fuzzy search across all
+            bookmarks, or <kbd>Alt</kbd> + <kbd>B</kbd> anytime.
+          </p>
+        </article>
+
+        <article class="gesture-card">
+          <div class="gesture-icon-well" aria-hidden="true">
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+          </div>
+          <h3>Drag &amp; Multi-Open</h3>
+          <p>
+            Drag any webpage link to the top edge to save it. Middle-click or
+            <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+click in folders to open multiple tabs.
+          </p>
+        </article>
+      </section>
+
+      <aside class="setup-tip" aria-label="Recommended setup">
+        <span class="setup-tip-icon" aria-hidden="true">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="5" width="20" height="14" rx="2.5"></rect>
+            <line x1="6" y1="10" x2="6.01" y2="10"></line>
+            <line x1="10" y1="10" x2="10.01" y2="10"></line>
+            <line x1="14" y1="10" x2="14.01" y2="10"></line>
+            <line x1="18" y1="10" x2="18.01" y2="10"></line>
+            <line x1="7" y1="14.5" x2="17" y2="14.5"></line>
+          </svg>
+        </span>
+        <p class="setup-tip-text">
+          <strong>1-second setup:</strong> Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> +
+          <kbd>B</kbd> (<kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> on macOS) to hide Chrome’s
+          built-in bookmarks bar — it still appears automatically on New Tab pages.
+        </p>
+      </aside>
     </main>
     <script src="content.js"></script>
     <script type="module" src="welcome.js"></script>

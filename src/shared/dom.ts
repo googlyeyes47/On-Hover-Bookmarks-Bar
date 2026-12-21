@@ -722,3 +722,86 @@ export function isActiveElementInShadow(target: Element): boolean {
   }
   return document.activeElement === target;
 }
+
+/**
+ * Attaches unobtrusive, GPU-composited pointer-tracked 3D micro-tilt and directional specular
+ * sheen coordinates (`--rx`, `--ry`, `--sx`, `--sy`, `data-tilting="true"`) to an interactive card.
+ * Skips touch pointers and reduced-motion automatically; zero idle rAF loops; resets to crisp
+ * resting state (`transform: none`) on pointer leave, cancel, or window blur.
+ */
+export function attachTactileTilt(
+  card: HTMLElement,
+  maxDeg = 2.8,
+  isDisabled: () => boolean = () => false,
+): () => void {
+  const safeMax = Math.max(0.5, Math.min(4, maxDeg));
+  let rafId: number | null = null;
+  let lastX = 0;
+  let lastY = 0;
+  let rect: DOMRect | null = null;
+
+  const canTilt = (e?: PointerEvent): boolean => {
+    if (isDisabled()) return false;
+    if (e && e.pointerType !== "mouse" && e.pointerType !== "pen") return false;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    }
+    return true;
+  };
+
+  const reset = (): void => {
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    rect = null;
+    delete card.dataset.tilting;
+    card.style.removeProperty("--rx");
+    card.style.removeProperty("--ry");
+  };
+
+  const onEnter = (e: PointerEvent): void => {
+    if (!canTilt(e)) return;
+    rect = card.getBoundingClientRect();
+  };
+
+  const onMove = (e: PointerEvent): void => {
+    if (!canTilt(e)) {
+      if (card.dataset.tilting) reset();
+      return;
+    }
+    lastX = e.clientX;
+    lastY = e.clientY;
+    if (rafId !== null) return;
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      const r = rect ?? card.getBoundingClientRect();
+      rect = r;
+      if (r.width <= 0 || r.height <= 0) return;
+      const nx = Math.max(0, Math.min(1, (lastX - r.left) / r.width));
+      const ny = Math.max(0, Math.min(1, (lastY - r.top) / r.height));
+      const rx = ((0.5 - ny) * (safeMax * 2)).toFixed(2);
+      const ry = ((nx - 0.5) * (safeMax * 2)).toFixed(2);
+      card.style.setProperty("--rx", `${rx}deg`);
+      card.style.setProperty("--ry", `${ry}deg`);
+      card.style.setProperty("--sx", `${(nx * 100).toFixed(1)}%`);
+      card.style.setProperty("--sy", `${(ny * 100).toFixed(1)}%`);
+      card.dataset.tilting = "true";
+    });
+  };
+
+  card.addEventListener("pointerenter", onEnter, { passive: true });
+  card.addEventListener("pointermove", onMove, { passive: true });
+  card.addEventListener("pointerleave", reset, { passive: true });
+  card.addEventListener("pointercancel", reset, { passive: true });
+  window.addEventListener("blur", reset, { passive: true });
+
+  return () => {
+    reset();
+    card.removeEventListener("pointerenter", onEnter);
+    card.removeEventListener("pointermove", onMove);
+    card.removeEventListener("pointerleave", reset);
+    card.removeEventListener("pointercancel", reset);
+    window.removeEventListener("blur", reset);
+  };
+}

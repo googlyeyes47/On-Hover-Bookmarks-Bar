@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
   extractHostname,
   firstGrapheme,
   isSafeHttpUrl,
   MAX_OPEN_ALL_TABS,
+  matchesVisualPreset,
   normalizeHostnameInput,
   resolveClickDisposition,
   resolveSiteRule,
@@ -216,5 +218,38 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     expect(resolveClickDisposition(plain, "background")).toBe("background");
     expect(resolveClickDisposition(ctrl, "background")).toBe("current");
     expect(resolveClickDisposition(ctrlShift, "foreground")).toBe("background");
+  });
+
+  it("sanitizes v1.3 depth3d & motionStyle strictly and aligns 6 curated presets with DEFAULT_SETTINGS", () => {
+    const clean = sanitizeSettings({
+      depth3d: "sculpted",
+      motionStyle: "crisp",
+    });
+    expect(clean.depth3d).toBe("sculpted");
+    expect(clean.motionStyle).toBe("crisp");
+
+    // Invalid / crafted values fall back safely to defaults
+    const invalid = sanitizeSettings({
+      depth3d: "3d-extreme; url(evil)",
+      motionStyle: "bounce-infinite",
+    });
+    expect(invalid.depth3d).toBe(DEFAULT_SETTINGS.depth3d);
+    expect(invalid.motionStyle).toBe(DEFAULT_SETTINGS.motionStyle);
+
+    // Legacy v1.2 payload without depth3d / motionStyle migrates cleanly
+    const migrated = sanitizeSettings({ barLayout: "floating", shadowPreset: "floating" });
+    expect(migrated.depth3d).toBe("subtle");
+    expect(migrated.motionStyle).toBe("spring");
+
+    // 6 curated presets exist and DEFAULT_SETTINGS matches Chrome Native 1:1
+    expect(CURATED_VISUAL_PRESETS).toHaveLength(6);
+    const defaultPreset = CURATED_VISUAL_PRESETS[0];
+    expect(defaultPreset?.id).toBe("chrome-native");
+    expect(defaultPreset ? matchesVisualPreset(DEFAULT_SETTINGS, defaultPreset) : false).toBe(true);
+
+    const tactileStudio = CURATED_VISUAL_PRESETS.find((p) => p.id === "tactile-studio");
+    expect(tactileStudio).toBeDefined();
+    expect(tactileStudio?.patch.depth3d).toBe("sculpted");
+    expect(tactileStudio?.patch.motionStyle).toBe("spring");
   });
 });

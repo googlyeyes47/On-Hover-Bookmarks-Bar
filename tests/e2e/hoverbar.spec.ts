@@ -22,11 +22,11 @@ function startTortureServer(): Promise<{ server: Server; baseUrl: string }> {
       }
 
       if (req.url === "/strict-csp") {
-        // Maximum CSP hostility: blocks inline styles, blocks ALL external/data images (img-src 'none'), requires Trusted Types
+        // Maximum CSP hostility: blocks inline style attributes, blocks ALL external/data images (img-src 'none'), requires Trusted Types
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Content-Security-Policy":
-            "default-src 'none'; style-src 'self'; img-src 'none'; script-src 'unsafe-inline'; require-trusted-types-for 'script';",
+            "default-src 'none'; style-src 'self'; style-src-attr 'none'; img-src 'none'; script-src 'unsafe-inline'; require-trusted-types-for 'script';",
         });
         res.end(`<!doctype html>
           <html>
@@ -40,6 +40,10 @@ function startTortureServer(): Promise<{ server: Server; baseUrl: string }> {
               <div id="click-log">0</div>
               <div id="center-log">0</div>
               <script>
+                window.__cspViolations = [];
+                document.addEventListener('securitypolicyviolation', (e) => {
+                  window.__cspViolations.push(e.violatedDirective + ':' + e.blockedURI);
+                });
                 document.getElementById('top-edge-btn').addEventListener('click', () => {
                   const el = document.getElementById('click-log');
                   el.textContent = String(Number(el.textContent) + 1);
@@ -84,7 +88,7 @@ function startTortureServer(): Promise<{ server: Server; baseUrl: string }> {
   });
 }
 
-test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blocking, XML/SVG guard, RTL, security validators, forward-move math, undo, and Rust WASM search", async () => {
+test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blocking, XML/SVG guard, RTL, v1.3 3D/motion & reduced-motion, security validators, forward-move math, undo, and Rust WASM search", async () => {
   // Verify manifest has ZERO web_accessible_resources (SEC-02), NO "tabs" permission escalation, and strict extension_pages CSP
   const manifest = JSON.parse(readFileSync(join(EXT_PATH, "manifest.json"), "utf8")) as {
     permissions?: string[];
@@ -150,7 +154,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
       });
     });
 
-    // 1. Strict CSP (img-src 'none' + style-src 'self' + Trusted Types)
+    // 1. Strict CSP (img-src 'none' + style-src-attr 'none' + Trusted Types)
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -168,6 +172,12 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     await page.mouse.move(300, 2);
     await page.waitForTimeout(350);
     expect(await page.locator("hoverbar-root").count()).toBe(1);
+
+    // Sweep pointer across the revealed bar to exercise v1.3 pointer sheen & sliding hover pill under strict CSP
+    await page.mouse.move(120, 16);
+    await page.waitForTimeout(60);
+    await page.mouse.move(260, 16);
+    await page.waitForTimeout(60);
 
     const shadowExposed = await page.evaluate(() => {
       const host = document.querySelector("hoverbar-root");
@@ -190,6 +200,10 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
       await expect(page.locator("#center-log")).toHaveText("2");
     }
 
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
     expect(pageErrors).toEqual([]);
 
     // 2. Non-HTML SVG document must not crash or inject hoverbar-root (C1)
@@ -219,7 +233,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(rtlErrors).toEqual([]);
     await rtlPage.close();
 
-    // 4. Options page (tabbed UI + Live Preview + 1-click Floating Glass preset) + security & v1.2 RPC verification
+    // 4. Options page (6-tab Studio + Live Preview + 6 Tactile Presets + v1.3 3D/reduced-motion + RPC verification)
     const optionsPage = await context.newPage();
     const optionsErrors: string[] = [];
     optionsPage.on("pageerror", (err) => optionsErrors.push(err.message));
@@ -230,6 +244,45 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     await expect(optionsPage.locator(".pill")).toContainText("Rust/WASM Background Engine Active");
     await expect(optionsPage.locator('[role="tablist"]')).toBeVisible();
     await expect(optionsPage.locator('[role="tab"]')).toHaveCount(6);
+    await expect(optionsPage.locator(".preset-card")).toHaveCount(6);
+
+    // Click "Tactile 3D Studio" preset and verify Live Preview sync + crisp resting transform: none
+    await optionsPage.getByRole("radio", { name: /Tactile 3D Studio/i }).click();
+    await optionsPage.waitForTimeout(260);
+    const previewState = await optionsPage.evaluate(() => {
+      const host = document.querySelector(".preview-shadow-host");
+      const sr = host?.shadowRoot;
+      const root = sr?.querySelector<HTMLElement>(".hb-root");
+      const bar = sr?.querySelector<HTMLElement>(".hb-bar");
+      const cs = bar ? getComputedStyle(bar) : null;
+      return {
+        depth: root?.dataset.depth ?? "",
+        motionStyle: root?.dataset.motionStyle ?? "",
+        barTransform: cs?.transform ?? "",
+      };
+    });
+    expect(previewState.depth).toBe("sculpted");
+    expect(previewState.motionStyle).toBe("spring");
+    expect(previewState.barTransform).toBe("none");
+
+    // Verify prefers-reduced-motion: reduce freezes Test Reveal to transform: none & 0s transitions
+    await optionsPage.emulateMedia({ reducedMotion: "reduce" });
+    await optionsPage.getByRole("button", { name: /Test Reveal/i }).click();
+    await optionsPage.waitForTimeout(80);
+    const reducedState = await optionsPage.evaluate(() => {
+      const host = document.querySelector(".preview-shadow-host");
+      const bar = host?.shadowRoot?.querySelector<HTMLElement>(".hb-bar");
+      const cs = bar ? getComputedStyle(bar) : null;
+      return {
+        transform: cs?.transform ?? "",
+        transitionDuration: cs?.transitionDuration ?? "",
+        animationName: cs?.animationName ?? "",
+      };
+    });
+    expect(reducedState.transform).toBe("none");
+    expect(reducedState.transitionDuration).toBe("0s");
+    expect(reducedState.animationName).toBe("none");
+    await optionsPage.emulateMedia({ reducedMotion: "no-preference" });
 
     // Click "Floating Glass" curated preset and verify settings update cleanly with zero page errors
     await optionsPage.getByRole("radio", { name: /Floating Glass/i }).click();
@@ -239,7 +292,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     const rpcChecks = await optionsPage.evaluate(async () => {
       const call = (msg: unknown) => chrome.runtime.sendMessage(msg);
 
-      // Verify Floating Glass preset persisted
+      // Verify Floating Glass preset persisted (including v1.3 depth3d & motionStyle)
       const afterPreset = await call({ type: "GET_SETTINGS" });
 
       // SEC-01: javascript: URL must be rejected
@@ -300,6 +353,8 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
       return {
         presetLayout: afterPreset.data?.settings?.barLayout,
         presetShadow: afterPreset.data?.settings?.shadowPreset,
+        presetDepth: afterPreset.data?.settings?.depth3d,
+        presetMotion: afterPreset.data?.settings?.motionStyle,
         badCreateOk: badCreate.ok,
         rootCreateOk: rootCreate.ok,
         globalPinnedWhileTabScope: pinIgnored.data?.globalPinned,
@@ -320,6 +375,8 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
 
     expect(rpcChecks.presetLayout).toBe("floating");
     expect(rpcChecks.presetShadow).toBe("floating");
+    expect(rpcChecks.presetDepth).toBe("sculpted");
+    expect(rpcChecks.presetMotion).toBe("spring");
     expect(rpcChecks.badCreateOk).toBe(false);
     expect(rpcChecks.rootCreateOk).toBe(false);
     expect(rpcChecks.globalPinnedWhileTabScope).toBe(false);
@@ -352,6 +409,17 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     await expect(popupPage.locator(".row-title").first()).toHaveText("東京タワー案内");
     expect(await popupPage.locator("mark.hb-match").first().textContent()).toBe("東京");
     expect(popupErrors).toEqual([]);
+
+    // 6. Welcome playground: interactive 6-preset Try-It strip renders cleanly with zero errors
+    const welcomePage = await context.newPage();
+    const welcomeErrors: string[] = [];
+    welcomePage.on("pageerror", (err) => welcomeErrors.push(err.message));
+    await welcomePage.goto(`chrome-extension://${extId}/welcome.html`, {
+      waitUntil: "networkidle",
+    });
+    await expect(welcomePage.locator("h1")).toContainText("Welcome to Hover Bar");
+    await expect(welcomePage.locator(".try-pill")).toHaveCount(6);
+    expect(welcomeErrors).toEqual([]);
   } finally {
     await context.close();
     server.close();

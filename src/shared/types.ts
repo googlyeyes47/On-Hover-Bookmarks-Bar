@@ -7,9 +7,11 @@ export type ModifierKey = "alt" | "ctrl" | "shift" | "meta";
 export type PinScope = "tab" | "global";
 export type OpenDisposition = "current" | "background" | "foreground" | "window" | "incognito";
 
-// v1.2 Visual, Layout & Power-User Customization Types
+// v1.2–v1.3 Visual, Layout, 3D Depth & Power-User Customization Types
 export type BarLayout = "edge" | "floating";
 export type ShadowPreset = "none" | "subtle" | "elevated" | "floating" | "glow";
+export type Depth3DMode = "flat" | "subtle" | "sculpted";
+export type MotionStyle = "spring" | "smooth" | "crisp" | "off";
 export type BarAlignment = "left" | "center" | "space-between";
 export type OverflowMode = "menu" | "scroll";
 export type AccentPreset =
@@ -33,11 +35,13 @@ export interface Settings {
   globalPinned: boolean;
   suppressInFullscreen: boolean;
 
-  // Visual Design, Shadows & Layout
+  // Visual Design, Shadows, 3D Depth & Motion
   visualStyle: VisualStyle;
   themeMode: ThemeMode;
   barLayout: BarLayout;
   shadowPreset: ShadowPreset;
+  depth3d: Depth3DMode;
+  motionStyle: MotionStyle;
   accentPreset: AccentPreset;
   accentCustomHex: string;
   glassBlurPx: number;
