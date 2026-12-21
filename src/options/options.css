@@ -1428,7 +1428,7 @@ mark.hb-match {
 /* Inputs & Selects */
 select,
 input[type="text"],
-input[type="search"],
+input[type="search"]:not(.sidebar-search),
 input[type="number"] {
   height: 34px;
   padding: 0 10px;
