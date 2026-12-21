@@ -7,7 +7,10 @@ import {
   DEFAULT_SETTINGS,
   extractHostname,
   firstGrapheme,
+  isSafeExtensionIconUrl,
+  isSafeExtensionOptionsUrl,
   isSafeHttpUrl,
+  isValidExtensionId,
   MAX_OPEN_ALL_TABS,
   matchesSizePreset,
   matchesVisualPreset,
@@ -551,5 +554,134 @@ describe("Settings sanitization, security validators & per-site rules", () => {
         expect(merged[key]).toBe(false);
       }
     }
+  });
+
+  it("enforces v1.6 Extensions List settings sanitization, preset isolation, and strict extension ID/URL security validators", () => {
+    // 1. Defaults
+    expect(DEFAULT_SETTINGS.showExtensionsButton).toBe(true);
+    expect(DEFAULT_SETTINGS.extensionsExpandOnHover).toBe(true);
+    expect(DEFAULT_SETTINGS.extensionsCornerHover).toBe(false);
+    expect(DEFAULT_SETTINGS.extensionsViewMode).toBe("list");
+    expect(DEFAULT_SETTINGS.extensionsShowDisabled).toBe(true);
+    expect(DEFAULT_SETTINGS.extensionsSortMode).toBe("enabled-first");
+
+    // 2. Round-trip valid custom values
+    const custom = sanitizeSettings({
+      showExtensionsButton: false,
+      extensionsExpandOnHover: false,
+      extensionsCornerHover: true,
+      extensionsViewMode: "grid",
+      extensionsShowDisabled: false,
+      extensionsSortMode: "az",
+    });
+    expect(custom.showExtensionsButton).toBe(false);
+    expect(custom.extensionsExpandOnHover).toBe(false);
+    expect(custom.extensionsCornerHover).toBe(true);
+    expect(custom.extensionsViewMode).toBe("grid");
+    expect(custom.extensionsShowDisabled).toBe(false);
+    expect(custom.extensionsSortMode).toBe("az");
+
+    // 3. Reject malformed/prototype-injected values strictly
+    const proto = Object.create({
+      showExtensionsButton: false,
+      extensionsCornerHover: true,
+      extensionsViewMode: "grid",
+      extensionsSortMode: "az",
+    });
+    const cleanProto = sanitizeSettings(proto);
+    expect(cleanProto.showExtensionsButton).toBe(true);
+    expect(cleanProto.extensionsCornerHover).toBe(false);
+    expect(cleanProto.extensionsViewMode).toBe("list");
+    expect(cleanProto.extensionsSortMode).toBe("enabled-first");
+
+    const malformed = sanitizeSettings({
+      showExtensionsButton: "false",
+      extensionsExpandOnHover: 0,
+      extensionsCornerHover: 1,
+      extensionsViewMode: "tiles; url(evil)",
+      extensionsShowDisabled: null,
+      extensionsSortMode: "random",
+    });
+    expect(malformed.showExtensionsButton).toBe(true);
+    expect(malformed.extensionsExpandOnHover).toBe(true);
+    expect(malformed.extensionsCornerHover).toBe(false);
+    expect(malformed.extensionsViewMode).toBe("list");
+    expect(malformed.extensionsShowDisabled).toBe(true);
+    expect(malformed.extensionsSortMode).toBe("enabled-first");
+
+    // 4. Visual & Size presets never clobber v1.6 Extensions List choices
+    const v16Keys = [
+      "showExtensionsButton",
+      "extensionsExpandOnHover",
+      "extensionsCornerHover",
+      "extensionsViewMode",
+      "extensionsShowDisabled",
+      "extensionsSortMode",
+    ] as const;
+    for (const preset of [...CURATED_VISUAL_PRESETS, ...SIZE_PRESETS]) {
+      const p = preset.patch as Record<string, unknown>;
+      for (const key of v16Keys) {
+        expect(Object.hasOwn(p, key)).toBe(false);
+      }
+      const merged = sanitizeSettings({ ...custom, ...preset.patch });
+      expect(merged.showExtensionsButton).toBe(false);
+      expect(merged.extensionsViewMode).toBe("grid");
+      expect(merged.extensionsCornerHover).toBe(true);
+    }
+
+    // 5. Strict Extension ID validator
+    const validChromeId = "abcdefghijklmnopabcdefghijklmnop";
+    expect(isValidExtensionId(validChromeId, "chrome")).toBe(true);
+    expect(isValidExtensionId("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP", "chrome")).toBe(false);
+    expect(isValidExtensionId("qbcdefghijklmnopabcdefghijklmnop", "chrome")).toBe(false);
+    expect(isValidExtensionId("abcdefghijklmnopabcdefghijklmno", "chrome")).toBe(false);
+    expect(isValidExtensionId("../evil", "chrome")).toBe(false);
+    expect(isValidExtensionId("__proto__", "chrome")).toBe(false);
+    expect(isValidExtensionId("", "chrome")).toBe(false);
+    expect(isValidExtensionId(null, "chrome")).toBe(false);
+    expect(isValidExtensionId("{12345678-1234-1234-1234-1234567890ab}", "firefox")).toBe(true);
+    expect(isValidExtensionId("addon@example.com", "firefox")).toBe(true);
+    expect(isValidExtensionId("bad/path@example.com", "firefox")).toBe(false);
+
+    // 6. Strict Options URL & Icon URL validators
+    expect(
+      isSafeExtensionOptionsUrl(
+        `chrome-extension://${validChromeId}/options.html?tab=1`,
+        validChromeId,
+      ),
+    ).toBe(true);
+    expect(
+      isSafeExtensionOptionsUrl(
+        `chrome-extension://${validChromeId}@evil.com/options.html`,
+        validChromeId,
+      ),
+    ).toBe(false);
+    expect(
+      isSafeExtensionOptionsUrl(
+        "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/opt.html",
+        validChromeId,
+      ),
+    ).toBe(false);
+    expect(isSafeExtensionOptionsUrl("javascript:alert(1)", validChromeId)).toBe(false);
+    expect(isSafeExtensionOptionsUrl("https://example.com/", validChromeId)).toBe(false);
+    expect(isSafeHttpUrl(`chrome-extension://${validChromeId}/options.html`)).toBe(false);
+    expect(isSafeHttpUrl("chrome://extensions")).toBe(false);
+
+    expect(
+      isSafeExtensionIconUrl(`chrome://extension-icon/${validChromeId}/48/0`, validChromeId),
+    ).toBe(true);
+    expect(
+      isSafeExtensionIconUrl(
+        `chrome://extension-icon/${validChromeId}/32/2?grayscale=true`,
+        validChromeId,
+      ),
+    ).toBe(true);
+    expect(
+      isSafeExtensionIconUrl(
+        "chrome://extension-icon/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/48/0",
+        validChromeId,
+      ),
+    ).toBe(false);
+    expect(isSafeExtensionIconUrl("chrome://settings/icon.png", validChromeId)).toBe(false);
   });
 });

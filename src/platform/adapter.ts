@@ -16,6 +16,21 @@ export interface RawBookmarkNode {
   children?: RawBookmarkNode[];
 }
 
+export interface RawInstalledExtension {
+  id: string;
+  name: string;
+  shortName: string;
+  description: string;
+  version: string;
+  enabled: boolean;
+  mayDisable: boolean;
+  mayEnable: boolean;
+  type: string;
+  optionsUrl?: string;
+  homepageUrl?: string;
+  iconUrl?: string;
+}
+
 export interface OpenUrlsResult {
   openedCount: number;
   truncated: boolean;
@@ -60,6 +75,17 @@ export interface PlatformAdapter {
   getTabZoom(tabId: number): Promise<number>;
   getBrowserTheme(): Promise<BrowserThemeColors | null>;
   subscribeBrowserTheme?(onChange: (theme: BrowserThemeColors | null) => void): () => void;
+  hasManagementPermission(): Promise<boolean>;
+  getInstalledExtensions(): Promise<RawInstalledExtension[]>;
+  getInstalledExtension(id: string): Promise<RawInstalledExtension | null>;
+  setExtensionEnabled(id: string, enabled: boolean): Promise<void>;
+  uninstallExtension(id: string): Promise<{ uninstalled: boolean; canceled?: boolean }>;
+  rasterizeExtensionIcons(
+    items: Array<{ id: string; url: string }>,
+  ): Promise<Record<string, string>>;
+  openExtensionOptions(url: string): Promise<void>;
+  openExtensionDetails(id: string): Promise<void>;
+  openExtensionsPage(tab?: "extensions" | "shortcuts"): Promise<void>;
   openUrl(url: string, disposition: OpenDisposition, tabId?: number): Promise<void>;
   openUrls(urls: string[], inNewWindow?: boolean): Promise<OpenUrlsResult>;
   openActionPopupFallback(): Promise<void>;

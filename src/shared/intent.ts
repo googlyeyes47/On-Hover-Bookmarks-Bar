@@ -2,8 +2,12 @@ import type { ModifierKey, Settings, SiteRuleMode } from "./types";
 
 export type BarVisibilityState = "hidden" | "arming" | "visible" | "closing";
 
+export type RevealTriggerZone = "bar" | "extensions-corner";
+
 export interface PointerSample {
   clientY: number;
+  clientX?: number;
+  viewportWidth?: number;
   buttons: number;
   altKey: boolean;
   ctrlKey: boolean;
@@ -13,9 +17,10 @@ export interface PointerSample {
 }
 
 export interface IntentCallbacks {
-  onShow: () => void;
+  onShow: (triggerZone?: RevealTriggerZone) => void;
   onHide: () => void;
   onPinChange?: (pinned: boolean) => void;
+  onCornerHover?: () => void;
   canShow?: () => boolean;
 }
 
@@ -57,6 +62,7 @@ export class HoverIntentController {
   private zoom = 1;
   private lockReasons = new Set<string>();
   private armTimer: number | null = null;
+  private armZone: RevealTriggerZone = "bar";
   private closeTimer: number | null = null;
   private lastClientY = Number.NaN;
   private lastTimestamp = 0;
@@ -186,7 +192,7 @@ export class HoverIntentController {
     return this.pinned;
   }
 
-  forceShow(): boolean {
+  forceShow(triggerZone: RevealTriggerZone = "bar"): boolean {
     if (this.siteRule === "disabled" || this.suppressed) return false;
     if (this.callbacks.canShow && !this.callbacks.canShow()) return false;
     this.clearArmTimer();
@@ -194,7 +200,9 @@ export class HoverIntentController {
     const wasHidden = !this.isVisible();
     this.state = "visible";
     if (wasHidden) {
-      this.callbacks.onShow();
+      this.callbacks.onShow(triggerZone);
+    } else if (triggerZone === "extensions-corner") {
+      this.callbacks.onCornerHover?.();
     }
     return true;
   }
@@ -244,11 +252,22 @@ export class HoverIntentController {
     // Scale trigger zone by inverse zoom so physical trigger band stays consistent
     const effectiveZone = Math.max(1.5, this.settings.triggerZonePx / this.zoom);
     const inZone = sample.clientY >= 0 && sample.clientY <= effectiveZone;
+    const cornerWidth = 120 / this.zoom;
+    const inTopRightCorner =
+      inZone &&
+      this.settings.extensionsCornerHover &&
+      typeof sample.clientX === "number" &&
+      typeof sample.viewportWidth === "number" &&
+      sample.viewportWidth > 0 &&
+      sample.clientX >= sample.viewportWidth - cornerWidth;
 
     if (this.state === "visible" || this.state === "closing") {
       if (inZone) {
         this.clearCloseTimer();
         this.state = "visible";
+        if (inTopRightCorner) {
+          this.callbacks.onCornerHover?.();
+        }
       } else if (
         this.state === "visible" &&
         !this.pointerInsideBar &&
@@ -293,11 +312,13 @@ export class HoverIntentController {
       }
     }
 
+    const zone: RevealTriggerZone = inTopRightCorner ? "extensions-corner" : "bar";
     if (this.settings.triggerMode === "edge-bump" && !needsModifier) {
-      this.forceShow();
+      this.forceShow(zone);
       return;
     }
 
+    this.armZone = zone;
     if (this.state !== "arming") {
       this.state = "arming";
       const delay = fastUpwardSweep
@@ -315,7 +336,7 @@ export class HoverIntentController {
           return;
         }
         this.state = "visible";
-        this.callbacks.onShow();
+        this.callbacks.onShow(this.armZone);
       }, delay);
     }
   }

@@ -199,6 +199,58 @@ const FALLBACK_PREVIEW_ITEMS: readonly BookmarkNode[] = [
   },
 ];
 
+interface PreviewSampleExtension {
+  id: string;
+  name: string;
+  shortName: string;
+  monogram: string;
+  hue: number;
+  enabled: boolean;
+}
+
+const SAMPLE_PREVIEW_EXTENSIONS: readonly PreviewSampleExtension[] = [
+  {
+    id: "preview-ext-ublock",
+    name: "uBlock Origin",
+    shortName: "uBlock",
+    monogram: "U",
+    hue: 356,
+    enabled: true,
+  },
+  {
+    id: "preview-ext-bitwarden",
+    name: "Bitwarden",
+    shortName: "Bitwarden",
+    monogram: "B",
+    hue: 214,
+    enabled: true,
+  },
+  {
+    id: "preview-ext-react",
+    name: "React DevTools",
+    shortName: "React Dev",
+    monogram: "R",
+    hue: 192,
+    enabled: true,
+  },
+  {
+    id: "preview-ext-darkreader",
+    name: "Dark Reader",
+    shortName: "Dark Reader",
+    monogram: "D",
+    hue: 248,
+    enabled: false,
+  },
+  {
+    id: "preview-ext-json",
+    name: "JSON Viewer",
+    shortName: "JSON Viewer",
+    monogram: "J",
+    hue: 152,
+    enabled: false,
+  },
+];
+
 /**
  * Minimal preview positioning helper adopted alongside HOVER_BAR_CSS via Constructable Stylesheets
  * (100% CSP `style-src 'self'` compliant; reuses all real HOVER_BAR_CSS visual tokens & selectors).
@@ -305,10 +357,229 @@ const PREVIEW_LAYOUT_CSS = `
   background: transparent;
   box-shadow: none;
 }
+.hb-root[data-preview="true"] .hb-menu[data-extensions="true"] {
+  width: 248px;
+  min-width: 248px;
+  max-width: 276px;
+  padding: 6px;
+}
+.hb-root[data-preview="true"] .hb-menu[data-extensions="true"][data-view="grid"] {
+  width: 268px;
+  min-width: 268px;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--hb-menu-border);
+  font-size: max(11px, calc(var(--hb-font-size) - 1px));
+  font-weight: 650;
+  color: var(--hb-menu-text);
+}
+.hb-root[data-preview="true"] .hb-preview-ext-count {
+  font-size: max(10px, calc(var(--hb-font-size) - 2px));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--hb-menu-text-muted);
+}
+.hb-root[data-preview="true"] .hb-preview-ext-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--hb-menu-text);
+  font: inherit;
+  font-size: var(--hb-font-size);
+  text-align: left;
+  cursor: pointer;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-row:hover,
+.hb-root[data-preview="true"] .hb-preview-ext-row:focus-visible {
+  background: var(--hb-menu-hover);
+  outline: none;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--hb-menu-accent, var(--hb-accent));
+}
+.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="false"] .hb-preview-ext-icon,
+.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="false"] .hb-preview-ext-name {
+  opacity: 0.56;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-switch {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--hb-menu-border);
+  flex-shrink: 0;
+  transition: background-color 120ms ease;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch {
+  background: var(--hb-menu-accent, var(--hb-accent));
+}
+.hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch::after {
+  transform: translateX(11px);
+}
+.hb-root[data-preview="true"] .hb-preview-ext-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hb-menu-text);
+  font: inherit;
+  cursor: pointer;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile:hover,
+.hb-root[data-preview="true"] .hb-preview-ext-tile:focus-visible {
+  background: var(--hb-menu-hover);
+  border-color: var(--hb-menu-border);
+  outline: none;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--hb-menu-accent, var(--hb-accent));
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="false"] .hb-preview-ext-tile-icon,
+.hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="false"] .hb-preview-ext-tile-name {
+  opacity: 0.5;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile-icon {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--hb-menu-bg);
+  background: var(--hb-menu-text-muted);
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="true"] .hb-preview-ext-dot {
+  background: var(--hb-menu-accent, var(--hb-accent));
+}
+.hb-root[data-preview="true"] .hb-preview-ext-tile-name {
+  max-width: 100%;
+  font-size: max(10px, calc(var(--hb-font-size) - 2px));
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hb-root[data-preview="true"] .hb-preview-ext-empty {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: max(11px, calc(var(--hb-font-size) - 1px));
+  color: var(--hb-menu-text-muted);
+}
+.hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-switch,
+.hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-switch::after {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-root[data-preview="true"] .hb-preview-ext-switch,
+  .hb-root[data-preview="true"] .hb-preview-ext-switch::after {
+    transition: none;
+  }
+}
 @media (forced-colors: active) {
   .hb-root[data-preview="true"] .hb-menu-item:disabled {
     color: GrayText;
     opacity: 1;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-head {
+    border-bottom-color: CanvasText;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-row:hover,
+  .hb-root[data-preview="true"] .hb-preview-ext-row:focus-visible,
+  .hb-root[data-preview="true"] .hb-preview-ext-tile:hover,
+  .hb-root[data-preview="true"] .hb-preview-ext-tile:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="false"] .hb-preview-ext-name,
+  .hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="false"] .hb-preview-ext-tile-name {
+    color: GrayText;
+    opacity: 1;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-switch {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-switch::after {
+    background: CanvasText;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-row[data-enabled="true"] .hb-preview-ext-switch::after {
+    background: HighlightText;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-dot {
+    forced-color-adjust: none;
+    border-color: Canvas;
+    background: GrayText;
+  }
+  .hb-root[data-preview="true"] .hb-preview-ext-tile[data-enabled="true"] .hb-preview-ext-dot {
+    background: Highlight;
   }
 }
 `;
@@ -470,6 +741,19 @@ function makeSettingsSvg(size = 14): SVGSVGElement {
   );
 }
 
+function makePuzzleSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M9 6a2 2 0 1 1 4 0h4a1 1 0 0 1 1 1v4a2 2 0 1 1 0 4v4a1 1 0 0 1-1 1h-4a2 2 0 1 0-4 0H5a1 1 0 0 1-1-1v-4a2 2 0 1 0 0-4V7a1 1 0 0 1 1-1h4Z",
+        },
+      },
+    ],
+    size,
+  );
+}
+
 function makeCheckSvg(size = 12): SVGSVGElement {
   return svgIcon([{ tag: "polyline", attrs: { points: "20 6 9 17 4 12" } }], size);
 }
@@ -561,7 +845,12 @@ function createLivePreview(
   let previewPinned = false;
   let menuPinned = false;
   let ctxPinned = false;
-  let openMenuKind: "none" | "folder" | "context" = "none";
+  let extPinned = false;
+  let extHoverCloseTimer: number | null = null;
+  let openMenuKind: "none" | "folder" | "context" | "extensions" = "none";
+  const previewExtensions: PreviewSampleExtension[] = SAMPLE_PREVIEW_EXTENSIONS.map((ext) => ({
+    ...ext,
+  }));
   let openFolderId: string | null = null;
   let openFolderAnchor: HTMLButtonElement | null = null;
   let contextMenuX: number | null = null;
@@ -700,6 +989,21 @@ function createLivePreview(
     hoverPill,
   );
 
+  const extensionsBtn = el(
+    "button",
+    {
+      className: "hb-icon-btn",
+      type: "button",
+      title: "Extensions",
+      attrs: {
+        "aria-label": "Preview extensions button",
+        "aria-haspopup": "menu",
+        "aria-expanded": "false",
+      },
+    },
+    makePuzzleSvg(14),
+  );
+
   const searchBtn = el(
     "button",
     {
@@ -750,6 +1054,7 @@ function createLivePreview(
   const actionsCluster = el(
     "div",
     { className: "hb-actions" },
+    extensionsBtn,
     searchBtn,
     quickBookmarkBtn,
     pinBtn,
@@ -925,10 +1230,18 @@ function createLivePreview(
   let syncPreviewMenuOpenAttr = () => {};
 
   const countHiddenRightIcons = (s: Settings): number =>
+    Number(!s.showExtensionsButton) +
     Number(!s.showSearchButton) +
     Number(!s.showQuickBookmarkButton) +
     Number(!s.showPinButton) +
     Number(!s.showSettingsButton);
+
+  const clearExtHoverCloseTimer = () => {
+    if (extHoverCloseTimer !== null) {
+      window.clearTimeout(extHoverCloseTimer);
+      extHoverCloseTimer = null;
+    }
+  };
 
   const positionPreviewMenuAtX = (targetX: number) => {
     const menuWidth = Math.max(dropdownMenu.offsetWidth || 210, 196);
@@ -944,6 +1257,7 @@ function createLivePreview(
   };
 
   const closePreviewMenu = (resetPin = true) => {
+    clearExtHoverCloseTimer();
     openMenuKind = "none";
     openFolderId = null;
     openFolderAnchor = null;
@@ -951,6 +1265,10 @@ function createLivePreview(
     contextMenuAnchorRight = false;
     dropdownMenu.hidden = true;
     delete dropdownMenu.dataset.context;
+    delete dropdownMenu.dataset.extensions;
+    delete dropdownMenu.dataset.view;
+    delete extensionsBtn.dataset.active;
+    extensionsBtn.setAttribute("aria-expanded", "false");
     for (const btn of folderButtons.values()) {
       btn.dataset.menuOpen = "false";
       btn.setAttribute("aria-expanded", "false");
@@ -958,10 +1276,22 @@ function createLivePreview(
     if (resetPin) {
       menuPinned = false;
       ctxPinned = false;
+      extPinned = false;
       syncMenuToggleBtn();
     }
     syncCtxToggleBtn(getCurrentSettings());
     syncPreviewMenuOpenAttr();
+  };
+
+  const scheduleExtHoverClose = () => {
+    clearExtHoverCloseTimer();
+    if (openMenuKind !== "extensions" || extPinned) return;
+    extHoverCloseTimer = window.setTimeout(() => {
+      extHoverCloseTimer = null;
+      if (openMenuKind === "extensions" && !extPinned) {
+        closePreviewMenu(true);
+      }
+    }, 160);
   };
 
   const openPreviewFolder = (
@@ -975,11 +1305,14 @@ function createLivePreview(
     }
     closePreviewMenu(false);
     ctxPinned = false;
+    extPinned = false;
     openMenuKind = "folder";
     openFolderId = folder.id;
     openFolderAnchor = anchorBtn;
     dropdownMenu.setAttribute("aria-label", "Preview folder menu");
     delete dropdownMenu.dataset.context;
+    delete dropdownMenu.dataset.extensions;
+    delete dropdownMenu.dataset.view;
     anchorBtn.dataset.menuOpen = "true";
     anchorBtn.setAttribute("aria-expanded", "true");
 
@@ -1070,6 +1403,15 @@ function createLivePreview(
 
     let hiddenAdded = 0;
 
+    if (!s.showExtensionsButton) {
+      hiddenAdded++;
+      dropdownMenu.appendChild(
+        makeCtxRow(makePuzzleSvg(13), "Extensions", null, () => {
+          openPreviewExtensions(true);
+        }),
+      );
+    }
+
     if (!s.showSearchButton) {
       hiddenAdded++;
       dropdownMenu.appendChild(
@@ -1129,15 +1471,159 @@ function createLivePreview(
     }
   };
 
+  const positionPreviewExtensionsMenu = () => {
+    if (openMenuKind !== "extensions" || dropdownMenu.hidden) return;
+    const menuWidth = Math.max(dropdownMenu.offsetWidth || 248, 224);
+    if (!extensionsBtn.hidden) {
+      const clipRect = clipWrap.getBoundingClientRect();
+      const btnRect = extensionsBtn.getBoundingClientRect();
+      positionPreviewMenuAtX(btnRect.right - clipRect.left - menuWidth);
+    } else {
+      positionPreviewMenuAtX(clipWrap.clientWidth - menuWidth - 8);
+    }
+  };
+
+  const renderPreviewExtensions = (s: Settings) => {
+    clearNode(dropdownMenu);
+    dropdownMenu.dataset.extensions = "true";
+    dropdownMenu.dataset.view = s.extensionsViewMode;
+    dropdownMenu.setAttribute("aria-label", "Preview extensions list");
+
+    const enabledCount = previewExtensions.filter((ext) => ext.enabled).length;
+    dropdownMenu.appendChild(
+      el(
+        "div",
+        { className: "hb-preview-ext-head" },
+        el("span", { text: "Extensions" }),
+        el("span", {
+          className: "hb-preview-ext-count",
+          text: `${enabledCount}/${previewExtensions.length} on`,
+        }),
+      ),
+    );
+
+    const visible = previewExtensions.filter((ext) => s.extensionsShowDisabled || ext.enabled);
+    visible.sort((a, b) => {
+      if (s.extensionsSortMode === "enabled-first" && a.enabled !== b.enabled) {
+        return a.enabled ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+    if (visible.length === 0) {
+      dropdownMenu.appendChild(
+        el("div", {
+          className: "hb-preview-ext-empty",
+          text: "All sample extensions disabled",
+        }),
+      );
+      return;
+    }
+
+    if (s.extensionsViewMode === "grid") {
+      const grid = el("div", { className: "hb-preview-ext-grid" });
+      for (const ext of visible) {
+        const tile = el(
+          "button",
+          {
+            className: "hb-preview-ext-tile",
+            type: "button",
+            title: `${ext.name} (${ext.enabled ? "Enabled" : "Disabled"}) — click to toggle`,
+            dataset: { enabled: ext.enabled ? "true" : "false" },
+            attrs: {
+              role: "menuitemcheckbox",
+              "aria-checked": ext.enabled ? "true" : "false",
+            },
+            on: {
+              click: () => {
+                ext.enabled = !ext.enabled;
+                renderPreviewExtensions(getCurrentSettings());
+              },
+            },
+          },
+          el(
+            "span",
+            { className: "hb-preview-ext-tile-icon" },
+            createMonogramIcon(ext.monogram, ext.hue, 20),
+            el("span", { className: "hb-preview-ext-dot", attrs: { "aria-hidden": "true" } }),
+          ),
+          el("span", { className: "hb-preview-ext-tile-name", text: ext.shortName }),
+        );
+        grid.appendChild(tile);
+      }
+      dropdownMenu.appendChild(grid);
+      return;
+    }
+
+    const list = el("div", { className: "hb-preview-ext-list" });
+    for (const ext of visible) {
+      const row = el(
+        "button",
+        {
+          className: "hb-preview-ext-row",
+          type: "button",
+          title: `${ext.name} — click to ${ext.enabled ? "disable" : "enable"}`,
+          dataset: { enabled: ext.enabled ? "true" : "false" },
+          attrs: {
+            role: "menuitemcheckbox",
+            "aria-checked": ext.enabled ? "true" : "false",
+          },
+          on: {
+            click: () => {
+              ext.enabled = !ext.enabled;
+              renderPreviewExtensions(getCurrentSettings());
+            },
+          },
+        },
+        el(
+          "span",
+          { className: "hb-preview-ext-icon" },
+          createMonogramIcon(ext.monogram, ext.hue, 16),
+        ),
+        el("span", { className: "hb-preview-ext-name", text: ext.name }),
+        el("span", { className: "hb-preview-ext-switch", attrs: { "aria-hidden": "true" } }),
+      );
+      list.appendChild(row);
+    }
+    dropdownMenu.appendChild(list);
+  };
+
+  const openPreviewExtensions = (pin = false) => {
+    clearExtHoverCloseTimer();
+    const alreadyOpen = openMenuKind === "extensions" && !dropdownMenu.hidden;
+    if (!alreadyOpen) {
+      closePreviewMenu(false);
+    }
+    menuPinned = false;
+    ctxPinned = false;
+    extPinned = pin || extPinned;
+    openMenuKind = "extensions";
+    delete dropdownMenu.dataset.context;
+    extensionsBtn.dataset.active = "true";
+    extensionsBtn.setAttribute("aria-expanded", "true");
+
+    renderPreviewExtensions(getCurrentSettings());
+    dropdownMenu.hidden = false;
+    syncMenuToggleBtn();
+    syncCtxToggleBtn(getCurrentSettings());
+    syncPreviewMenuOpenAttr();
+    requestAnimationFrame(() => {
+      positionPreviewExtensionsMenu();
+    });
+  };
+
   const openPreviewContextMenu = (clickX: number | null, pin = false) => {
     closePreviewMenu(false);
     menuPinned = false;
+    extPinned = false;
     ctxPinned = pin;
     openMenuKind = "context";
     contextMenuAnchorRight = clickX === null;
     contextMenuX = clickX;
     dropdownMenu.setAttribute("aria-label", "Preview right-click bar menu");
     dropdownMenu.dataset.context = "true";
+    delete dropdownMenu.dataset.extensions;
+    delete dropdownMenu.dataset.view;
 
     renderPreviewContextMenuItems(getCurrentSettings());
     dropdownMenu.hidden = false;
@@ -1151,6 +1637,38 @@ function createLivePreview(
       );
     });
   };
+
+  extensionsBtn.addEventListener("pointerenter", () => {
+    clearExtHoverCloseTimer();
+    if (!getCurrentSettings().extensionsExpandOnHover) return;
+    if (openMenuKind === "extensions") return;
+    openPreviewExtensions(false);
+  });
+
+  extensionsBtn.addEventListener("pointerleave", () => {
+    scheduleExtHoverClose();
+  });
+
+  extensionsBtn.addEventListener("click", () => {
+    clearExtHoverCloseTimer();
+    if (openMenuKind === "extensions" && extPinned) {
+      closePreviewMenu(true);
+    } else {
+      openPreviewExtensions(true);
+    }
+  });
+
+  dropdownMenu.addEventListener("pointerenter", () => {
+    if (openMenuKind === "extensions") {
+      clearExtHoverCloseTimer();
+    }
+  });
+
+  dropdownMenu.addEventListener("pointerleave", () => {
+    if (openMenuKind === "extensions" && !extPinned) {
+      scheduleExtHoverClose();
+    }
+  });
 
   for (const node of previewNodes) {
     if (node.type === "folder") {
@@ -1204,7 +1722,7 @@ function createLivePreview(
           title: node.url ? `${node.title}\n${node.url}` : node.title,
           on: {
             click: () => {
-              if (!menuPinned && !ctxPinned) closePreviewMenu(true);
+              if (!menuPinned && !ctxPinned && !extPinned) closePreviewMenu(true);
             },
           },
         },
@@ -1248,19 +1766,27 @@ function createLivePreview(
     openPreviewContextMenu(ev.clientX - clipRect.left, false);
   });
 
-  // Dismiss an unpinned right-click preview menu when left-clicking elsewhere inside the stage
+  // Dismiss an unpinned preview menu when left-clicking elsewhere inside the stage
   shadowHost.addEventListener("pointerdown", (ev) => {
-    if (openMenuKind !== "context" || ctxPinned || ev.button === 2) return;
-    if (!ev.composedPath().includes(dropdownMenu)) {
-      closePreviewMenu(true);
+    if (ev.button === 2) return;
+    if (openMenuKind === "context" && !ctxPinned) {
+      if (!ev.composedPath().includes(dropdownMenu)) {
+        closePreviewMenu(true);
+      }
+    } else if (openMenuKind === "extensions" && !extPinned) {
+      const path = ev.composedPath();
+      if (!path.includes(dropdownMenu) && !path.includes(extensionsBtn)) {
+        closePreviewMenu(true);
+      }
     }
   });
 
-  // Close preview dropdown when clicking outside preview host (unless pinned open by toolbar toggle)
+  // Close preview dropdown when clicking outside preview host (unless pinned open)
   document.addEventListener("pointerdown", (ev) => {
     if (openMenuKind === "none") return;
     if (openMenuKind === "folder" && menuPinned) return;
     if (openMenuKind === "context" && ctxPinned) return;
+    if (openMenuKind === "extensions" && extPinned) return;
     const path = ev.composedPath();
     if (path.includes(shadowHost) || path.includes(menuToggleBtn) || path.includes(ctxToggleBtn)) {
       return;
@@ -1621,11 +2147,13 @@ function createLivePreview(
     }
 
     workspaceBtn.hidden = !s.showWorkspaceSwitcher;
+    extensionsBtn.hidden = !s.showExtensionsButton;
     searchBtn.hidden = !s.showSearchButton;
     quickBookmarkBtn.hidden = !s.showQuickBookmarkButton;
     pinBtn.hidden = !s.showPinButton;
     settingsBtn.hidden = !s.showSettingsButton;
     actionsCluster.hidden =
+      !s.showExtensionsButton &&
       !s.showSearchButton &&
       !s.showQuickBookmarkButton &&
       !s.showPinButton &&
@@ -1653,6 +2181,11 @@ function createLivePreview(
             contextMenuAnchorRight || contextMenuX === null ? clipWrap.clientWidth : contextMenuX,
           );
         }
+      });
+    } else if (openMenuKind === "extensions" && !dropdownMenu.hidden) {
+      renderPreviewExtensions(s);
+      requestAnimationFrame(() => {
+        positionPreviewExtensionsMenu();
       });
     } else if (openMenuKind === "folder" && openFolderAnchor && !dropdownMenu.hidden) {
       const anchor = openFolderAnchor;
@@ -1772,6 +2305,8 @@ async function initOptions(): Promise<void> {
 
   let syncAllControls = (_s: Settings, _force = false) => {};
   let syncSizePresetChips = (_s: Settings) => {};
+  let refreshExtensionPermissionState = async () => {};
+  let focusExtensionsSection = (_animate = true) => {};
 
   // Serialize patches so rapid interactions never clobber each other
   const patch = (partial: Partial<Settings>, toastMsg = "Saved"): Promise<void> => {
@@ -1809,6 +2344,8 @@ async function initOptions(): Promise<void> {
     } else if (push.type === "BROWSER_THEME_UPDATED") {
       currentBrowserTheme = push.theme ?? null;
       syncAllControls(settings, false);
+    } else if (push.type === "EXTENSIONS_UPDATED") {
+      void refreshExtensionPermissionState();
     }
   });
 
@@ -1826,7 +2363,8 @@ async function initOptions(): Promise<void> {
   // 1. Sidebar Shell (Brand, Search, 6 Tabs with Live Badges, Playground Footer)
   // ============================================================================
   const initialHash = window.location.hash.replace(/^#/, "");
-  let activeTab: TabId = isTabId(initialHash) ? initialHash : "appearance";
+  let activeTab: TabId =
+    initialHash === "extensions" ? "bookmarks" : isTabId(initialHash) ? initialHash : "appearance";
 
   const wsTabBadge = el("span", {
     className: "tab-badge",
@@ -1962,7 +2500,9 @@ async function initOptions(): Promise<void> {
 
   window.addEventListener("hashchange", () => {
     const hash = window.location.hash.replace(/^#/, "");
-    if (isTabId(hash) && hash !== activeTab) {
+    if (hash === "extensions") {
+      focusExtensionsSection(true);
+    } else if (isTabId(hash) && hash !== activeTab) {
       setActiveTab(hash, false, true);
     }
   });
@@ -4380,6 +4920,286 @@ async function initOptions(): Promise<void> {
   );
   bookmarksPanel.appendChild(rightIconsCard);
 
+  // Dedicated v1.6.0 Hover-Expanding Extensions List Card
+  let extPermissionGranted = false;
+  let extPermBusy = false;
+
+  const extPermPillLabel = el("span", { text: "Optional Permission Required" });
+  const extPermPill = el(
+    "span",
+    { className: "ext-perm-pill", dataset: { state: "required" } },
+    el("span", { className: "ext-perm-dot", attrs: { "aria-hidden": "true" } }),
+    extPermPillLabel,
+  );
+  const extPermSummary = el("span", {
+    className: "ext-perm-summary",
+    text: "Grant optional Chrome extension access to view and toggle extensions from Hover Bar.",
+    attrs: { "aria-live": "polite" },
+  });
+  const extPermBtn = el("button", {
+    className: "btn btn-primary btn-sm",
+    type: "button",
+    text: "Enable Extensions Access",
+  }) as HTMLButtonElement;
+
+  const extPermBanner = el(
+    "div",
+    { className: "ext-perm-banner", dataset: { state: "required" } },
+    el("div", { className: "ext-perm-info" }, extPermPill, extPermSummary),
+    el("div", { className: "ext-perm-actions" }, extPermBtn),
+  );
+
+  const renderExtensionPermissionUi = (
+    granted: boolean,
+    counts: { enabled: number; disabled: number } | null,
+  ) => {
+    extPermissionGranted = granted;
+    const state = granted ? "granted" : "required";
+    extPermBanner.dataset.state = state;
+    extPermPill.dataset.state = state;
+    extPermPillLabel.textContent = granted ? "Permission Granted" : "Optional Permission Required";
+
+    if (granted) {
+      extPermBtn.className = "btn btn-sm btn-danger";
+      extPermBtn.textContent = "Revoke Access";
+      if (counts) {
+        const total = counts.enabled + counts.disabled;
+        extPermSummary.textContent =
+          total === 0
+            ? "No other extensions installed"
+            : `${counts.enabled} enabled · ${counts.disabled} disabled installed extensions`;
+      } else {
+        extPermSummary.textContent = "Extensions access active";
+      }
+    } else {
+      extPermBtn.className = "btn btn-primary btn-sm";
+      extPermBtn.textContent = "Enable Extensions Access";
+      extPermSummary.textContent =
+        "Grant optional Chrome extension access to view and toggle extensions from Hover Bar.";
+    }
+  };
+
+  refreshExtensionPermissionState = async () => {
+    let granted = false;
+    try {
+      if (typeof chrome.permissions?.contains === "function") {
+        granted = await chrome.permissions.contains({ permissions: ["management"] });
+      }
+    } catch {
+      granted = false;
+    }
+
+    if (!granted) {
+      renderExtensionPermissionUi(false, null);
+      return;
+    }
+
+    try {
+      if (typeof chrome.management?.getAll === "function") {
+        const all = await chrome.management.getAll();
+        const others = all.filter(
+          (ext) => ext.type === "extension" && ext.id !== chrome.runtime.id,
+        );
+        const enabled = others.filter((ext) => ext.enabled).length;
+        const disabled = others.length - enabled;
+        renderExtensionPermissionUi(true, { enabled, disabled });
+        return;
+      }
+    } catch {
+      // Fall through to granted status without counts if management API is momentarily unavailable
+    }
+    renderExtensionPermissionUi(true, null);
+  };
+
+  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously before any await
+  extPermBtn.addEventListener("click", () => {
+    if (extPermBusy) return;
+    if (!extPermissionGranted) {
+      if (typeof chrome.permissions?.request !== "function") {
+        flash("Optional permissions API is unavailable");
+        return;
+      }
+      extPermBusy = true;
+      extPermBtn.disabled = true;
+      const reqPromise = chrome.permissions
+        .request({ permissions: ["management", "offscreen"] })
+        .catch(() => chrome.permissions.request({ permissions: ["management"] }));
+      void reqPromise
+        .then(async (granted) => {
+          await refreshExtensionPermissionState();
+          flash(granted ? "Extensions access granted" : "Extensions permission was not granted");
+        })
+        .catch(() => {
+          flash("Could not request extensions permission");
+        })
+        .finally(() => {
+          extPermBusy = false;
+          extPermBtn.disabled = false;
+        });
+      return;
+    }
+
+    if (typeof chrome.permissions?.remove !== "function") {
+      flash("Optional permissions API is unavailable");
+      return;
+    }
+    extPermBusy = true;
+    extPermBtn.disabled = true;
+    const removePromise = chrome.permissions
+      .remove({ permissions: ["management", "offscreen"] })
+      .then((removed) =>
+        removed ? true : chrome.permissions.remove({ permissions: ["management"] }),
+      )
+      .catch(() => chrome.permissions.remove({ permissions: ["management"] }));
+    void removePromise
+      .then(async (removed) => {
+        await refreshExtensionPermissionState();
+        flash(removed ? "Revoked extensions access" : "Extensions access is still active");
+      })
+      .catch(() => {
+        flash("Could not revoke extensions permission");
+      })
+      .finally(() => {
+        extPermBusy = false;
+        extPermBtn.disabled = false;
+      });
+  });
+
+  chrome.permissions?.onAdded?.addListener(() => {
+    void refreshExtensionPermissionState();
+  });
+  chrome.permissions?.onRemoved?.addListener(() => {
+    void refreshExtensionPermissionState();
+  });
+  void refreshExtensionPermissionState();
+
+  const extensionsCard = el(
+    "section",
+    { className: "card", id: "hb-extensions-card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Hover-Expanding Extensions List" }),
+      el("span", {
+        className: "card-sub",
+        text: "View, filter, and toggle installed Chrome extensions on hover — optional permission, zero install warning",
+      }),
+    ),
+    extPermBanner,
+  );
+  registerCard(
+    "bookmarks",
+    extensionsCard,
+    "extensions hover expand puzzle addons management enable disable corner permission grant revoke grid list sort",
+  );
+
+  extensionsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      extensionsCard,
+      "Show Extensions Icon on Bar",
+      "Show the Extensions puzzle button on the right side of Hover Bar.",
+      "showExtensionsButton",
+      {
+        icon: makePuzzleSvg(14),
+        dynamicDesc: (s) =>
+          s.showExtensionsButton
+            ? "Visible on the right side of Hover Bar — hover or click to view installed extensions."
+            : "Hidden on the bar — access Extensions anytime via the bar's right-click menu or top-right corner hover.",
+        keywords: "extensions hover expand puzzle addons management bar icon right click menu",
+      },
+    ),
+  );
+  extensionsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      extensionsCard,
+      "Expand List on Hover",
+      "Hovering the Extensions icon expands your installed extensions list automatically (click to pin).",
+      "extensionsExpandOnHover",
+      {
+        isDimmed: (s) => !s.showExtensionsButton,
+        dynamicDesc: (s) =>
+          s.showExtensionsButton
+            ? "Hovering the Extensions icon expands your installed extensions list automatically (click to pin)."
+            : 'Enable "Show Extensions Icon on Bar" to hover-expand from the bar button.',
+        keywords: "extensions expand list on hover auto open puzzle dropdown",
+      },
+    ),
+  );
+  extensionsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      extensionsCard,
+      "Top-Right Corner Hover Trigger",
+      "Hovering the top-right corner of any page reveals Hover Bar with the Extensions List expanded immediately.",
+      "extensionsCornerHover",
+      {
+        keywords: "extensions corner hover top right trigger hot corner reveal immediate",
+      },
+    ),
+  );
+  extensionsCard.appendChild(
+    makeSegmentedRow(
+      "bookmarks",
+      extensionsCard,
+      "Extensions Layout",
+      "Choose a detailed list with quick toggles or a compact multi-column icon grid.",
+      "extensionsViewMode",
+      [
+        ["list", "List"],
+        ["grid", "Compact Grid"],
+      ],
+      {
+        keywords: "extensions layout view mode list compact grid tiles",
+      },
+    ),
+  );
+  extensionsCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      extensionsCard,
+      "Show Disabled Extensions",
+      "Include disabled extensions in the list so you can re-enable them in one click.",
+      "extensionsShowDisabled",
+      {
+        keywords: "extensions show disabled inactive toggle enable disable",
+      },
+    ),
+  );
+  extensionsCard.appendChild(
+    makeSegmentedRow(
+      "bookmarks",
+      extensionsCard,
+      "Sort Order",
+      "Keep enabled extensions grouped at the top or sort all extensions alphabetically.",
+      "extensionsSortMode",
+      [
+        ["enabled-first", "Enabled First"],
+        ["az", "A–Z"],
+      ],
+      {
+        keywords: "extensions sort order enabled first alphabetical a-z",
+      },
+    ),
+  );
+  bookmarksPanel.appendChild(extensionsCard);
+
+  focusExtensionsSection = (animate = true) => {
+    if (searchInput.value.trim()) {
+      searchInput.value = "";
+      applySettingsFilter("");
+    }
+    setActiveTab("bookmarks", false, animate);
+    requestAnimationFrame(() => {
+      extensionsCard.scrollIntoView({
+        behavior: reducedMotionMedia.matches || settings.motionStyle === "off" ? "auto" : "smooth",
+        block: "center",
+      });
+      extPermBtn.focus({ preventScroll: true });
+    });
+  };
+
   const indicatorsCard = el(
     "section",
     { className: "card" },
@@ -5080,7 +5900,7 @@ async function initOptions(): Promise<void> {
         : `Showing ${matchCount} matching settings across ${visiblePanels.size} section${visiblePanels.size === 1 ? "" : "s"}`;
 
     if (matchCount === 0) {
-      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "brushed", "eyedropper", "spacing", "shadow", "glass", or "workspace".`;
+      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "extensions", "brushed", "eyedropper", "spacing", "shadow", "glass", or "workspace".`;
       filterEmptyEl.hidden = false;
     } else {
       filterEmptyEl.hidden = true;
@@ -5160,6 +5980,9 @@ async function initOptions(): Promise<void> {
   setActiveTab(activeTab, false, false);
   syncAllControls(settings, true);
   requestAnimationFrame(() => positionTabIndicator(true));
+  if (initialHash === "extensions") {
+    focusExtensionsSection(false);
+  }
 }
 
 void initOptions();

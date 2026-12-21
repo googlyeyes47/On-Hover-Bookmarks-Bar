@@ -6,6 +6,8 @@ import type {
   DefaultClickAction,
   DensityMode,
   Depth3DMode,
+  ExtensionsSortMode,
+  ExtensionsViewMode,
   ModifierKey,
   MotionStyle,
   OpenDisposition,
@@ -83,6 +85,14 @@ export const DEFAULT_SETTINGS: Settings = {
   showQuickBookmarkButton: true,
   showSettingsButton: true,
   showFolderBadges: false,
+
+  // Extensions List (v1.6 — optional "management" permission)
+  showExtensionsButton: true,
+  extensionsExpandOnHover: true,
+  extensionsCornerHover: false,
+  extensionsViewMode: "list",
+  extensionsShowDisabled: true,
+  extensionsSortMode: "enabled-first",
 
   // Clicks, Tooltips & Search Behavior
   defaultClickAction: "current",
@@ -548,7 +558,13 @@ const QUICK_BOOKMARK_MODES = new Set<QuickBookmarkMode>(["instant", "choose-fold
 const MODIFIER_KEYS = new Set<ModifierKey>(["alt", "ctrl", "shift", "meta"]);
 const PIN_SCOPES = new Set<PinScope>(["tab", "global"]);
 const SITE_RULE_MODES = new Set<SiteRuleMode>(["default", "pinned", "modifier-only", "disabled"]);
+const EXTENSIONS_VIEW_MODES = new Set<ExtensionsViewMode>(["list", "grid"]);
+const EXTENSIONS_SORT_MODES = new Set<ExtensionsSortMode>(["enabled-first", "az"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CHROME_EXT_ID_RE = /^[a-p]{32}$/;
+const FIREFOX_UUID_RE =
+  /^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$/;
+const FIREFOX_EXT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
 const MAX_SITE_RULES = 200;
 const HOSTNAME_RE =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -806,6 +822,60 @@ export function isSafeHttpUrl(url: string): boolean {
   }
 }
 
+/**
+ * Strict extension ID validator blocking path traversal, URL metacharacters, control chars,
+ * and prototype-chain keys. Chrome uses 32-char lowercase [a-p]; Firefox uses UUID or email-like ID.
+ */
+export function isValidExtensionId(
+  id: unknown,
+  target: "chrome" | "firefox" = "chrome",
+): id is string {
+  if (typeof id !== "string" || id.length === 0 || id.length > 128) return false;
+  if (FORBIDDEN_KEYS.has(id) || id.includes("..")) return false;
+  if (target === "chrome") {
+    return CHROME_EXT_ID_RE.test(id);
+  }
+  return FIREFOX_UUID_RE.test(id) || FIREFOX_EXT_ID_RE.test(id);
+}
+
+/**
+ * Strict validator for an installed extension's options page URL.
+ * Parses with `new URL()` (never naive `.startsWith()`) and enforces exact protocol + extension host.
+ */
+export function isSafeExtensionOptionsUrl(
+  url: unknown,
+  id: string,
+  target: "chrome" | "firefox" = "chrome",
+): url is string {
+  if (typeof url !== "string" || url.length === 0 || url.length > 2048) return false;
+  if (!isValidExtensionId(id, target)) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) return false;
+    if (target === "chrome") {
+      return (
+        parsed.protocol === "chrome-extension:" &&
+        parsed.hostname === id &&
+        parsed.pathname.startsWith("/")
+      );
+    }
+    return parsed.protocol === "moz-extension:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Strict validator for Chrome's `chrome://extension-icon/<id>/<size>/<match_type>` URLs.
+ */
+export function isSafeExtensionIconUrl(url: unknown, id: string): url is string {
+  if (typeof url !== "string" || !isValidExtensionId(id, "chrome")) return false;
+  const prefix = `chrome://extension-icon/${id}/`;
+  if (!url.startsWith(prefix)) return false;
+  const rest = url.slice(prefix.length);
+  return /^\d{1,3}\/[012](?:\?grayscale=true)?$/.test(rest);
+}
+
 export function normalizeHostnameInput(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return "";
@@ -1022,6 +1092,39 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.showFolderBadges === "boolean"
         ? input.showFolderBadges
         : DEFAULT_SETTINGS.showFolderBadges,
+
+    showExtensionsButton:
+      Object.hasOwn(input, "showExtensionsButton") &&
+      typeof input.showExtensionsButton === "boolean"
+        ? input.showExtensionsButton
+        : DEFAULT_SETTINGS.showExtensionsButton,
+    extensionsExpandOnHover:
+      Object.hasOwn(input, "extensionsExpandOnHover") &&
+      typeof input.extensionsExpandOnHover === "boolean"
+        ? input.extensionsExpandOnHover
+        : DEFAULT_SETTINGS.extensionsExpandOnHover,
+    extensionsCornerHover:
+      Object.hasOwn(input, "extensionsCornerHover") &&
+      typeof input.extensionsCornerHover === "boolean"
+        ? input.extensionsCornerHover
+        : DEFAULT_SETTINGS.extensionsCornerHover,
+    extensionsViewMode:
+      Object.hasOwn(input, "extensionsViewMode") &&
+      typeof input.extensionsViewMode === "string" &&
+      EXTENSIONS_VIEW_MODES.has(input.extensionsViewMode as ExtensionsViewMode)
+        ? (input.extensionsViewMode as ExtensionsViewMode)
+        : DEFAULT_SETTINGS.extensionsViewMode,
+    extensionsShowDisabled:
+      Object.hasOwn(input, "extensionsShowDisabled") &&
+      typeof input.extensionsShowDisabled === "boolean"
+        ? input.extensionsShowDisabled
+        : DEFAULT_SETTINGS.extensionsShowDisabled,
+    extensionsSortMode:
+      Object.hasOwn(input, "extensionsSortMode") &&
+      typeof input.extensionsSortMode === "string" &&
+      EXTENSIONS_SORT_MODES.has(input.extensionsSortMode as ExtensionsSortMode)
+        ? (input.extensionsSortMode as ExtensionsSortMode)
+        : DEFAULT_SETTINGS.extensionsSortMode,
 
     defaultClickAction:
       typeof input.defaultClickAction === "string" &&

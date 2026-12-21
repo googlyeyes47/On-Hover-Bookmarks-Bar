@@ -33,6 +33,8 @@ export type DefaultClickAction = "current" | "background" | "foreground";
 export type TooltipMode = "title-and-url" | "title-only" | "off";
 export type QuickBookmarkMode = "instant" | "choose-folder";
 export type FolderSortMode = "folders-first-az" | "az";
+export type ExtensionsViewMode = "list" | "grid";
+export type ExtensionsSortMode = "enabled-first" | "az";
 export type HighlightRange = readonly [start: number, end: number];
 
 export interface BrowserThemeColors {
@@ -122,6 +124,14 @@ export interface Settings {
   showQuickBookmarkButton: boolean;
   showSettingsButton: boolean;
   showFolderBadges: boolean;
+
+  // Extensions List (v1.6 — optional "management" permission)
+  showExtensionsButton: boolean;
+  extensionsExpandOnHover: boolean;
+  extensionsCornerHover: boolean;
+  extensionsViewMode: ExtensionsViewMode;
+  extensionsShowDisabled: boolean;
+  extensionsSortMode: ExtensionsSortMode;
 
   // Clicks, Tooltips & Search Behavior
   defaultClickAction: DefaultClickAction;
@@ -228,6 +238,30 @@ export interface FrecencyRecord {
   t: number;
 }
 
+export interface InstalledExtensionInfo {
+  id: string;
+  name: string;
+  shortName: string;
+  description: string;
+  version: string;
+  enabled: boolean;
+  mayDisable: boolean;
+  mayEnable: boolean;
+  isSelf: boolean;
+  hasOptions: boolean;
+  hasHomepage: boolean;
+  hue: number;
+  monogram: string;
+  /** Base64 PNG bytes (no data: prefix) rasterized via optional offscreen document for CSP-safe <canvas> rendering. */
+  iconBase64?: string;
+}
+
+export interface ExtensionsStatePayload {
+  permissionGranted: boolean;
+  selfId: string;
+  items: InstalledExtensionInfo[];
+}
+
 export type BgRequest =
   | { type: "GET_INIT_STATE"; pageUrl?: string; folderId?: string }
   | { type: "GET_SETTINGS" }
@@ -256,12 +290,26 @@ export type BgRequest =
   | { type: "GET_TAB_PIN_STATE"; tabId: number }
   | { type: "TOGGLE_TAB_PIN"; tabId: number }
   | { type: "OPEN_OPTIONS" }
-  | { type: "OPEN_WELCOME" };
+  | { type: "OPEN_OPTIONS_SECTION"; hash: string }
+  | { type: "OPEN_WELCOME" }
+  | { type: "GET_EXTENSIONS_STATE" }
+  | { type: "SET_EXTENSION_ENABLED"; id: string; enabled: boolean }
+  | { type: "UNINSTALL_EXTENSION"; id: string }
+  | { type: "OPEN_EXTENSION_OPTIONS"; id: string }
+  | { type: "OPEN_EXTENSION_HOMEPAGE"; id: string }
+  | { type: "OPEN_EXTENSION_DETAILS"; id: string }
+  | { type: "OPEN_EXTENSIONS_PAGE"; tab?: "extensions" | "shortcuts" }
+  | {
+      type: "SET_EXTENSIONS_UI_PREF";
+      extensionsViewMode?: ExtensionsViewMode;
+      showExtensionsButton?: boolean;
+    };
 
 export type BgPushEvent =
   | { type: "BOOKMARKS_UPDATED"; revision: number }
   | { type: "SETTINGS_UPDATED"; settings: Settings }
   | { type: "BROWSER_THEME_UPDATED"; theme: BrowserThemeColors | null }
+  | { type: "EXTENSIONS_UPDATED"; permissionGranted: boolean }
   | { type: "ZOOM_CHANGED"; zoom: number }
   | { type: "COMMAND_TOGGLE_BAR" }
   | { type: "COMMAND_TOGGLE_PIN" }

@@ -1,4 +1,10 @@
-import { isSafeHttpUrl, MAX_OPEN_ALL_TABS, normalizeThemeColor } from "../shared/defaults";
+import {
+  isSafeExtensionIconUrl,
+  isSafeHttpUrl,
+  isValidExtensionId,
+  MAX_OPEN_ALL_TABS,
+  normalizeThemeColor,
+} from "../shared/defaults";
 import type {
   BrowserThemeColors,
   FrecencyRecord,
@@ -6,7 +12,12 @@ import type {
   Settings,
   UndoSnapshot,
 } from "../shared/types";
-import type { OpenUrlsResult, PlatformAdapter, RawBookmarkNode } from "./adapter";
+import type {
+  OpenUrlsResult,
+  PlatformAdapter,
+  RawBookmarkNode,
+  RawInstalledExtension,
+} from "./adapter";
 
 const SETTINGS_KEY = "hoverbar_settings_v1";
 const SETTINGS_META_KEY = "hoverbar_settings_saved_at_v1";
@@ -390,6 +401,215 @@ export class ChromePlatformAdapter implements PlatformAdapter {
       return () => {};
     }
   }
+
+  async hasManagementPermission(): Promise<boolean> {
+    try {
+      return await chrome.permissions.contains({ permissions: ["management"] });
+    } catch {
+      return false;
+    }
+  }
+
+  async getInstalledExtensions(): Promise<RawInstalledExtension[]> {
+    if (!(await this.hasManagementPermission())) return [];
+    try {
+      const list = await chrome.management.getAll();
+      return list.map(toRawInstalledExtension);
+    } catch {
+      return [];
+    }
+  }
+
+  async getInstalledExtension(id: string): Promise<RawInstalledExtension | null> {
+    if (!(await this.hasManagementPermission()) || !isValidExtensionId(id, "chrome")) return null;
+    try {
+      const info = await chrome.management.get(id);
+      return toRawInstalledExtension(info);
+    } catch {
+      return null;
+    }
+  }
+
+  async setExtensionEnabled(id: string, enabled: boolean): Promise<void> {
+    if (!(await this.hasManagementPermission())) {
+      throw new Error("Optional management permission not granted");
+    }
+    if (!isValidExtensionId(id, "chrome")) {
+      throw new Error("Invalid extension ID");
+    }
+    await chrome.management.setEnabled(id, enabled);
+  }
+
+  async uninstallExtension(id: string): Promise<{ uninstalled: boolean; canceled?: boolean }> {
+    if (!(await this.hasManagementPermission())) {
+      throw new Error("Optional management permission not granted");
+    }
+    if (!isValidExtensionId(id, "chrome")) {
+      throw new Error("Invalid extension ID");
+    }
+    try {
+      await chrome.management.uninstall(id, { showConfirmDialog: true });
+      return { uninstalled: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(msg)) {
+        return { uninstalled: false, canceled: true };
+      }
+      throw err;
+    }
+  }
+
+  private offscreenCloseTimer: ReturnType<typeof setTimeout> | null = null;
+  private offscreenCreating: Promise<boolean> | null = null;
+  private offscreenInFlight = 0;
+
+  private async ensureOffscreenDocument(): Promise<boolean> {
+    try {
+      const hasOffscreen = await chrome.permissions.contains({ permissions: ["offscreen"] });
+      if (!hasOffscreen || !chrome.offscreen?.createDocument) return false;
+      const offscreenUrl = chrome.runtime.getURL("offscreen.html");
+      const getContexts = (
+        chrome.runtime as unknown as {
+          getContexts?: (filter: {
+            contextTypes?: string[];
+            documentUrls?: string[];
+          }) => Promise<unknown[]>;
+        }
+      ).getContexts;
+      if (typeof getContexts === "function") {
+        const existing = await getContexts({
+          contextTypes: ["OFFSCREEN_DOCUMENT"],
+          documentUrls: [offscreenUrl],
+        });
+        if (existing.length > 0) return true;
+      }
+      if (!this.offscreenCreating) {
+        this.offscreenCreating = chrome.offscreen
+          .createDocument({
+            url: "offscreen.html",
+            reasons: ["DOM_SCRAPING"],
+            justification:
+              "Rasterize installed extension icons to PNG bytes for strict-CSP canvas rendering.",
+          })
+          .then(() => true)
+          .catch(() => false)
+          .finally(() => {
+            this.offscreenCreating = null;
+          });
+      }
+      return await this.offscreenCreating;
+    } catch {
+      return false;
+    }
+  }
+
+  private cancelOffscreenClose(): void {
+    if (this.offscreenCloseTimer !== null) {
+      clearTimeout(this.offscreenCloseTimer);
+      this.offscreenCloseTimer = null;
+    }
+  }
+
+  private scheduleOffscreenClose(): void {
+    if (this.offscreenInFlight > 0) return;
+    this.cancelOffscreenClose();
+    this.offscreenCloseTimer = setTimeout(() => {
+      this.offscreenCloseTimer = null;
+      if (this.offscreenInFlight > 0) return;
+      try {
+        void chrome.offscreen?.closeDocument?.().catch(() => {});
+      } catch {
+        // Ignore already-closed errors
+      }
+    }, 2000);
+  }
+
+  async rasterizeExtensionIcons(
+    items: Array<{ id: string; url: string }>,
+  ): Promise<Record<string, string>> {
+    const valid = items.filter((it) => isSafeExtensionIconUrl(it.url, it.id)).slice(0, 96);
+    if (valid.length === 0) return Object.create(null);
+    this.cancelOffscreenClose();
+    this.offscreenInFlight += 1;
+    try {
+      const ready = await this.ensureOffscreenDocument();
+      if (!ready) return Object.create(null);
+      const res = (await chrome.runtime.sendMessage({
+        target: "offscreen",
+        type: "RASTERIZE_EXTENSION_ICONS",
+        items: valid,
+      })) as { ok?: boolean; icons?: Record<string, string> } | undefined;
+      const out: Record<string, string> = Object.create(null);
+      if (res?.ok && res.icons && typeof res.icons === "object") {
+        for (const [id, b64] of Object.entries(res.icons)) {
+          if (isValidExtensionId(id, "chrome") && typeof b64 === "string" && b64.length <= 32_768) {
+            out[id] = b64;
+          }
+        }
+      }
+      return out;
+    } catch {
+      return Object.create(null);
+    } finally {
+      this.offscreenInFlight = Math.max(0, this.offscreenInFlight - 1);
+      if (this.offscreenInFlight === 0) {
+        this.scheduleOffscreenClose();
+      }
+    }
+  }
+
+  async openExtensionOptions(url: string): Promise<void> {
+    if (typeof url !== "string" || !url.startsWith("chrome-extension://")) {
+      throw new Error("Invalid extension options URL");
+    }
+    await chrome.tabs.create({ url, active: true });
+  }
+
+  async openExtensionDetails(id: string): Promise<void> {
+    if (!isValidExtensionId(id, "chrome")) {
+      throw new Error("Invalid extension ID");
+    }
+    await chrome.tabs.create({ url: `chrome://extensions/?id=${id}`, active: true });
+  }
+
+  async openExtensionsPage(tab: "extensions" | "shortcuts" = "extensions"): Promise<void> {
+    const url = tab === "shortcuts" ? "chrome://extensions/shortcuts" : "chrome://extensions";
+    await chrome.tabs.create({ url, active: true });
+  }
+}
+
+function pickBestExtensionIconUrl(
+  id: string,
+  icons?: chrome.management.IconInfo[],
+): string | undefined {
+  if (!Array.isArray(icons) || icons.length === 0) return undefined;
+  // Pick the closest icon >= 32px (preferring 48px), falling back to the largest declared icon.
+  // Never synthesize /128/0 (which Chrome turns into a generic puzzle fallback when 128 isn't declared).
+  const valid = icons
+    .filter((ic) => ic && typeof ic.size === "number" && isSafeExtensionIconUrl(ic.url, id))
+    .sort((a, b) => a.size - b.size);
+  if (valid.length === 0) return undefined;
+  const preferred = valid.find((ic) => ic.size >= 48) ?? valid.find((ic) => ic.size >= 32);
+  return (preferred ?? valid[valid.length - 1])?.url;
+}
+
+function toRawInstalledExtension(
+  raw: chrome.management.ExtensionInfo & { versionName?: string; mayEnable?: boolean },
+): RawInstalledExtension {
+  return {
+    id: raw.id,
+    name: raw.name,
+    shortName: raw.shortName || raw.name,
+    description: raw.description || "",
+    version: raw.versionName || raw.version || "",
+    enabled: Boolean(raw.enabled),
+    mayDisable: Boolean(raw.mayDisable),
+    mayEnable: raw.mayEnable !== false,
+    type: raw.type,
+    optionsUrl: raw.optionsUrl || undefined,
+    homepageUrl: raw.homepageUrl || undefined,
+    iconUrl: pickBestExtensionIconUrl(raw.id, raw.icons),
+  };
 }
 
 interface RuntimeThemeApi {

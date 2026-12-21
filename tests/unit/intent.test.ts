@@ -238,4 +238,39 @@ describe("HoverIntentController", () => {
 
     vi.useRealTimers();
   });
+
+  it("triggers extensions-corner reveal zone only when extensionsCornerHover is enabled and pointer rests in top-right 120px", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onCornerHover = vi.fn();
+    const ctrl = new HoverIntentController(
+      { ...DEFAULT_SETTINGS, extensionsCornerHover: true },
+      "default",
+      { onShow, onHide: vi.fn(), onCornerHover },
+    );
+
+    // Top-center dwell triggers standard "bar" zone
+    ctrl.onPointerMove(sample({ clientY: 2, clientX: 640, viewportWidth: 1280, timestamp: 100 }));
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.dwellMs + 20);
+    expect(onShow).toHaveBeenCalledWith("bar");
+
+    // Sliding into top-right corner while visible triggers onCornerHover
+    ctrl.onPointerMove(sample({ clientY: 2, clientX: 1220, viewportWidth: 1280, timestamp: 300 }));
+    expect(onCornerHover).toHaveBeenCalledTimes(1);
+
+    // Hide and dwell directly in top-right 120px corner -> triggers "extensions-corner"
+    ctrl.forceHide();
+    ctrl.onPointerMove(sample({ clientY: 2, clientX: 1210, viewportWidth: 1280, timestamp: 500 }));
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.dwellMs + 20);
+    expect(onShow).toHaveBeenLastCalledWith("extensions-corner");
+
+    // When disabled (default), top-right corner behaves as normal "bar"
+    ctrl.updateConfig({ ...DEFAULT_SETTINGS, extensionsCornerHover: false }, "default");
+    ctrl.forceHide();
+    ctrl.onPointerMove(sample({ clientY: 2, clientX: 1210, viewportWidth: 1280, timestamp: 900 }));
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.dwellMs + 20);
+    expect(onShow).toHaveBeenLastCalledWith("bar");
+
+    vi.useRealTimers();
+  });
 });

@@ -17,12 +17,16 @@ import {
 } from "../shared/dom";
 import type {
   BarLayout,
+  BgPushEvent,
   BgRequest,
   BookmarkNode,
   Depth3DMode,
+  ExtensionsSortMode,
+  ExtensionsStatePayload,
   FolderSummary,
   HighlightRange,
   InitStatePayload,
+  InstalledExtensionInfo,
   OpenDisposition,
   SearchResultItem,
   Settings,
@@ -123,6 +127,35 @@ function folderSvg(): SVGSVGElement {
   );
 }
 
+function puzzleSvg(size = 20): SVGSVGElement {
+  return svgIcon(
+    [
+      {
+        attrs: {
+          d: "M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.404 2.404 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 2c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z",
+          fill: "currentColor",
+          "fill-opacity": "0.12",
+        },
+      },
+    ],
+    size,
+  );
+}
+
+function gearSvg(size = 13): SVGSVGElement {
+  return svgIcon(
+    [
+      { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+      {
+        attrs: {
+          d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+        },
+      },
+    ],
+    size,
+  );
+}
+
 function faviconNode(faviconData?: string, monogram?: string, hue?: number): HTMLElement {
   const wrap = el("span", { className: "row-icon" });
   const fallback = () => {
@@ -144,6 +177,51 @@ function faviconNode(faviconData?: string, monogram?: string, hue?: number): HTM
     fallback();
   }
   return wrap;
+}
+
+function extIconNode(iconBase64?: string, monogram?: string, hue?: number): HTMLElement {
+  const wrap = el("span", { className: "row-icon ext-row-icon" });
+  const fallback = () => {
+    clearNode(wrap);
+    wrap.appendChild(createMonogramIcon(monogram || "•", hue ?? 215, 18));
+  };
+  if (iconBase64) {
+    const img = el("img", {
+      attrs: {
+        src: `data:image/png;base64,${iconBase64}`,
+        alt: "",
+        width: "18",
+        height: "18",
+      },
+    });
+    img.addEventListener("error", fallback, { once: true });
+    wrap.appendChild(img);
+  } else {
+    fallback();
+  }
+  return wrap;
+}
+
+function matchesExtensionQuery(ext: InstalledExtensionInfo, tokens: readonly string[]): boolean {
+  if (tokens.length === 0) return true;
+  const nameLower = ext.name.toLowerCase();
+  const shortLower = ext.shortName.toLowerCase();
+  const descLower = ext.description.toLowerCase();
+  return tokens.every(
+    (tok) => nameLower.includes(tok) || shortLower.includes(tok) || descLower.includes(tok),
+  );
+}
+
+function sortExtensions(
+  items: readonly InstalledExtensionInfo[],
+  mode: ExtensionsSortMode,
+): InstalledExtensionInfo[] {
+  return [...items].sort((a, b) => {
+    if (mode === "enabled-first" && a.enabled !== b.enabled) {
+      return a.enabled ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  });
 }
 
 function appendMatchText(
@@ -287,6 +365,18 @@ async function initPopup(): Promise<void> {
     syncAppearance(currentSettings);
     darkMql.addEventListener("change", () => syncAppearance(currentSettings));
 
+    const drawerSyncFns: Array<(s: Settings) => void> = [];
+    const applySettingPatch = async (patch: Partial<Settings>) => {
+      try {
+        const updated = await sendBg<Settings>({ type: "UPDATE_SETTINGS", patch });
+        currentSettings = updated;
+        syncAppearance(currentSettings);
+        for (const fn of drawerSyncFns) fn(currentSettings);
+      } catch {
+        // Ignore transient RPC error
+      }
+    };
+
     const folderStack: FolderStackEntry[] = [
       { id: init.activeFolderId, title: init.activeFolderTitle, items: init.items },
     ];
@@ -311,13 +401,69 @@ async function initPopup(): Promise<void> {
       },
     });
 
+    type PopupMode = "bookmarks" | "extensions";
+    let activeMode: PopupMode = "bookmarks";
+    let extensionsLoaded = false;
+    let extensionsPermissionGranted = false;
+    let extensionsItems: InstalledExtensionInfo[] = [];
+    let extLoadSeq = 0;
+    let permRequestPending = false;
+    const pendingToggleIds = new Set<string>();
+
+    const extCountBadge = el("span", { className: "mode-count" });
+    extCountBadge.hidden = true;
+
+    const tabBookmarksBtn = el("button", {
+      id: "hb-pop-tab-bookmarks",
+      className: "mode-tab",
+      type: "button",
+      text: "Bookmarks",
+      attrs: {
+        role: "tab",
+        "aria-selected": "true",
+        "aria-controls": "hb-pop-listbox",
+        tabindex: "0",
+      },
+    });
+
+    const tabExtensionsBtn = el(
+      "button",
+      {
+        id: "hb-pop-tab-extensions",
+        className: "mode-tab",
+        type: "button",
+        attrs: {
+          role: "tab",
+          "aria-selected": "false",
+          "aria-controls": "hb-pop-listbox",
+          tabindex: "-1",
+        },
+      },
+      el("span", { text: "Extensions" }),
+      extCountBadge,
+    );
+
+    const modeTabs = el(
+      "div",
+      { className: "mode-tabs", attrs: { role: "presentation" } },
+      tabBookmarksBtn,
+      tabExtensionsBtn,
+    );
+    const modeBar = el(
+      "div",
+      {
+        className: "mode-bar",
+        attrs: { role: "tablist", "aria-label": "Popup view mode" },
+      },
+      modeTabs,
+    );
+
     let searchSeq = 0;
     let selectedIdx = 0;
-    let visibleRows: Array<{ el: HTMLButtonElement; activate: (disp: OpenDisposition) => void }> =
-      [];
+    let visibleRows: Array<{ el: HTMLElement; activate: (disp: OpenDisposition) => void }> = [];
 
     const syncActiveDescendant = () => {
-      const current = visibleRows[selectedIdx];
+      const current = activeMode === "bookmarks" ? visibleRows[selectedIdx] : undefined;
       if (current) {
         searchInput.setAttribute("aria-activedescendant", current.el.id);
       } else {
@@ -333,16 +479,31 @@ async function initPopup(): Promise<void> {
       const prev = visibleRows[selectedIdx];
       if (prev) {
         prev.el.dataset.selected = "false";
-        prev.el.setAttribute("aria-selected", "false");
+        if (activeMode === "bookmarks") {
+          prev.el.setAttribute("aria-selected", "false");
+        }
       }
       selectedIdx = (nextIdx + visibleRows.length) % visibleRows.length;
       const next = visibleRows[selectedIdx];
       if (next) {
         next.el.dataset.selected = "true";
-        next.el.setAttribute("aria-selected", "true");
+        if (activeMode === "bookmarks") {
+          next.el.setAttribute("aria-selected", "true");
+        }
         next.el.scrollIntoView({ block: "nearest" });
       }
       syncActiveDescendant();
+    };
+
+    const syncExtCountBadge = () => {
+      if (!extensionsPermissionGranted) {
+        extCountBadge.hidden = true;
+        extCountBadge.textContent = "";
+        return;
+      }
+      const enabledCount = extensionsItems.filter((ext) => !ext.isSelf && ext.enabled).length;
+      extCountBadge.textContent = String(enabledCount);
+      extCountBadge.hidden = false;
     };
 
     const openUrlAndMaybeClose = async (
@@ -370,6 +531,7 @@ async function initPopup(): Promise<void> {
       if (!current) return;
       visibleRows = [];
       selectedIdx = 0;
+      crumbEl.classList.remove("ext-crumb");
       clearNode(crumbEl);
       if (folderStack.length > 1) {
         crumbEl.appendChild(
@@ -476,9 +638,12 @@ async function initPopup(): Promise<void> {
           query,
           limit: 25,
         });
-        if (seq !== searchSeq || searchInput.value.trim() !== query) return;
+        if (activeMode !== "bookmarks" || seq !== searchSeq || searchInput.value.trim() !== query) {
+          return;
+        }
         visibleRows = [];
         selectedIdx = 0;
+        crumbEl.classList.remove("ext-crumb");
         clearNode(crumbEl);
         crumbEl.appendChild(
           el("span", {
@@ -544,6 +709,493 @@ async function initPopup(): Promise<void> {
       }
     };
 
+    const loadExtensionsState = async (
+      force = false,
+      preserveSelectedId?: string,
+    ): Promise<void> => {
+      if (extensionsLoaded && !force) return;
+      const seq = ++extLoadSeq;
+      try {
+        const state = await sendBg<ExtensionsStatePayload>({ type: "GET_EXTENSIONS_STATE" });
+        if (seq !== extLoadSeq) return;
+        extensionsLoaded = true;
+        extensionsPermissionGranted = Boolean(state.permissionGranted);
+        extensionsItems = Array.isArray(state.items) ? state.items : [];
+        syncExtCountBadge();
+        if (activeMode === "extensions") {
+          renderExtensions(preserveSelectedId);
+        }
+      } catch {
+        if (seq !== extLoadSeq) return;
+        extensionsLoaded = true;
+        extensionsPermissionGranted = false;
+        extensionsItems = [];
+        syncExtCountBadge();
+        if (activeMode === "extensions") {
+          renderExtensions();
+        }
+      }
+    };
+
+    const toggleExtension = async (ext: InstalledExtensionInfo) => {
+      const canToggle = !ext.isSelf && ext.mayDisable && (ext.enabled || ext.mayEnable);
+      if (!canToggle || pendingToggleIds.has(ext.id)) return;
+      const prevEnabled = ext.enabled;
+      const prevHasOptions = ext.hasOptions;
+      const nextEnabled = !prevEnabled;
+      pendingToggleIds.add(ext.id);
+      ext.enabled = nextEnabled;
+      if (!nextEnabled) {
+        ext.hasOptions = false;
+      }
+      syncExtCountBadge();
+      renderExtensions(ext.id);
+      try {
+        await sendBg<{ ok: boolean; id: string; enabled: boolean }>({
+          type: "SET_EXTENSION_ENABLED",
+          id: ext.id,
+          enabled: nextEnabled,
+        });
+        pendingToggleIds.delete(ext.id);
+        await loadExtensionsState(true, ext.id);
+      } catch {
+        ext.enabled = prevEnabled;
+        ext.hasOptions = prevHasOptions;
+        pendingToggleIds.delete(ext.id);
+        syncExtCountBadge();
+        renderExtensions(ext.id);
+      }
+    };
+
+    const renderExtensions = (preserveSelectedId?: string) => {
+      const activeEl = document.activeElement;
+      const focusedSwitchId =
+        activeEl instanceof HTMLInputElement && activeEl.classList.contains("ext-switch")
+          ? activeEl.dataset.extId
+          : undefined;
+
+      visibleRows = [];
+      selectedIdx = 0;
+      clearNode(crumbEl);
+      clearNode(listEl);
+
+      if (!extensionsLoaded) {
+        crumbEl.classList.remove("ext-crumb");
+        crumbEl.appendChild(el("span", { text: "Extensions" }));
+        listEl.appendChild(el("div", { className: "empty", text: "Loading extensions…" }));
+        syncActiveDescendant();
+        return;
+      }
+
+      if (!extensionsPermissionGranted) {
+        crumbEl.classList.remove("ext-crumb");
+        crumbEl.appendChild(el("span", { text: "Extensions · Optional access required" }));
+
+        const enableBtn = el("button", {
+          className: "btn-primary ext-perm-primary",
+          type: "button",
+          text: "Enable Extensions Access",
+        });
+        enableBtn.addEventListener("click", () => {
+          if (permRequestPending) return;
+          permRequestPending = true;
+          enableBtn.disabled = true;
+          let requestPromise: Promise<boolean>;
+          try {
+            requestPromise = chrome.permissions
+              .request({ permissions: ["management", "offscreen"] })
+              .catch(() => chrome.permissions.request({ permissions: ["management"] }));
+          } catch {
+            permRequestPending = false;
+            enableBtn.disabled = false;
+            return;
+          }
+          void requestPromise
+            .then(async (granted) => {
+              if (granted) {
+                extensionsPermissionGranted = true;
+                await loadExtensionsState(true);
+              } else {
+                enableBtn.disabled = false;
+              }
+            })
+            .catch(() => {
+              enableBtn.disabled = false;
+            })
+            .finally(() => {
+              permRequestPending = false;
+            });
+        });
+
+        const settingsBtn = el("button", {
+          className: "btn-small",
+          type: "button",
+          text: "Extensions Settings →",
+          on: {
+            click: async () => {
+              try {
+                await sendBg({ type: "OPEN_OPTIONS_SECTION", hash: "#extensions" });
+                window.close();
+              } catch {
+                // Ignore transient RPC failure
+              }
+            },
+          },
+        });
+
+        const permCard = el(
+          "div",
+          { className: "ext-perm-card" },
+          el(
+            "div",
+            { className: "ext-perm-badge", attrs: { "aria-hidden": "true" } },
+            puzzleSvg(20),
+          ),
+          el("h2", { className: "ext-perm-title", text: "Manage Extensions Anywhere" }),
+          el("p", {
+            className: "ext-perm-copy",
+            text: "Grant optional access to toggle extensions and open their settings — works even on chrome:// and New Tab pages.",
+          }),
+          el("div", { className: "ext-perm-actions" }, enableBtn, settingsBtn),
+        );
+
+        listEl.appendChild(permCard);
+        syncActiveDescendant();
+        return;
+      }
+
+      crumbEl.classList.add("ext-crumb");
+      const otherExtensions = extensionsItems.filter((ext) => !ext.isSelf);
+      const enabledCount = otherExtensions.filter((ext) => ext.enabled).length;
+      const disabledCount = otherExtensions.length - enabledCount;
+      const query = searchInput.value.trim();
+      const tokens = query ? query.toLowerCase().split(/\s+/).filter(Boolean) : [];
+      const visibilityFiltered = currentSettings.extensionsShowDisabled
+        ? otherExtensions
+        : otherExtensions.filter((ext) => ext.enabled);
+      const matched =
+        tokens.length > 0
+          ? visibilityFiltered.filter((ext) => matchesExtensionQuery(ext, tokens))
+          : visibilityFiltered;
+      const sorted = sortExtensions(matched, currentSettings.extensionsSortMode);
+
+      const summaryText = query
+        ? `${sorted.length} matching ${sorted.length === 1 ? "extension" : "extensions"}`
+        : `${enabledCount} enabled · ${disabledCount} disabled`;
+
+      const showDisabledChip = el("button", {
+        className: "ext-crumb-chip",
+        type: "button",
+        text: "Show disabled",
+        attrs: { "aria-pressed": String(currentSettings.extensionsShowDisabled) },
+        on: {
+          click: () => {
+            const next = !currentSettings.extensionsShowDisabled;
+            currentSettings = { ...currentSettings, extensionsShowDisabled: next };
+            renderExtensions();
+            void applySettingPatch({ extensionsShowDisabled: next }).then(() => {
+              if (activeMode === "extensions") renderExtensions();
+            });
+          },
+        },
+      });
+
+      const manageAllBtn = el("button", {
+        className: "btn-small ext-manage-btn",
+        type: "button",
+        text: "Manage All",
+        title: "Open chrome://extensions",
+        on: {
+          click: async () => {
+            try {
+              await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
+              window.close();
+            } catch {
+              // Ignore transient RPC failure
+            }
+          },
+        },
+      });
+
+      crumbEl.appendChild(el("span", { className: "ext-crumb-summary", text: summaryText }));
+      crumbEl.appendChild(
+        el("div", { className: "ext-crumb-actions" }, showDisabledChip, manageAllBtn),
+      );
+
+      if (otherExtensions.length === 0) {
+        listEl.appendChild(
+          el(
+            "div",
+            { className: "ext-empty" },
+            el("span", { text: "No other extensions installed." }),
+            el("button", {
+              className: "btn-small",
+              type: "button",
+              text: "Manage in Chrome",
+              on: {
+                click: async () => {
+                  try {
+                    await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
+                    window.close();
+                  } catch {
+                    // Ignore transient RPC failure
+                  }
+                },
+              },
+            }),
+          ),
+        );
+        syncActiveDescendant();
+        return;
+      }
+
+      if (sorted.length === 0) {
+        const emptyWrap = el(
+          "div",
+          { className: "ext-empty" },
+          el("span", {
+            text: query ? "No matching extensions." : "All other extensions are disabled.",
+          }),
+          !currentSettings.extensionsShowDisabled && disabledCount > 0
+            ? el("button", {
+                className: "btn-small",
+                type: "button",
+                text: "Show disabled",
+                on: {
+                  click: () => {
+                    currentSettings = { ...currentSettings, extensionsShowDisabled: true };
+                    renderExtensions();
+                    void applySettingPatch({ extensionsShowDisabled: true });
+                  },
+                },
+              })
+            : null,
+        );
+        listEl.appendChild(emptyWrap);
+        syncActiveDescendant();
+        return;
+      }
+
+      if (preserveSelectedId) {
+        const foundIdx = sorted.findIndex((ext) => ext.id === preserveSelectedId);
+        selectedIdx = Math.max(foundIdx, 0);
+      }
+
+      for (const ext of sorted) {
+        const rowIdx = visibleRows.length;
+        const isSelected = rowIdx === selectedIdx;
+        const canToggle = !ext.isSelf && ext.mayDisable && (ext.enabled || ext.mayEnable);
+
+        const titleSpan = el("span", { className: "row-title" });
+        if (query) {
+          appendQueryHighlightedText(titleSpan, ext.name, query, "hb-match");
+        } else {
+          titleSpan.textContent = ext.name;
+        }
+
+        const statusLabel = !ext.mayDisable
+          ? "Managed by policy"
+          : ext.enabled
+            ? "Enabled"
+            : "Disabled";
+        const metaPrefix = ext.version ? `v${ext.version} · ${statusLabel}` : statusLabel;
+        const subSpan = el("span", { className: "row-sub" });
+        subSpan.appendChild(document.createTextNode(metaPrefix));
+        if (
+          query &&
+          ext.description &&
+          tokens.some((tok) => ext.description.toLowerCase().includes(tok))
+        ) {
+          subSpan.appendChild(document.createTextNode(" · "));
+          appendQueryHighlightedText(subSpan, ext.description, query, "hb-match");
+        }
+
+        const optBtn = ext.hasOptions
+          ? el(
+              "button",
+              {
+                className: "ext-opt-btn",
+                type: "button",
+                title: `Open options for ${ext.name}`,
+                attrs: { "aria-label": `Open options for ${ext.name}` },
+                on: {
+                  click: (e) => {
+                    e.stopPropagation();
+                    void sendBg({ type: "OPEN_EXTENSION_OPTIONS", id: ext.id })
+                      .then(() => window.close())
+                      .catch(() => {});
+                  },
+                },
+              },
+              gearSvg(13),
+            )
+          : null;
+
+        const isPending = pendingToggleIds.has(ext.id);
+        const switchAttrs: Record<string, string> = {
+          role: "switch",
+          "aria-label": `${ext.enabled ? "Disable" : "Enable"} ${ext.name}`,
+        };
+        if (isPending) {
+          switchAttrs["aria-disabled"] = "true";
+        }
+        const switchDataset: Record<string, string> = { extId: ext.id };
+        if (isPending) {
+          switchDataset.pending = "true";
+        }
+        const switchInput = el("input", {
+          className: "ext-switch",
+          type: "checkbox",
+          title: !ext.mayDisable
+            ? "Managed by policy"
+            : ext.enabled
+              ? `Disable ${ext.name}`
+              : `Enable ${ext.name}`,
+          attrs: switchAttrs,
+          dataset: switchDataset,
+        });
+        switchInput.checked = ext.enabled;
+        switchInput.disabled = !canToggle;
+        switchInput.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (pendingToggleIds.has(ext.id)) {
+            e.preventDefault();
+          }
+        });
+        switchInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (!pendingToggleIds.has(ext.id)) {
+              void toggleExtension(ext);
+            }
+          }
+        });
+        switchInput.addEventListener("change", () => {
+          if (pendingToggleIds.has(ext.id)) {
+            switchInput.checked = ext.enabled;
+            return;
+          }
+          void toggleExtension(ext);
+        });
+
+        const row = el(
+          "div",
+          {
+            id: `hb-pop-opt-${rowIdx}`,
+            className: "row ext-row",
+            title: ext.description || ext.name,
+            attrs: { role: "listitem" },
+            dataset: { selected: String(isSelected), enabled: String(ext.enabled) },
+          },
+          extIconNode(ext.iconBase64, ext.monogram, ext.hue),
+          el("span", { className: "row-text" }, titleSpan, subSpan),
+          el("div", { className: "ext-row-actions" }, optBtn, switchInput),
+        );
+
+        row.addEventListener("click", () => {
+          updateSelection(rowIdx);
+        });
+
+        const activate = () => {
+          if (canToggle) {
+            void toggleExtension(ext);
+          }
+        };
+
+        visibleRows.push({ el: row, activate });
+        listEl.appendChild(row);
+      }
+
+      syncActiveDescendant();
+
+      if (focusedSwitchId) {
+        const nextSwitch = listEl.querySelector<HTMLInputElement>(
+          `.ext-switch[data-ext-id="${CSS.escape(focusedSwitchId)}"]`,
+        );
+        if (nextSwitch && !nextSwitch.disabled) {
+          nextSwitch.focus();
+        } else {
+          const fallbackSwitch = listEl.querySelector<HTMLInputElement>(
+            ".ext-switch:not(:disabled)",
+          );
+          if (fallbackSwitch) {
+            fallbackSwitch.focus();
+          } else {
+            searchInput.focus();
+          }
+        }
+      }
+    };
+
+    const setActiveMode = (mode: PopupMode, focusSearch: boolean) => {
+      if (activeMode === mode) {
+        if (focusSearch) searchInput.focus();
+        return;
+      }
+      activeMode = mode;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      searchSeq++;
+      searchInput.value = "";
+
+      const isBookmarks = mode === "bookmarks";
+      tabBookmarksBtn.setAttribute("aria-selected", String(isBookmarks));
+      tabBookmarksBtn.setAttribute("tabindex", isBookmarks ? "0" : "-1");
+      tabExtensionsBtn.setAttribute("aria-selected", String(!isBookmarks));
+      tabExtensionsBtn.setAttribute("tabindex", isBookmarks ? "-1" : "0");
+
+      searchInput.placeholder = isBookmarks ? "Search all bookmarks…" : "Filter extensions…";
+      searchInput.setAttribute(
+        "aria-label",
+        isBookmarks ? "Search all bookmarks" : "Filter extensions",
+      );
+      if (isBookmarks) {
+        searchInput.setAttribute("role", "combobox");
+        searchInput.setAttribute("aria-expanded", "true");
+        searchInput.setAttribute("aria-autocomplete", "list");
+      } else {
+        searchInput.removeAttribute("role");
+        searchInput.removeAttribute("aria-expanded");
+        searchInput.removeAttribute("aria-autocomplete");
+        searchInput.removeAttribute("aria-activedescendant");
+      }
+      listEl.setAttribute("role", isBookmarks ? "listbox" : "list");
+      listEl.setAttribute("aria-label", isBookmarks ? "Bookmarks" : "Extensions");
+
+      if (isBookmarks) {
+        renderFolder();
+      } else {
+        renderExtensions();
+        if (!extensionsLoaded) {
+          void loadExtensionsState(false);
+        }
+      }
+
+      if (focusSearch) {
+        searchInput.focus();
+      }
+    };
+
+    tabBookmarksBtn.addEventListener("click", () => setActiveMode("bookmarks", true));
+    tabExtensionsBtn.addEventListener("click", () => setActiveMode("extensions", true));
+    modeBar.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        const nextMode: PopupMode =
+          e.key === "Home"
+            ? "bookmarks"
+            : e.key === "End"
+              ? "extensions"
+              : activeMode === "bookmarks"
+                ? "extensions"
+                : "bookmarks";
+        setActiveMode(nextMode, false);
+        (nextMode === "bookmarks" ? tabBookmarksBtn : tabExtensionsBtn).focus();
+      }
+    });
+
     const refreshBookmarksView = async () => {
       try {
         const refreshed = await sendBg<InitStatePayload>({
@@ -569,6 +1221,7 @@ async function initPopup(): Promise<void> {
         }
         folderStack.length = validDepth;
 
+        if (activeMode !== "bookmarks") return;
         const q = searchInput.value.trim();
         if (q) {
           void renderSearch(q);
@@ -582,7 +1235,14 @@ async function initPopup(): Promise<void> {
 
     let timer: number | null = null;
     searchInput.addEventListener("input", () => {
-      if (timer !== null) window.clearTimeout(timer);
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      if (activeMode === "extensions") {
+        renderExtensions();
+        return;
+      }
       const q = searchInput.value.trim();
       if (!q) {
         searchSeq++;
@@ -609,8 +1269,17 @@ async function initPopup(): Promise<void> {
         e.preventDefault();
         searchInput.value = "";
         searchSeq++;
-        renderFolder();
-      } else if (e.key === "Backspace" && !searchInput.value && folderStack.length > 1) {
+        if (activeMode === "bookmarks") {
+          renderFolder();
+        } else {
+          renderExtensions();
+        }
+      } else if (
+        activeMode === "bookmarks" &&
+        e.key === "Backspace" &&
+        !searchInput.value &&
+        folderStack.length > 1
+      ) {
         folderStack.pop();
         renderFolder();
       }
@@ -632,18 +1301,6 @@ async function initPopup(): Promise<void> {
     );
     drawerCollapse.inert = true;
     let styleDrawerOpen = false;
-
-    const drawerSyncFns: Array<(s: Settings) => void> = [];
-    const applySettingPatch = async (patch: Partial<Settings>) => {
-      try {
-        const updated = await sendBg<Settings>({ type: "UPDATE_SETTINGS", patch });
-        currentSettings = updated;
-        syncAppearance(currentSettings);
-        for (const fn of drawerSyncFns) fn(currentSettings);
-      } catch {
-        // Ignore transient RPC error
-      }
-    };
 
     const themeDot = el("span", {
       className: "drawer-theme-dot",
@@ -1308,6 +1965,7 @@ async function initPopup(): Promise<void> {
       "main",
       { className: "card browser-card" },
       el("div", { className: "search-box" }, searchSvg(), searchInput),
+      modeBar,
       crumbEl,
       listEl,
     );
@@ -1317,7 +1975,62 @@ async function initPopup(): Promise<void> {
     container.appendChild(pageSection);
     container.appendChild(browserCard);
 
+    const handlePermissionsAdded = (perms: chrome.permissions.Permissions) => {
+      if (perms.permissions?.includes("management")) {
+        extensionsPermissionGranted = true;
+        void loadExtensionsState(true);
+      }
+    };
+    const handlePermissionsRemoved = (perms: chrome.permissions.Permissions) => {
+      if (perms.permissions?.includes("management")) {
+        extensionsPermissionGranted = false;
+        extensionsItems = [];
+        syncExtCountBadge();
+        if (activeMode === "extensions") {
+          renderExtensions();
+        }
+      }
+    };
+    chrome.permissions?.onAdded?.addListener(handlePermissionsAdded);
+    chrome.permissions?.onRemoved?.addListener(handlePermissionsRemoved);
+
+    const handleRuntimeMessage = (message: unknown) => {
+      if (!message || typeof message !== "object") return;
+      const ev = message as BgPushEvent;
+      if (ev.type === "EXTENSIONS_UPDATED") {
+        extensionsPermissionGranted = Boolean(ev.permissionGranted);
+        if (!extensionsPermissionGranted) {
+          extensionsItems = [];
+          syncExtCountBadge();
+          if (activeMode === "extensions") {
+            renderExtensions();
+          }
+        } else {
+          void loadExtensionsState(true);
+        }
+      } else if (ev.type === "SETTINGS_UPDATED" && ev.settings) {
+        currentSettings = ev.settings;
+        syncAppearance(currentSettings);
+        for (const fn of drawerSyncFns) fn(currentSettings);
+        if (activeMode === "extensions") {
+          renderExtensions();
+        }
+      }
+    };
+    chrome.runtime.onMessage.addListener(handleRuntimeMessage);
+
+    window.addEventListener(
+      "pagehide",
+      () => {
+        chrome.permissions?.onAdded?.removeListener(handlePermissionsAdded);
+        chrome.permissions?.onRemoved?.removeListener(handlePermissionsRemoved);
+        chrome.runtime.onMessage.removeListener(handleRuntimeMessage);
+      },
+      { once: true },
+    );
+
     renderFolder();
+    void loadExtensionsState(false);
     searchInput.focus();
   } catch (err) {
     clearNode(container);

@@ -94,11 +94,11 @@ function bootstrap(): void {
 
   const intent = new HoverIntentController(settings, siteRule, {
     canShow: () => document.querySelector("dialog:modal") === null,
-    onShow: () => {
+    onShow: (triggerZone) => {
       const focusFirst = pendingFocusFirst;
       pendingFocusFirst = false;
       const bar = ensureUI();
-      void bar.show(focusFirst);
+      void bar.show(focusFirst, triggerZone === "extensions-corner");
     },
     onHide: () => {
       pendingFocusFirst = false;
@@ -106,6 +106,9 @@ function bootstrap(): void {
     },
     onPinChange: (pinned) => {
       ui?.setPinned(pinned, !syncingFromRemote);
+    },
+    onCornerHover: () => {
+      ui?.handleCornerExtensionsHover();
     },
   });
 
@@ -117,6 +120,8 @@ function bootstrap(): void {
 
   const ptrScratch: PointerSample = {
     clientY: 0,
+    clientX: 0,
+    viewportWidth: 0,
     buttons: 0,
     altKey: false,
     ctrlKey: false,
@@ -129,6 +134,8 @@ function bootstrap(): void {
     "pointermove",
     (e: PointerEvent) => {
       ptrScratch.clientY = e.clientY;
+      ptrScratch.clientX = e.clientX;
+      ptrScratch.viewportWidth = window.innerWidth;
       ptrScratch.buttons = e.buttons;
       ptrScratch.altKey = e.altKey;
       ptrScratch.ctrlKey = e.ctrlKey;
@@ -196,6 +203,9 @@ function bootstrap(): void {
       case "BROWSER_THEME_UPDATED":
         currentBrowserTheme = push.theme ?? null;
         ui?.setBrowserTheme(currentBrowserTheme);
+        break;
+      case "EXTENSIONS_UPDATED":
+        ui?.handleExtensionsUpdated(push.permissionGranted);
         break;
       case "ZOOM_CHANGED":
         currentZoom = push.zoom || 1;

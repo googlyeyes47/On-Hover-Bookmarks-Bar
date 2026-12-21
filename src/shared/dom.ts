@@ -1095,6 +1095,38 @@ export function createMonogramIcon(letter: string, hue: number, size = 16): SVGS
   return root;
 }
 
+/**
+ * Synchronously paints a deterministic WCAG-AA (>= 4.7:1 across ALL 360 hues) rounded-rect
+ * monogram onto a `<canvas>` — 100% immune to strict `img-src 'none'` CSPs and zero-reflow
+ * swappable when an offscreen-rasterized `ImageBitmap` resolves.
+ */
+export function drawMonogramCanvas(canvas: HTMLCanvasElement, label: string, hue: number): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const safeHue = ((Math.round(hue) % 360) + 360) % 360;
+  const lightness = accessibleMonogramLightness(safeHue, 64);
+  const pad = Math.max(1, Math.round(w * 0.04));
+  const r = Math.max(4, Math.round(w * 0.22));
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = `hsl(${safeHue}, 64%, ${lightness}%)`;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(pad, pad, w - pad * 2, h - pad * 2, r);
+  } else {
+    ctx.rect(pad, pad, w - pad * 2, h - pad * 2);
+  }
+  ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `700 ${Math.round(w * 0.56)}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(firstGrapheme(label), w / 2, h / 2 + Math.round(h * 0.03));
+}
+
 // ============================================================================
 // Zero-innerHTML Search Highlight Renderers (100% Trusted Types Safe)
 // ============================================================================

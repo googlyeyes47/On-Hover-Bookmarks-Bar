@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { deflateSync } from "node:zlib";
 import { chromium, expect, test } from "@playwright/test";
 
 const EXT_PATH = resolve(process.cwd(), "dist/chrome");
@@ -703,10 +704,11 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     }
     expect((await readClosedBar()).barPinned).toBe(false);
 
-    // Hide ALL 4 right icons via Options "Hide All" button -> verify Live Preview collapses .hb-actions to 0px
+    // Hide ALL 4 right icons via Options "Hide All" + hide Extensions icon -> verify Live Preview collapses .hb-actions to 0px
     await optionsPage.bringToFront();
     await optionsPage.getByRole("tab", { name: /Bookmarks & Actions/i }).click();
     await optionsPage.getByRole("button", { name: "Hide All" }).click();
+    await optionsPage.getByRole("switch", { name: /Show Extensions Icon on Bar/i }).click();
     await optionsPage.waitForTimeout(180);
     const previewAllHidden = await optionsPage.evaluate(() => {
       const sr = (document.querySelector(".preview-shadow-host") as HTMLElement | null)?.shadowRoot;
@@ -720,7 +722,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(previewAllHidden.actionsWidth).toBe(0);
 
     // Return to live strict-CSP content page: .hb-actions collapses to 0px, .hb-items reclaims width,
-    // empty bar right-click, bookmark item right-click, AND Shift+F10 keyboard trigger all expose all 4 hidden actions!
+    // empty bar right-click, bookmark item right-click, AND Shift+F10 keyboard trigger all expose all hidden actions!
     await v15Page.bringToFront();
     await v15Page.mouse.move(320, 2);
     await v15Page.waitForTimeout(380);
@@ -730,7 +732,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(allHiddenBar.actionsWidth).toBe(0);
     expect(allHiddenBar.itemsWidth).toBeGreaterThan(baselineItemsWidth);
 
-    // Empty-space right-click exposes all 4 hidden actions
+    // Empty-space right-click exposes all 4 hidden utility actions + hidden Extensions list
     if (!allHiddenBar.emptyBarPoint || !allHiddenBar.firstItemCenter) {
       throw new Error("Missing bar anchor points");
     }
@@ -739,12 +741,13 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     });
     await v15Page.waitForTimeout(120);
     const allHiddenBgCtx = await readClosedBar();
+    expect(allHiddenBgCtx.ctxItems.some((i) => /Extensions list/i.test(i.text))).toBe(true);
     expect(allHiddenBgCtx.ctxItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
     expect(allHiddenBgCtx.ctxItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(true);
     expect(allHiddenBgCtx.ctxItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
     expect(allHiddenBgCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
 
-    // Trigger Search from all-4-hidden state -> .hb-actions unhides cleanly, Escape re-collapses .hb-actions to 0px
+    // Trigger Search from all-hidden state -> .hb-actions unhides cleanly, Escape re-collapses .hb-actions to 0px
     const hiddenSearchItem = allHiddenBgCtx.ctxItems.find((i) => /Search bookmarks/i.test(i.text));
     if (!hiddenSearchItem) throw new Error("Hidden search item missing");
     await v15Page.mouse.click(hiddenSearchItem.cx, hiddenSearchItem.cy);
@@ -760,12 +763,13 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(allHiddenAfterEsc.actionsWidth).toBe(0);
     expect(allHiddenAfterEsc.activeHidden).toBe(false);
 
-    // Right-click directly on a bookmark item (packed-bar anti-lockout) exposes all 4 hidden actions
+    // Right-click directly on a bookmark item (packed-bar anti-lockout) exposes all hidden actions
     await v15Page.mouse.click(allHiddenBar.firstItemCenter.x, allHiddenBar.firstItemCenter.y, {
       button: "right",
     });
     await v15Page.waitForTimeout(120);
     const itemCtx = await readClosedBar();
+    expect(itemCtx.ctxItems.some((i) => /Extensions list/i.test(i.text))).toBe(true);
     expect(itemCtx.ctxItems.some((i) => /Search bookmarks/i.test(i.text))).toBe(true);
     expect(itemCtx.ctxItems.some((i) => /Bookmark this page/i.test(i.text))).toBe(true);
     expect(itemCtx.ctxItems.some((i) => /Pin bar open/i.test(i.text))).toBe(true);
@@ -773,12 +777,115 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     await v15Page.keyboard.press("Escape");
     await v15Page.waitForTimeout(100);
 
-    // Keyboard Shift+F10 recovery check (WCAG 2.1.1): opens context menu with all 4 hidden actions
+    // Keyboard Shift+F10 recovery check (WCAG 2.1.1): opens context menu with all hidden actions
     await v15Page.keyboard.press("Shift+F10");
     await v15Page.waitForTimeout(120);
     const kbdCtx = await readClosedBar();
     expect(kbdCtx.ctxItems.some((i) => /Hover Bar Settings/i.test(i.text))).toBe(true);
     await v15Page.keyboard.press("Escape");
+
+    // 8. v1.6.0 Least-Privilege Manifest & Ungranted Extensions List Hover-Expand Verification
+    const builtManifest = JSON.parse(readFileSync(join(EXT_PATH, "manifest.json"), "utf8")) as {
+      permissions?: string[];
+      optional_permissions?: string[];
+      web_accessible_resources?: unknown;
+    };
+    expect(builtManifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
+    expect(builtManifest.optional_permissions).toEqual(["management", "offscreen"]);
+    expect(builtManifest.web_accessible_resources).toBeUndefined();
+
+    // Ungranted RPCs must fail closed cleanly (GET_EXTENSIONS_STATE returns permissionGranted: false)
+    const ungrantedExtCheck = await optionsPage.evaluate(async () => {
+      const state = await chrome.runtime.sendMessage({ type: "GET_EXTENSIONS_STATE" });
+      const blockedToggle = await chrome.runtime.sendMessage({
+        type: "SET_EXTENSION_ENABLED",
+        id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        enabled: false,
+      });
+      return { state, blockedToggle };
+    });
+    expect(ungrantedExtCheck.state.ok).toBe(true);
+    expect(ungrantedExtCheck.state.data.permissionGranted).toBe(false);
+    expect(ungrantedExtCheck.state.data.items).toEqual([]);
+    expect(ungrantedExtCheck.blockedToggle.ok).toBe(false);
+
+    // Re-show Extensions button in Options, verify Sticky Live Preview Extensions dropdown, and hover on strict-CSP page
+    await optionsPage.bringToFront();
+    await optionsPage.getByRole("switch", { name: /^Show Extensions Icon on Bar/i }).click();
+    await optionsPage.waitForTimeout(160);
+    await v15Page.bringToFront();
+    await v15Page.mouse.move(320, 2);
+    await v15Page.waitForTimeout(380);
+    const extBtnRect = await (async () => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const r = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const btn = this.querySelector(".hb-ext-btn");
+          if (!btn || btn.hidden) return null;
+          const b = btn.getBoundingClientRect();
+          return { cx: Math.round(b.left + b.width / 2), cy: Math.round(b.top + b.height / 2) };
+        }`,
+      });
+      return r.result.value as { cx: number; cy: number } | null;
+    })();
+    expect(extBtnRect).not.toBeNull();
+    if (extBtnRect) {
+      await v15Page.mouse.move(extBtnRect.cx, extBtnRect.cy);
+      await v15Page.waitForTimeout(220);
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const panelInfo = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const panel = this.querySelector('.hb-menu[data-panel="extensions"]');
+          return {
+            open: Boolean(panel),
+            hasOnboard: Boolean(panel?.querySelector(".hb-ext-onboard")),
+            text: (panel?.textContent || "").trim(),
+          };
+        }`,
+      });
+      const val = panelInfo.result.value as { open: boolean; hasOnboard: boolean; text: string };
+      expect(val.open).toBe(true);
+      expect(val.hasOnboard).toBe(true);
+      expect(val.text).toMatch(/Enable Extensions List/i);
+    }
 
     // Zero CSP violations & zero page errors on strict-CSP page & Options
     const v15CspViolations = await v15Page.evaluate(
@@ -791,5 +898,327 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     await context.close();
     server.close();
     rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+function makeSolidPng(size: number, r: number, g: number, b: number): Buffer {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++)
+      c = (crcTable[(c ^ (buf[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const t = Buffer.from(type, "ascii");
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crcBuf]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc(size * (1 + size * 4));
+  for (let y = 0; y < size; y++) {
+    const row = y * (1 + size * 4);
+    raw[row] = 0;
+    for (let x = 0; x < size; x++) {
+      const px = row + 1 + x * 4;
+      raw[px] = r;
+      raw[px + 1] = g;
+      raw[px + 2] = b;
+      raw[px + 3] = 255;
+    }
+  }
+  return Buffer.concat([
+    sig,
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed extension, offscreen canvas icons under strict img-src 'none' CSP, live toggle, self-protection, and Popup Extensions tab", async () => {
+  const server = await startTortureServer();
+  const userDataDir = mkdtempSync(join(tmpdir(), "hoverbar-v16-profile-"));
+  const grantedExtDir = mkdtempSync(join(tmpdir(), "hoverbar-v16-granted-"));
+  const fixtureExtDir = mkdtempSync(join(tmpdir(), "hoverbar-v16-fixture-"));
+
+  // Copy built dist/chrome to temp dir and promote optional management + offscreen for deterministic headless grant
+  cpSync(EXT_PATH, grantedExtDir, { recursive: true });
+  const manifestPath = join(grantedExtDir, "manifest.json");
+  const m = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    permissions: string[];
+    optional_permissions?: string[];
+  };
+  m.permissions = Array.from(new Set([...m.permissions, "management", "offscreen"]));
+  delete m.optional_permissions;
+  writeFileSync(manifestPath, JSON.stringify(m, null, 2));
+
+  // Build real 2nd MV3 fixture extension with crisp 48x48 #ff4400 PNG icon, options page & homepage
+  mkdirSync(fixtureExtDir, { recursive: true });
+  writeFileSync(join(fixtureExtDir, "icon48.png"), makeSolidPng(48, 255, 68, 0));
+  writeFileSync(
+    join(fixtureExtDir, "options.html"),
+    "<!doctype html><title>Fixture Target Options</title><h1>Fixture Options</h1>",
+  );
+  writeFileSync(
+    join(fixtureExtDir, "manifest.json"),
+    JSON.stringify({
+      manifest_version: 3,
+      name: "Hover Bar E2E Target Extension",
+      short_name: "E2E Target",
+      version: "2.4.1",
+      description: "Fixture extension for live hover-expanding management E2E verification.",
+      icons: { "48": "icon48.png" },
+      options_ui: { page: "options.html", open_in_tab: true },
+      homepage_url: "https://example.com/e2e-target",
+    }),
+  );
+
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    headless: false,
+    args: [
+      `--disable-extensions-except=${grantedExtDir},${fixtureExtDir}`,
+      `--load-extension=${grantedExtDir},${fixtureExtDir}`,
+      "--no-sandbox",
+      "--disable-gpu",
+    ],
+  });
+
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent("serviceworker", { timeout: 10_000 });
+    const extId = new URL(sw.url()).host;
+
+    const targetId = await sw.evaluate(async () => {
+      const all = await chrome.management.getAll();
+      return all.find((e) => e.name === "Hover Bar E2E Target Extension")?.id ?? "";
+    });
+    expect(targetId).toMatch(/^[a-p]{32}$/);
+
+    // 1. Live strict-CSP content page: hover Extensions button -> expands list with real offscreen-rasterized orange canvas pixels!
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`${server.baseUrl}/strict-csp`, { waitUntil: "networkidle" });
+    await page.mouse.move(320, 2);
+    await page.waitForTimeout(380);
+
+    const cdp = await context.newCDPSession(page);
+    const evalShadow = async <T>(fnSrc: string): Promise<T> => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!sbId) throw new Error("hoverbar-root closed shadowRoot not found");
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const res = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: fnSrc,
+      });
+      return res.result.value as T;
+    };
+
+    const btnPos = await evalShadow<{ cx: number; cy: number } | null>(`function() {
+      const b = this.querySelector(".hb-ext-btn")?.getBoundingClientRect();
+      return b ? { cx: Math.round(b.left + b.width / 2), cy: Math.round(b.top + b.height / 2) } : null;
+    }`);
+    expect(btnPos).not.toBeNull();
+    if (!btnPos) throw new Error("Missing extensions button");
+
+    await page.mouse.move(btnPos.cx, btnPos.cy);
+    await page.waitForTimeout(350);
+
+    const extPanel = await evalShadow<{
+      open: boolean;
+      imgCount: number;
+      rows: Array<{
+        id: string;
+        text: string;
+        enabled: string;
+        switchDisabled: boolean;
+        switchCx: number;
+        switchCy: number;
+        centerPixel: number[];
+      }>;
+      searchCx: number;
+      searchCy: number;
+      viewBtnCx: number;
+      viewBtnCy: number;
+    }>(`function() {
+      const panel = this.querySelector('.hb-menu[data-panel="extensions"]');
+      if (!panel) return { open: false, imgCount: 0, rows: [], searchCx: 0, searchCy: 0, viewBtnCx: 0, viewBtnCy: 0 };
+      const rows = Array.from(panel.querySelectorAll(".hb-ext-row")).map((row) => {
+        const sw = row.querySelector(".hb-ext-switch");
+        const swR = sw ? sw.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+        const canvas = row.querySelector("canvas");
+        let centerPixel = [0, 0, 0, 0];
+        if (canvas) {
+          const ctx = canvas.getContext("2d");
+          if (ctx) centerPixel = Array.from(ctx.getImageData(24, 24, 1, 1).data);
+        }
+        return {
+          id: row.dataset.id || "",
+          text: (row.textContent || "").trim(),
+          enabled: row.dataset.enabled || "",
+          switchDisabled: Boolean(sw && sw.disabled),
+          switchCx: Math.round(swR.left + swR.width / 2),
+          switchCy: Math.round(swR.top + swR.height / 2),
+          centerPixel,
+        };
+      });
+      const sR = panel.querySelector(".hb-ext-search")?.getBoundingClientRect();
+      const vR = panel.querySelector(".hb-ext-view-btn")?.getBoundingClientRect();
+      return {
+        open: true,
+        imgCount: panel.querySelectorAll("img").length,
+        rows,
+        searchCx: sR ? Math.round(sR.left + sR.width / 2) : 0,
+        searchCy: sR ? Math.round(sR.top + sR.height / 2) : 0,
+        viewBtnCx: vR ? Math.round(vR.left + vR.width / 2) : 0,
+        viewBtnCy: vR ? Math.round(vR.top + vR.height / 2) : 0,
+      };
+    }`);
+
+    expect(extPanel.open).toBe(true);
+    // Strict img-src 'none' proof: ZERO <img> tags inside Shadow DOM!
+    expect(extPanel.imgCount).toBe(0);
+    const targetRow = extPanel.rows.find((r) => r.id === targetId);
+    const selfRow = extPanel.rows.find((r) => r.id === extId);
+    expect(targetRow).toBeDefined();
+    expect(selfRow).toBeDefined();
+    expect(targetRow?.enabled).toBe("true");
+    expect(targetRow?.switchDisabled).toBe(false);
+    expect(selfRow?.switchDisabled).toBe(true);
+    // Real offscreen-rasterized #ff4400 PNG pixel proof on <canvas>!
+    expect(targetRow?.centerPixel[0]).toBeGreaterThanOrEqual(245);
+    expect(targetRow?.centerPixel[1]).toBeGreaterThanOrEqual(60);
+    expect(targetRow?.centerPixel[1]).toBeLessThanOrEqual(76);
+    expect(targetRow?.centerPixel[2]).toBeLessThanOrEqual(10);
+
+    // 2. Instant live filtering
+    await page.mouse.click(extPanel.searchCx, extPanel.searchCy);
+    await page.keyboard.type("E2E Target");
+    await page.waitForTimeout(100);
+    const filteredCount = await evalShadow<number>(
+      `function() { return this.querySelectorAll('.hb-menu[data-panel="extensions"] .hb-ext-row').length; }`,
+    );
+    expect(filteredCount).toBe(1);
+    await page.keyboard.press("Escape"); // clears filter first!
+    await page.waitForTimeout(100);
+    const restoredCount = await evalShadow<number>(
+      `function() { return this.querySelectorAll('.hb-menu[data-panel="extensions"] .hb-ext-row').length; }`,
+    );
+    expect(restoredCount).toBeGreaterThanOrEqual(2);
+
+    // 3. Real 1-click disable & re-enable toggle via chrome.management.setEnabled()!
+    if (!targetRow) throw new Error("Missing targetRow");
+    await page.mouse.click(targetRow.switchCx, targetRow.switchCy);
+    await page.waitForTimeout(250);
+    expect(
+      await sw.evaluate(async (id) => (await chrome.management.get(id)).enabled, targetId),
+    ).toBe(false);
+    // Re-read row switch coords (sort order may move disabled row down) and re-enable
+    const disabledSwitchPos = await evalShadow<{ cx: number; cy: number } | null>(
+      `function() {
+        const sw = this.querySelector('.hb-ext-row[data-id="${targetId}"] .hb-ext-switch');
+        if (!sw) return null;
+        const r = sw.getBoundingClientRect();
+        return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
+      }`,
+    );
+    expect(disabledSwitchPos).not.toBeNull();
+    if (disabledSwitchPos) {
+      await page.mouse.click(disabledSwitchPos.cx, disabledSwitchPos.cy);
+      await page.waitForTimeout(250);
+    }
+    expect(
+      await sw.evaluate(async (id) => (await chrome.management.get(id)).enabled, targetId),
+    ).toBe(true);
+
+    // 4. Switch List -> Compact Grid view live
+    await page.mouse.click(extPanel.viewBtnCx, extPanel.viewBtnCy);
+    await page.waitForTimeout(160);
+    const gridTileCount = await evalShadow<number>(
+      `function() { return this.querySelectorAll('.hb-menu[data-panel="extensions"][data-view="grid"] .hb-ext-tile').length; }`,
+    );
+    expect(gridTileCount).toBeGreaterThanOrEqual(2);
+
+    // 5. Security RPC checks (self-disable, self-uninstall, invalid ID rejected) + Popup Extensions tab
+    const popupPage = await context.newPage();
+    const popupErrors: string[] = [];
+    popupPage.on("pageerror", (err) => popupErrors.push(err.message));
+    await popupPage.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: "networkidle" });
+    const secChecks = await popupPage.evaluate(async (selfId) => {
+      const selfDisable = await chrome.runtime.sendMessage({
+        type: "SET_EXTENSION_ENABLED",
+        id: selfId,
+        enabled: false,
+      });
+      const selfUninstall = await chrome.runtime.sendMessage({
+        type: "UNINSTALL_EXTENSION",
+        id: selfId,
+      });
+      const badId = await chrome.runtime.sendMessage({
+        type: "SET_EXTENSION_ENABLED",
+        id: "../evil",
+        enabled: false,
+      });
+      return {
+        selfDisableOk: selfDisable.ok,
+        selfUninstallOk: selfUninstall.ok,
+        badIdOk: badId.ok,
+      };
+    }, extId);
+    expect(secChecks.selfDisableOk).toBe(false);
+    expect(secChecks.selfUninstallOk).toBe(false);
+    expect(secChecks.badIdOk).toBe(false);
+
+    // Popup Extensions tab renders real target extension cleanly
+    await popupPage.getByRole("tab", { name: /Extensions/i }).click();
+    await expect(popupPage.locator(".ext-row .row-title").first()).toContainText(
+      "Hover Bar E2E Target Extension",
+    );
+
+    // Zero strict-CSP violations & zero page errors
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(popupErrors).toEqual([]);
+  } finally {
+    await context.close();
+    server.server.close();
+    rmSync(userDataDir, { recursive: true, force: true });
+    rmSync(grantedExtDir, { recursive: true, force: true });
+    rmSync(fixtureExtDir, { recursive: true, force: true });
   }
 });

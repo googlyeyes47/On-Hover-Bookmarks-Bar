@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Hover Bar — OnHover Bookmarks Bar",
   "short_name": "Hover Bar",
-  "version": "1.5.0",
-  "description": "Lightweight OnHover Bookmarks Bar that reveals smoothly when hovering the top edge of any page — zero page layout shift, instant search, folders, drag-and-drop, and double-click pin.",
+  "version": "1.6.0",
+  "description": "Lightweight OnHover Bookmarks Bar that reveals smoothly when hovering the top edge of any page — zero page layout shift, instant search, folders, drag-and-drop, double-click pin, and hover-expanding Extensions List.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -11,9 +11,10 @@
     "128": "icons/icon-128.png"
   },
   "permissions": ["bookmarks", "favicon", "storage", "scripting"],
+  "optional_permissions": ["management", "offscreen"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';"
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: chrome:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';"
   },
   "background": {
     "service_worker": "background.js",

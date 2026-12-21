@@ -6,7 +6,9 @@ import { ChromePlatformAdapter } from "../platform/chrome";
 import {
   extractHostname,
   firstGrapheme,
+  isSafeExtensionOptionsUrl,
   isSafeHttpUrl,
+  isValidExtensionId,
   MAX_BOOKMARK_ALL_TABS,
   normalizeHostnameInput,
   resolveSiteRule,
@@ -16,10 +18,12 @@ import type {
   BgPushEvent,
   BgRequest,
   BookmarkNode,
+  ExtensionsStatePayload,
   FolderSortMode,
   FolderSummary,
   FrecencyRecord,
   InitStatePayload,
+  InstalledExtensionInfo,
   OpenDisposition,
   SearchResultItem,
   Settings,
@@ -1278,6 +1282,28 @@ async function handleRequest(
       await chrome.runtime.openOptionsPage();
       return { ok: true };
 
+    case "OPEN_OPTIONS_SECTION": {
+      const allowedHashes = new Set(["#extensions", "#appearance", "#bookmarks", "#behavior"]);
+      const hash =
+        typeof request.hash === "string" && allowedHashes.has(request.hash)
+          ? request.hash
+          : "#extensions";
+      const targetUrl = `${chrome.runtime.getURL("options.html")}${hash}`;
+      const existingTabs = await chrome.tabs.query({
+        url: `${chrome.runtime.getURL("options.html")}*`,
+      });
+      const existing = existingTabs[0];
+      if (existing && typeof existing.id === "number") {
+        await chrome.tabs.update(existing.id, { url: targetUrl, active: true });
+        if (typeof existing.windowId === "number") {
+          await chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
+        }
+      } else {
+        await chrome.tabs.create({ url: targetUrl, active: true });
+      }
+      return { ok: true };
+    }
+
     case "OPEN_WELCOME":
       if (!isExtPage) {
         throw new Error("OPEN_WELCOME is restricted to extension pages");
@@ -1285,14 +1311,336 @@ async function handleRequest(
       await chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
       return { ok: true };
 
+    case "GET_EXTENSIONS_STATE":
+      return await buildExtensionsState();
+
+    case "SET_EXTENSION_ENABLED": {
+      const granted = await adapter.hasManagementPermission();
+      if (!granted) {
+        throw new Error("Optional management permission not granted");
+      }
+      if (!isValidExtensionId(request.id, adapter.target)) {
+        throw new Error("Invalid extension ID");
+      }
+      if (typeof request.enabled !== "boolean") {
+        throw new Error("Invalid enabled flag");
+      }
+      if (request.id === chrome.runtime.id) {
+        throw new Error("Hover Bar cannot disable itself from its own bar");
+      }
+      const info = await adapter.getInstalledExtension(request.id);
+      if (info?.type !== "extension") {
+        throw new Error("Extension not found");
+      }
+      if (!info.mayDisable || (request.enabled && !info.mayEnable)) {
+        throw new Error("Extension is managed by policy and cannot be toggled");
+      }
+      await adapter.setExtensionEnabled(request.id, request.enabled);
+      scheduleExtensionsBroadcast(true);
+      return { ok: true, id: request.id, enabled: request.enabled };
+    }
+
+    case "UNINSTALL_EXTENSION": {
+      const granted = await adapter.hasManagementPermission();
+      if (!granted) {
+        throw new Error("Optional management permission not granted");
+      }
+      if (!isValidExtensionId(request.id, adapter.target)) {
+        throw new Error("Invalid extension ID");
+      }
+      if (request.id === chrome.runtime.id) {
+        throw new Error("Hover Bar cannot uninstall itself from its own bar");
+      }
+      const info = await adapter.getInstalledExtension(request.id);
+      if (info?.type !== "extension") {
+        throw new Error("Extension not found");
+      }
+      if (!info.mayDisable) {
+        throw new Error("Extension is managed by policy and cannot be uninstalled");
+      }
+      const result = await adapter.uninstallExtension(request.id);
+      if (result.uninstalled) {
+        extIconCache.delete(request.id);
+        scheduleExtensionsBroadcast(true);
+      }
+      return { ok: true, ...result };
+    }
+
+    case "OPEN_EXTENSION_OPTIONS": {
+      const granted = await adapter.hasManagementPermission();
+      if (!granted) {
+        throw new Error("Optional management permission not granted");
+      }
+      if (!isValidExtensionId(request.id, adapter.target)) {
+        throw new Error("Invalid extension ID");
+      }
+      if (request.id === chrome.runtime.id) {
+        await chrome.runtime.openOptionsPage();
+        return { ok: true };
+      }
+      const info = await adapter.getInstalledExtension(request.id);
+      if (info?.type !== "extension" || !info.enabled) {
+        throw new Error("Extension options are unavailable");
+      }
+      if (!isSafeExtensionOptionsUrl(info.optionsUrl, info.id, adapter.target)) {
+        throw new Error("Extension does not declare a valid options page");
+      }
+      await adapter.openExtensionOptions(info.optionsUrl);
+      return { ok: true };
+    }
+
+    case "OPEN_EXTENSION_HOMEPAGE": {
+      const granted = await adapter.hasManagementPermission();
+      if (!granted) {
+        throw new Error("Optional management permission not granted");
+      }
+      if (!isValidExtensionId(request.id, adapter.target)) {
+        throw new Error("Invalid extension ID");
+      }
+      const info = await adapter.getInstalledExtension(request.id);
+      if (info?.type !== "extension" || !info.homepageUrl || !isSafeHttpUrl(info.homepageUrl)) {
+        throw new Error("Extension does not have a valid homepage URL");
+      }
+      await adapter.openUrl(info.homepageUrl, "foreground");
+      return { ok: true };
+    }
+
+    case "OPEN_EXTENSION_DETAILS": {
+      const granted = await adapter.hasManagementPermission();
+      if (!granted) {
+        throw new Error("Optional management permission not granted");
+      }
+      if (!isValidExtensionId(request.id, adapter.target)) {
+        throw new Error("Invalid extension ID");
+      }
+      const info = await adapter.getInstalledExtension(request.id);
+      if (info?.type !== "extension") {
+        throw new Error("Extension not found");
+      }
+      await adapter.openExtensionDetails(info.id);
+      return { ok: true };
+    }
+
+    case "OPEN_EXTENSIONS_PAGE": {
+      const tab = request.tab === "shortcuts" ? "shortcuts" : "extensions";
+      await adapter.openExtensionsPage(tab);
+      return { ok: true };
+    }
+
+    case "SET_EXTENSIONS_UI_PREF": {
+      const current = await getSettings();
+      const nextPatch: Partial<Settings> = {};
+      let changed = false;
+      if (
+        (request.extensionsViewMode === "list" || request.extensionsViewMode === "grid") &&
+        request.extensionsViewMode !== current.extensionsViewMode
+      ) {
+        nextPatch.extensionsViewMode = request.extensionsViewMode;
+        changed = true;
+      }
+      if (
+        typeof request.showExtensionsButton === "boolean" &&
+        request.showExtensionsButton !== current.showExtensionsButton
+      ) {
+        nextPatch.showExtensionsButton = request.showExtensionsButton;
+        changed = true;
+      }
+      if (!changed) {
+        return current;
+      }
+      const merged = sanitizeSettings({ ...current, ...nextPatch });
+      await saveAndBroadcastSettings(merged);
+      return merged;
+    }
+
     default:
       throw new Error("Unknown Hover Bar request type");
   }
 }
 
+// ============================================================================
+// v1.6 Optional Management API State, Icon LRU Cache & Wakeup-Safe Listeners
+// ============================================================================
+
+const MAX_EXT_ICON_CACHE = 128;
+const extIconCache = new Map<string, string | null>();
+let selfIconBase64Promise: Promise<string | undefined> | null = null;
+let extBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
+let managementListenersAttached = false;
+
+function hasCachedExtIcon(id: string): boolean {
+  return extIconCache.has(id);
+}
+
+function getCachedExtIcon(id: string): string | undefined {
+  const hit = extIconCache.get(id);
+  if (hit !== undefined) {
+    extIconCache.delete(id);
+    extIconCache.set(id, hit);
+  }
+  return hit ?? undefined;
+}
+
+function setCachedExtIcon(id: string, b64: string | null): void {
+  if (extIconCache.has(id)) extIconCache.delete(id);
+  extIconCache.set(id, b64);
+  if (extIconCache.size > MAX_EXT_ICON_CACHE) {
+    const oldest = extIconCache.keys().next().value;
+    if (oldest !== undefined) extIconCache.delete(oldest);
+  }
+}
+
+async function getSelfIconBase64(): Promise<string | undefined> {
+  if (!selfIconBase64Promise) {
+    selfIconBase64Promise = (async () => {
+      try {
+        const res = await fetch(chrome.runtime.getURL("icons/icon-48.png"));
+        if (!res.ok) return undefined;
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (buf.byteLength === 0 || buf.byteLength > 24_000) return undefined;
+        let binary = "";
+        for (let i = 0; i < buf.byteLength; i++) {
+          binary += String.fromCharCode(buf[i] ?? 0);
+        }
+        return btoa(binary);
+      } catch {
+        return undefined;
+      }
+    })();
+  }
+  return await selfIconBase64Promise;
+}
+
+async function buildExtensionsState(): Promise<ExtensionsStatePayload> {
+  const selfId = chrome.runtime.id;
+  const permissionGranted = await adapter.hasManagementPermission();
+  if (!permissionGranted) {
+    return { permissionGranted: false, selfId, items: [] };
+  }
+
+  await wasm.initFromUrl(adapter.getWasmUrl()).catch(() => {});
+  const rawList = (await adapter.getInstalledExtensions()).filter(
+    (ext) => ext.type === "extension",
+  );
+
+  // Batch-rasterize uncached third-party extension icons via optional ephemeral offscreen document
+  const toRasterize: Array<{ id: string; url: string }> = [];
+  for (const ext of rawList) {
+    if (ext.id !== selfId && ext.iconUrl && !hasCachedExtIcon(ext.id)) {
+      toRasterize.push({ id: ext.id, url: ext.iconUrl });
+    }
+  }
+  if (toRasterize.length > 0) {
+    const rasterized = await adapter.rasterizeExtensionIcons(toRasterize);
+    for (const req of toRasterize) {
+      const b64 = rasterized[req.id];
+      setCachedExtIcon(req.id, typeof b64 === "string" ? b64 : null);
+    }
+  }
+
+  const selfIcon = await getSelfIconBase64();
+  const items: InstalledExtensionInfo[] = rawList.map((ext) => {
+    const isSelf = ext.id === selfId;
+    const label = ext.shortName || ext.name || "Extension";
+    return {
+      id: ext.id,
+      name: ext.name,
+      shortName: ext.shortName || ext.name,
+      description: ext.description,
+      version: ext.version,
+      enabled: ext.enabled,
+      mayDisable: isSelf ? false : ext.mayDisable,
+      mayEnable: ext.mayEnable,
+      isSelf,
+      hasOptions:
+        isSelf ||
+        (ext.enabled && isSafeExtensionOptionsUrl(ext.optionsUrl, ext.id, adapter.target)),
+      hasHomepage: Boolean(ext.homepageUrl && isSafeHttpUrl(ext.homepageUrl)),
+      hue: wasm.hostnameHue(ext.id),
+      monogram: firstGrapheme(label),
+      iconBase64: isSelf ? selfIcon : getCachedExtIcon(ext.id),
+    };
+  });
+
+  return { permissionGranted: true, selfId, items };
+}
+
+function scheduleExtensionsBroadcast(permissionGranted: boolean): void {
+  if (extBroadcastTimer !== null) clearTimeout(extBroadcastTimer);
+  extBroadcastTimer = setTimeout(() => {
+    extBroadcastTimer = null;
+    const msg: BgPushEvent = { type: "EXTENSIONS_UPDATED", permissionGranted };
+    void adapter.broadcastToTabs(msg);
+    void chrome.runtime.sendMessage(msg).catch(() => {});
+  }, 80);
+}
+
+function onManagementChanged(info?: chrome.management.ExtensionInfo): void {
+  if (info?.id && extIconCache.get(info.id) === null) {
+    extIconCache.delete(info.id);
+  }
+  scheduleExtensionsBroadcast(true);
+}
+
+function onManagementUninstalled(id: string): void {
+  extIconCache.delete(id);
+  scheduleExtensionsBroadcast(true);
+}
+
+function attachManagementListeners(): void {
+  if (managementListenersAttached) return;
+  if (!chrome.management?.onEnabled?.addListener) return;
+  try {
+    chrome.management.onEnabled.addListener(onManagementChanged);
+    chrome.management.onDisabled.addListener(onManagementChanged);
+    chrome.management.onInstalled.addListener(onManagementChanged);
+    chrome.management.onUninstalled.addListener(onManagementUninstalled);
+    managementListenersAttached = true;
+  } catch {
+    // Permission not yet granted
+  }
+}
+
+function detachManagementListeners(): void {
+  if (!managementListenersAttached) return;
+  try {
+    chrome.management?.onEnabled?.removeListener?.(onManagementChanged);
+    chrome.management?.onDisabled?.removeListener?.(onManagementChanged);
+    chrome.management?.onInstalled?.removeListener?.(onManagementChanged);
+    chrome.management?.onUninstalled?.removeListener?.(onManagementUninstalled);
+  } catch {
+    // Ignore teardown errors
+  }
+  managementListenersAttached = false;
+}
+
+// Synchronous top-level registration so MV3 Service Worker wakes up on permission/extension changes
+chrome.permissions?.onAdded?.addListener((perms) => {
+  if (perms.permissions?.includes("management")) {
+    attachManagementListeners();
+    scheduleExtensionsBroadcast(true);
+  }
+});
+
+chrome.permissions?.onRemoved?.addListener((perms) => {
+  if (perms.permissions?.includes("management")) {
+    detachManagementListeners();
+    extIconCache.clear();
+    scheduleExtensionsBroadcast(false);
+  }
+});
+
+if (typeof chrome.management?.onEnabled?.addListener === "function") {
+  attachManagementListeners();
+}
+
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   // Strictly accept IPC only from our own extension runtime and non-null plain objects
   if (sender.id !== chrome.runtime.id || !message || typeof message !== "object") {
+    return false;
+  }
+  // Ignore messages targeted strictly at the offscreen document
+  if ((message as { target?: unknown }).target === "offscreen") {
     return false;
   }
   handleRequest(message as BgRequest, sender)

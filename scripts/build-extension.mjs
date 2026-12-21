@@ -54,13 +54,14 @@ await build({
   format: "esm",
 });
 
-// 3. Extension pages: popup, options, welcome (welcome.html loads content.js separately — zero duplication!)
+// 3. Extension pages: popup, options, welcome, offscreen (welcome.html loads content.js separately — zero duplication!)
 await build({
   ...common,
   entryPoints: {
     popup: resolve(root, "src/popup/popup.ts"),
     options: resolve(root, "src/options/options.ts"),
     welcome: resolve(root, "src/welcome/welcome.ts"),
+    offscreen: resolve(root, "src/offscreen/offscreen.ts"),
   },
   outdir: outDir,
   format: "esm",
@@ -70,6 +71,7 @@ for (const [srcRel, dstRel] of [
   ["src/popup/popup.html", "popup.html"],
   ["src/options/options.html", "options.html"],
   ["src/welcome/welcome.html", "welcome.html"],
+  ["src/offscreen/offscreen.html", "offscreen.html"],
   [`manifests/${target}.json`, "manifest.json"],
 ]) {
   cpSync(resolve(root, srcRel), resolve(outDir, dstRel));
