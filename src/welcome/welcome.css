@@ -158,6 +158,7 @@ body {
 
 .active-style-chip {
   flex-shrink: 0;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   padding: 5px 11px;
@@ -170,6 +171,8 @@ body {
   font-weight: 600;
   letter-spacing: -0.005em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ============================================================================
@@ -668,6 +671,188 @@ h1 {
   border-color: rgba(255, 255, 255, 0.55);
 }
 
+/* Browser Theme & Material Quick Row (4-Chip Radiogroup) */
+.try-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.try-surface-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.try-surface-link {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  padding: 2px 7px;
+  margin: -2px -7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.try-surface-link:hover {
+  background: var(--accent-soft);
+}
+
+.try-surface-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.surface-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.surface-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--surface-highlight);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.surface-pill:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.surface-pill:active {
+  transform: translateY(0.5px);
+}
+
+.surface-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.surface-pill[aria-checked="true"] {
+  background: var(--card);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 640;
+  box-shadow:
+    inset 0 1px 0 var(--surface-highlight),
+    var(--shadow-control);
+}
+
+.surface-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Pure-CSS 18x12px Browser Theme & Material Swatches (pure gradients, no data URIs) */
+.surface-swatch {
+  position: relative;
+  width: 18px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+
+.surface-swatch[data-surface="auto"] {
+  background-color: #f1f3f4;
+  background-image: linear-gradient(120deg, #f6f7f9 0%, #e5e8ed 49%, #202124 51%, #2c2e33 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.surface-swatch[data-surface="brushed-chrome"] {
+  background-color: #d2d6dc;
+  background-image:
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.68) 38%,
+      rgba(255, 255, 255, 0.08) 56%,
+      rgba(17, 19, 24, 0.12) 100%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.34) 0px,
+      rgba(255, 255, 255, 0.34) 1px,
+      rgba(17, 19, 24, 0.08) 1px,
+      rgba(17, 19, 24, 0.08) 2px
+    );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.surface-swatch[data-surface="brushed-titanium"] {
+  background-color: #2b2f36;
+  background-image:
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.04) 0%,
+      rgba(255, 255, 255, 0.24) 40%,
+      rgba(255, 255, 255, 0.02) 58%,
+      rgba(0, 0, 0, 0.28) 100%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.11) 0px,
+      rgba(255, 255, 255, 0.11) 1px,
+      rgba(0, 0, 0, 0.22) 1px,
+      rgba(0, 0, 0, 0.22) 2px
+    );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.surface-swatch[data-surface="midnight-carbon"] {
+  background-color: #14161f;
+  background-image:
+    linear-gradient(135deg, rgba(138, 180, 248, 0.12) 0%, transparent 55%, rgba(0, 0, 0, 0.36) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.12) 0px,
+      rgba(255, 255, 255, 0.12) 1.5px,
+      transparent 1.5px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.07) 0px,
+      rgba(255, 255, 255, 0.07) 1.5px,
+      rgba(0, 0, 0, 0.28) 1.5px,
+      rgba(0, 0, 0, 0.28) 3px
+    );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
 /* Live 3D Depth & Motion Recessed Segmented Tracks */
 .try-controls {
   display: grid;
@@ -903,6 +1088,10 @@ kbd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .surface-track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .try-controls {
     grid-template-columns: 1fr;
   }
@@ -948,6 +1137,8 @@ kbd {
 
   .btn,
   .try-pill,
+  .surface-pill,
+  .try-surface-link,
   .seg-option,
   .gesture-card,
   .gesture-card[data-tilting="true"] {
@@ -971,15 +1162,23 @@ kbd {
   .top-cue,
   .hero-card,
   .gesture-card,
-  .setup-tip {
+  .setup-tip,
+  .try-pill[aria-checked="true"],
+  .surface-pill[aria-checked="true"] {
     background: var(--card);
     backdrop-filter: none;
   }
 
   .active-style-chip,
-  .seg-track {
+  .seg-track,
+  .try-pill,
+  .surface-pill {
     background: var(--surface-recessed);
     backdrop-filter: none;
+  }
+
+  .try-surface-link:hover {
+    background: var(--surface-hover);
   }
 
   .try-swatch[data-preset="floating-glass"]::before,
@@ -1017,9 +1216,15 @@ kbd {
   .top-cue-icon,
   .gesture-icon-well,
   .setup-tip-icon,
-  .try-swatch,
   kbd {
     border: 1px solid CanvasText;
+  }
+
+  .try-swatch,
+  .surface-swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    box-shadow: none;
   }
 
   .top-cue {
@@ -1028,6 +1233,7 @@ kbd {
 
   .btn,
   .try-pill,
+  .surface-pill,
   .seg-option {
     background: ButtonFace;
     color: ButtonText;
@@ -1037,12 +1243,25 @@ kbd {
 
   .btn-primary,
   .try-pill[aria-checked="true"],
+  .surface-pill[aria-checked="true"],
   .seg-option[aria-checked="true"] {
     forced-color-adjust: none;
     background: Highlight;
     border: 2px solid Highlight;
     color: HighlightText;
     box-shadow: none;
+  }
+
+  .try-surface-link {
+    background: transparent;
+    color: LinkText;
+    border: 1px solid transparent;
+  }
+
+  .try-surface-link:hover,
+  .try-surface-link:focus-visible {
+    background: transparent;
+    border-color: LinkText;
   }
 
   .hero-sub,

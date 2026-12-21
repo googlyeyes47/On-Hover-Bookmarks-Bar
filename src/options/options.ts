@@ -1,21 +1,35 @@
 import HOVER_BAR_CSS from "../content/styles.shadow.css";
 import {
+  BROWSER_THEME_PRESET_MAP,
+  BROWSER_THEME_PRESETS,
   CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
+  MAX_THEME_IMPORT_BYTES,
+  matchesSizePreset,
   matchesVisualPreset,
   normalizeHostnameInput,
+  parseChromeThemeManifest,
+  SIZE_PRESETS,
   sanitizeAccentHex,
+  sanitizeOptionalHex,
   sanitizeSettings,
 } from "../shared/defaults";
 import {
   ACCENT_PRESET_OPTIONS,
   appendQueryHighlightedText,
   applyAccentTokensToElement,
+  applyMenuAccentTokensToElement,
+  applySurfaceTokensToElement,
   attachTactileTilt,
   clearNode,
+  clearSurfaceTokensFromElement,
   createMonogramIcon,
   deriveAccentTokens,
+  deriveSurfaceThemeTokens,
   el,
+  isEyeDropperSupported,
+  resolveEffectiveSurfaceTokens,
+  sampleScreenHex,
   svgIcon,
 } from "../shared/dom";
 import type {
@@ -23,6 +37,8 @@ import type {
   BgPushEvent,
   BgRequest,
   BookmarkNode,
+  BrowserThemeColors,
+  BrowserThemePresetId,
   FolderSummary,
   InitStatePayload,
   Settings,
@@ -81,6 +97,14 @@ const MOTION_STAGE_LABELS: Record<Settings["motionStyle"], string> = {
   smooth: "Smooth",
   crisp: "Crisp",
   off: "Motion Off",
+};
+
+const TEXTURE_STAGE_LABELS: Record<Settings["surfaceTexture"], string> = {
+  smooth: "Smooth",
+  "brushed-metal": "Brushed",
+  anodized: "Anodized",
+  carbon: "Carbon",
+  linen: "Linen",
 };
 
 const FALLBACK_PREVIEW_ITEMS: readonly BookmarkNode[] = [
@@ -202,7 +226,7 @@ const PREVIEW_LAYOUT_CSS = `
   position: relative;
   width: 100%;
   overflow: visible;
-  clip-path: inset(0 -48px -280px -48px);
+  clip-path: inset(0 -48px -340px -48px);
 }
 .hb-root[data-preview="true"] .hb-micro-handle {
   position: absolute;
@@ -301,11 +325,11 @@ function createPreviewFavicon(node: BookmarkNode): HTMLElement {
           return;
         }
         const canvas = document.createElement("canvas");
-        canvas.width = 32;
-        canvas.height = 32;
+        canvas.width = 48;
+        canvas.height = 48;
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.drawImage(bmp, 0, 0, 32, 32);
+          ctx.drawImage(bmp, 0, 0, 48, 48);
           clearNode(wrap);
           wrap.appendChild(canvas);
         }
@@ -417,10 +441,12 @@ function createLivePreview(
   getPrefersDark: () => boolean,
   getReducedMotion: () => boolean,
   getCurrentSettings: () => Settings,
+  getBrowserTheme: () => BrowserThemeColors | null,
 ): LivePreviewController {
   let backdrop: PreviewBackdrop = getPrefersDark() ? "dark" : "light";
   let collapsed = false;
   let previewPinned = false;
+  let menuPinned = false;
   let openFolderId: string | null = null;
   let openFolderAnchor: HTMLButtonElement | null = null;
   let revealRaf1: number | null = null;
@@ -674,6 +700,10 @@ function createLivePreview(
     }
     activePillItem = null;
     hoverPill.dataset.visible = "false";
+    hoverPill.style.setProperty("--hb-pill-x", "0px");
+    hoverPill.style.setProperty("--hb-pill-y", "0px");
+    hoverPill.style.setProperty("--hb-pill-w", "0px");
+    hoverPill.style.setProperty("--hb-pill-h", "0px");
     delete hoverPill.dataset.snap;
     delete hoverPill.dataset.pressed;
   };
@@ -790,6 +820,10 @@ function createLivePreview(
   const previewNodes = selectPreviewItems(initialItems);
   const folderBadges: HTMLElement[] = [];
   const folderButtons = new Map<string, HTMLButtonElement>();
+  let defaultMenuFolder: BookmarkNode | null = null;
+  let defaultMenuAnchor: HTMLButtonElement | null = null;
+  let syncMenuToggleBtn = () => {};
+  let syncPreviewMenuOpenAttr = () => {};
 
   const positionPreviewMenu = (anchorBtn: HTMLButtonElement) => {
     const clipRect = clipWrap.getBoundingClientRect();
@@ -800,7 +834,7 @@ function createLivePreview(
     dropdownMenu.style.setProperty("--hb-preview-menu-left", `${left}px`);
   };
 
-  const closePreviewFolder = () => {
+  const closePreviewFolder = (resetPin = true) => {
     openFolderId = null;
     openFolderAnchor = null;
     dropdownMenu.hidden = true;
@@ -808,14 +842,23 @@ function createLivePreview(
       btn.dataset.menuOpen = "false";
       btn.setAttribute("aria-expanded", "false");
     }
+    if (resetPin) {
+      menuPinned = false;
+      syncMenuToggleBtn();
+    }
+    syncPreviewMenuOpenAttr();
   };
 
-  const openPreviewFolder = (folder: BookmarkNode, anchorBtn: HTMLButtonElement) => {
-    if (openFolderId === folder.id) {
-      closePreviewFolder();
+  const openPreviewFolder = (
+    folder: BookmarkNode,
+    anchorBtn: HTMLButtonElement,
+    keepIfOpen = false,
+  ) => {
+    if (openFolderId === folder.id && !keepIfOpen) {
+      closePreviewFolder(true);
       return;
     }
-    closePreviewFolder();
+    closePreviewFolder(false);
     openFolderId = folder.id;
     openFolderAnchor = anchorBtn;
     anchorBtn.dataset.menuOpen = "true";
@@ -852,7 +895,7 @@ function createLivePreview(
           className: "hb-menu-item",
           type: "button",
           attrs: { role: "menuitem" },
-          on: { click: () => closePreviewFolder() },
+          on: { click: () => closePreviewFolder(true) },
         },
         iconWrap,
         el(
@@ -867,6 +910,7 @@ function createLivePreview(
 
     // Position dropdown accurately under the clicked folder button in both Edge & Floating layouts
     dropdownMenu.hidden = false;
+    syncPreviewMenuOpenAttr();
     positionPreviewMenu(anchorBtn);
   };
 
@@ -895,8 +939,22 @@ function createLivePreview(
         el("span", { className: "hb-item-label", text: node.title || "Folder" }),
         badge,
       );
-      folderBtn.addEventListener("click", () => openPreviewFolder(node, folderBtn));
+      folderBtn.addEventListener("click", () => {
+        if (openFolderId === node.id) {
+          closePreviewFolder(true);
+        } else {
+          openPreviewFolder(node, folderBtn, false);
+        }
+      });
       folderButtons.set(node.id, folderBtn);
+      if (
+        !defaultMenuFolder ||
+        node.id === "preview-work" ||
+        node.title.trim().toLowerCase() === "work"
+      ) {
+        defaultMenuFolder = node;
+        defaultMenuAnchor = folderBtn;
+      }
       itemsTrack.appendChild(folderBtn);
     } else {
       const bmBtn = el(
@@ -906,7 +964,11 @@ function createLivePreview(
           type: "button",
           dataset: { kind: "bookmark" },
           title: node.url ? `${node.title}\n${node.url}` : node.title,
-          on: { click: () => closePreviewFolder() },
+          on: {
+            click: () => {
+              if (!menuPinned) closePreviewFolder(true);
+            },
+          },
         },
         createPreviewFavicon(node),
         el("span", { className: "hb-item-label", text: node.title || "Bookmark" }),
@@ -935,11 +997,11 @@ function createLivePreview(
     }
   });
 
-  // Close preview dropdown when clicking outside preview host
+  // Close preview dropdown when clicking outside preview host (unless Menu toggle is pinned open)
   document.addEventListener("pointerdown", (ev) => {
-    if (!openFolderId) return;
+    if (!openFolderId || menuPinned) return;
     if (!ev.composedPath().includes(shadowHost)) {
-      closePreviewFolder();
+      closePreviewFolder(true);
     }
   });
 
@@ -1012,7 +1074,7 @@ function createLivePreview(
       collapseBtn.setAttribute("aria-expanded", "true");
       collapseBtn.textContent = "Collapse";
     }
-    closePreviewFolder();
+    closePreviewFolder(true);
     if (revealRaf1 !== null) {
       cancelAnimationFrame(revealRaf1);
       revealRaf1 = null;
@@ -1038,6 +1100,47 @@ function createLivePreview(
     });
   };
 
+  const menuToggleBtn = el(
+    "button",
+    {
+      className: "btn btn-sm preview-menu-btn",
+      type: "button",
+      title: "Pin the preview folder dropdown open while tuning theme & sizing",
+      attrs: { "aria-pressed": "false" },
+      on: {
+        click: () => {
+          if (!defaultMenuFolder || !defaultMenuAnchor) return;
+          if (menuPinned) {
+            closePreviewFolder(true);
+            return;
+          }
+          if (collapsed) {
+            collapsed = false;
+            stageWrap.hidden = false;
+            previewCard.dataset.collapsed = "false";
+            collapseBtn.setAttribute("aria-expanded", "true");
+            collapseBtn.textContent = "Collapse";
+          }
+          menuPinned = true;
+          syncMenuToggleBtn();
+          openPreviewFolder(defaultMenuFolder, defaultMenuAnchor, true);
+        },
+      },
+    },
+    svgIcon(
+      [
+        { tag: "rect", attrs: { x: "3", y: "4", width: "18", height: "16", rx: "2.5" } },
+        { tag: "line", attrs: { x1: "7", y1: "9", x2: "17", y2: "9" } },
+        { tag: "line", attrs: { x1: "7", y1: "13", x2: "14", y2: "13" } },
+      ],
+      12,
+    ),
+    "Menu",
+  );
+  syncMenuToggleBtn = () => {
+    menuToggleBtn.setAttribute("aria-pressed", menuPinned ? "true" : "false");
+  };
+
   const testRevealBtn = el(
     "button",
     {
@@ -1061,7 +1164,7 @@ function createLivePreview(
         previewCard.dataset.collapsed = collapsed ? "true" : "false";
         collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
         collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
-        if (collapsed) closePreviewFolder();
+        if (collapsed) closePreviewFolder(true);
       },
     },
   });
@@ -1070,7 +1173,7 @@ function createLivePreview(
     "section",
     {
       className: "preview-card",
-      dataset: { collapsed: "false" },
+      dataset: { collapsed: "false", menuOpen: "false" },
       attrs: { "aria-label": "Live interactive Hover Bar preview" },
     },
     el(
@@ -1082,18 +1185,51 @@ function createLivePreview(
         el("span", { className: "preview-live-dot" }),
         summaryEl,
       ),
-      el("div", { className: "preview-controls" }, backdropGroup, testRevealBtn, collapseBtn),
+      el(
+        "div",
+        { className: "preview-controls" },
+        backdropGroup,
+        menuToggleBtn,
+        testRevealBtn,
+        collapseBtn,
+      ),
     ),
     stageWrap,
   );
+  syncPreviewMenuOpenAttr = () => {
+    previewCard.dataset.menuOpen = openFolderId !== null && !dropdownMenu.hidden ? "true" : "false";
+  };
 
   const update = (s: Settings) => {
-    const isDarkBar = s.themeMode === "dark" || (s.themeMode === "auto" && getPrefersDark());
-    const accentTokens = deriveAccentTokens(s.accentPreset, s.accentCustomHex, isDarkBar);
+    const surfaceTokens = resolveEffectiveSurfaceTokens(s, getBrowserTheme(), getPrefersDark());
+    const isDarkBar = surfaceTokens
+      ? surfaceTokens.isDark
+      : s.themeMode === "dark" || (s.themeMode === "auto" && getPrefersDark());
+    if (surfaceTokens) {
+      applySurfaceTokensToElement(previewRoot, surfaceTokens, s.matchDropdownTheme);
+    } else {
+      clearSurfaceTokensFromElement(previewRoot);
+    }
+    const accentTokens = deriveAccentTokens(
+      s.accentPreset,
+      s.accentCustomHex,
+      isDarkBar,
+      surfaceTokens?.barRgbTuple,
+    );
 
     // Exact attribute parity with HoverBarUI.applyAppearance() in src/content/bar-ui.ts
     previewRoot.dataset.preview = "true";
     previewRoot.dataset.theme = isDarkBar ? "dark" : "light";
+    previewRoot.dataset.surfaceMode = surfaceTokens
+      ? s.themeSurfaceMode === "auto"
+        ? "custom"
+        : s.themeSurfaceMode
+      : "auto";
+    previewRoot.dataset.texture = s.visualStyle === "high-contrast" ? "smooth" : s.surfaceTexture;
+    previewRoot.dataset.matchDropdown = String(s.matchDropdownTheme);
+    previewRoot.dataset.deadZone = String(Boolean(surfaceTokens?.inDeadZone));
+    previewRoot.dataset.menuDeadZone = String(Boolean(surfaceTokens?.menuInDeadZone));
+    previewRoot.dataset.barInset = s.barMaxWidthPct < 100 ? "true" : "false";
     previewRoot.dataset.style = s.visualStyle;
     previewRoot.dataset.layout = s.barLayout;
     previewRoot.dataset.shadow = s.shadowPreset;
@@ -1138,13 +1274,29 @@ function createLivePreview(
     previewRoot.style.setProperty("--hb-menu-alpha", String(menuAlpha));
     previewRoot.style.setProperty("--hb-radius", `${s.cornerRadiusPx}px`);
     previewRoot.style.setProperty("--hb-border-w", s.showHairlineBorder ? "1px" : "0px");
+    previewRoot.style.setProperty("--hb-height", `${s.barHeightPx}px`);
+    previewRoot.style.setProperty("--hb-bar-max-w-pct", `${s.barMaxWidthPct}%`);
+    previewRoot.style.setProperty("--hb-bar-pad-x", `${s.barPaddingXPx}px`);
     previewRoot.style.setProperty("--hb-font-size", `${fontSize}px`);
     previewRoot.style.setProperty("--hb-line-height", `${lineHeight}px`);
     previewRoot.style.setProperty("--hb-font-size-sub", `${subFontSize}px`);
     previewRoot.style.setProperty("--hb-icon-size", `${s.iconSizePx}px`);
-    previewRoot.style.setProperty("--hb-height", `${s.barHeightPx}px`);
+    previewRoot.style.setProperty("--hb-item-pad-x", `${s.itemPaddingXPx}px`);
+    previewRoot.style.setProperty("--hb-item-gap", `${s.itemGapPx}px`);
+    previewRoot.style.setProperty("--hb-item-max-w-setting", `${s.itemMaxWidthPx}px`);
     previewRoot.style.setProperty("--hb-anim", `${s.animationMs}ms`);
     applyAccentTokensToElement(previewRoot, accentTokens, "--hb-");
+    if (surfaceTokens && s.matchDropdownTheme) {
+      const menuAccentTokens = deriveAccentTokens(
+        s.accentPreset,
+        s.accentCustomHex,
+        surfaceTokens.menuIsDark,
+        surfaceTokens.menuRgbTuple,
+      );
+      applyMenuAccentTokensToElement(previewRoot, menuAccentTokens);
+    } else {
+      applyMenuAccentTokensToElement(previewRoot, null);
+    }
 
     workspaceBtn.hidden = !s.showWorkspaceSwitcher;
     searchBtn.hidden = !s.showSearchButton;
@@ -1159,7 +1311,7 @@ function createLivePreview(
       const pillTarget = activePillItem;
       requestAnimationFrame(() => {
         if (activePillItem === pillTarget && pillTarget.isConnected) {
-          syncHoverPillToItem(pillTarget);
+          syncHoverPillToItem(pillTarget, true);
         }
       });
     }
@@ -1173,8 +1325,23 @@ function createLivePreview(
       });
     }
 
-    stageTagEl.textContent = `${DEPTH_STAGE_LABELS[s.depth3d]} · ${MOTION_STAGE_LABELS[s.motionStyle]}`;
-    summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${SHADOW_LABELS[s.shadowPreset]}`;
+    const activeTexture =
+      s.visualStyle !== "high-contrast" && s.surfaceTexture !== "smooth"
+        ? `${TEXTURE_STAGE_LABELS[s.surfaceTexture]} · `
+        : "";
+    stageTagEl.textContent = `${activeTexture}${DEPTH_STAGE_LABELS[s.depth3d]} · ${MOTION_STAGE_LABELS[s.motionStyle]}`;
+
+    const activeThemePreset =
+      s.themeSurfaceMode === "preset" ? BROWSER_THEME_PRESET_MAP.get(s.themePresetId) : undefined;
+    const themeTag =
+      s.visualStyle === "high-contrast"
+        ? SHADOW_LABELS[s.shadowPreset]
+        : activeThemePreset
+          ? activeThemePreset.name
+          : s.themeSurfaceMode === "custom"
+            ? `Custom ${sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)}`
+            : SHADOW_LABELS[s.shadowPreset];
+    summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${themeTag}`;
   };
 
   return { cardEl: previewCard, update, replayReveal };
@@ -1202,6 +1369,7 @@ async function initOptions(): Promise<void> {
   let settings: Settings;
   let initState: InitStatePayload;
   let folders: FolderSummary[];
+  let currentBrowserTheme: BrowserThemeColors | null = null;
   let confirmResetPending = false;
   let confirmResetTimer: number | null = null;
   let folderFilterText = "";
@@ -1229,6 +1397,7 @@ async function initOptions(): Promise<void> {
     const settingsRes = await sendBg<SettingsWithZoom>({ type: "GET_SETTINGS" });
     settings = sanitizeSettings(settingsRes.settings);
     initState = await sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: "" });
+    currentBrowserTheme = settingsRes.browserTheme ?? initState.browserTheme ?? null;
     folders = await sendBg<FolderSummary[]>({ type: "GET_ALL_FOLDERS" });
   } catch (err) {
     app.appendChild(
@@ -1260,9 +1429,11 @@ async function initOptions(): Promise<void> {
     () => darkMedia.matches,
     () => reducedMotionMedia.matches,
     () => settings,
+    () => currentBrowserTheme,
   );
 
   let syncAllControls = (_s: Settings, _force = false) => {};
+  let syncSizePresetChips = (_s: Settings) => {};
 
   // Serialize patches so rapid interactions never clobber each other
   const patch = (partial: Partial<Settings>, toastMsg = "Saved"): Promise<void> => {
@@ -1284,7 +1455,7 @@ async function initOptions(): Promise<void> {
     return patchQueue;
   };
 
-  // Sync UI if settings are changed externally (popup or another tab) without tearing down focus/scroll
+  // Sync UI if settings or browser theme are changed externally without tearing down focus/scroll
   chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
     if (sender.id !== chrome.runtime.id || !msg || typeof msg !== "object") return;
     const push = msg as BgPushEvent;
@@ -1296,6 +1467,9 @@ async function initOptions(): Promise<void> {
         return;
       }
       settings = next;
+      syncAllControls(settings, false);
+    } else if (push.type === "BROWSER_THEME_UPDATED") {
+      currentBrowserTheme = push.theme ?? null;
       syncAllControls(settings, false);
     }
   });
@@ -1858,6 +2032,7 @@ async function initOptions(): Promise<void> {
       const draft: Settings = { ...settings, [key]: mapped };
       preview.update(draft);
       syncPresetCards(draft);
+      syncSizePresetChips(draft);
     });
 
     // Commit persisted setting on `change`
@@ -2033,6 +2208,690 @@ async function initOptions(): Promise<void> {
   syncControlFns.push((s) => syncPresetCards(s));
   appearancePanel.appendChild(presetsCard);
 
+  // 3A-2. Match Browser Theme & Surface Material Card (v1.4 Studio)
+  const themeMatchCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Match Browser Theme & Surface Material" }),
+      el("span", { className: "card-sub", text: "Chrome swatches, eyedropper & procedural grain" }),
+    ),
+  );
+  registerCard("appearance", themeMatchCard);
+
+  // Row 1 — Browser Theme Matching Mode
+  themeMatchCard.appendChild(
+    makeSegmentedRow(
+      "appearance",
+      themeMatchCard,
+      "Browser Theme Matching",
+      "Blend the bar with your browser via auto Light/Dark, a curated theme swatch, or custom/eyedropper color.",
+      "themeSurfaceMode",
+      [
+        ["auto", "Auto Light/Dark"],
+        ["preset", "Theme Swatch"],
+        ["custom", "Custom / Eyedropper"],
+      ],
+      {
+        keywords:
+          "browser theme matching auto light dark swatch preset custom eyedropper toolbar color",
+        isDimmed: (s) => s.visualStyle === "high-contrast",
+        dynamicDesc: (s) =>
+          s.visualStyle === "high-contrast"
+            ? "Overridden while High-Contrast visual style is active."
+            : "Blend the bar with your browser via auto Light/Dark, a curated theme swatch, or custom/eyedropper color.",
+      },
+    ),
+  );
+
+  // Block 2 — 10 Curated Browser Theme Swatches (2x5 desktop / 2-col <=760px)
+  const swatchBlockLabelId = `hb-theme-swatches-${++controlCounter}`;
+  const swatchBlockLabel = el("span", {
+    id: swatchBlockLabelId,
+    className: "row-label",
+    text: "Browser Theme Swatches",
+  });
+  const swatchBlockDesc = el("span", {
+    className: "row-desc",
+    text: "One-click Chrome & brushed aluminum palettes with paired procedural textures.",
+  });
+  const themeSwatchGrid = el("div", {
+    className: "theme-swatch-grid",
+    attrs: { role: "radiogroup", "aria-labelledby": swatchBlockLabelId },
+  });
+  const themeChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
+
+  for (let i = 0; i < BROWSER_THEME_PRESETS.length; i++) {
+    const swatch = BROWSER_THEME_PRESETS[i];
+    if (!swatch) continue;
+
+    const previewSwatch = el(
+      "div",
+      {
+        className: "theme-chip-preview",
+        dataset: { texture: swatch.surfaceTexture },
+        attrs: { "aria-hidden": "true" },
+      },
+      el(
+        "span",
+        { className: "theme-chip-dots" },
+        el("span", { className: "theme-chip-dot" }),
+        el("span", { className: "theme-chip-dot-wide" }),
+        el("span", { className: "theme-chip-dot" }),
+      ),
+      el("span", { className: "theme-chip-menu-lip" }),
+    );
+
+    const chipBtn = el(
+      "button",
+      {
+        className: "theme-chip",
+        type: "button",
+        dataset: {
+          themeId: swatch.id,
+          texture: swatch.surfaceTexture,
+          dark: swatch.isDark ? "true" : "false",
+        },
+        attrs: {
+          role: "radio",
+          "aria-checked": "false",
+          tabindex: i === 0 ? "0" : "-1",
+        },
+        on: {
+          click: () => {
+            void patch(
+              {
+                themeSurfaceMode: "preset",
+                themePresetId: swatch.id,
+                surfaceTexture: swatch.surfaceTexture,
+              },
+              `Matched "${swatch.name}" theme`,
+            );
+          },
+        },
+      },
+      el(
+        "span",
+        { className: "theme-chip-check", attrs: { "aria-hidden": "true" } },
+        makeCheckSvg(10),
+      ),
+      previewSwatch,
+      el("span", { className: "theme-chip-name", text: swatch.name }),
+      el("span", { className: "theme-chip-tag", text: swatch.tagline }),
+    );
+    chipBtn.style.setProperty("--chip-bar", swatch.barHex);
+    chipBtn.style.setProperty("--chip-menu", swatch.menuHex);
+
+    chipBtn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % BROWSER_THEME_PRESETS.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + BROWSER_THEME_PRESETS.length) % BROWSER_THEME_PRESETS.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = BROWSER_THEME_PRESETS.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextSwatch = BROWSER_THEME_PRESETS[nextIdx];
+        if (nextSwatch) {
+          void patch(
+            {
+              themeSurfaceMode: "preset",
+              themePresetId: nextSwatch.id,
+              surfaceTexture: nextSwatch.surfaceTexture,
+            },
+            `Matched "${nextSwatch.name}" theme`,
+          );
+          themeChipBtns.get(nextSwatch.id)?.focus();
+        }
+      }
+    });
+
+    themeChipBtns.set(swatch.id, chipBtn);
+    themeSwatchGrid.appendChild(chipBtn);
+  }
+
+  const swatchBlockRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, swatchBlockLabel, swatchBlockDesc),
+    themeSwatchGrid,
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: themeMatchCard,
+    rowEl: swatchBlockRow,
+    labelEl: swatchBlockLabel,
+    originalLabel: "Browser Theme Swatches",
+    descEl: swatchBlockDesc,
+    originalDesc: "One-click Chrome & brushed aluminum palettes with paired procedural textures.",
+    keywords:
+      `browser theme swatches palette ${BROWSER_THEME_PRESETS.map((p) => `${p.name} ${p.tagline} ${p.surfaceTexture}`).join(" ")}`.toLowerCase(),
+  });
+  syncControlFns.push((s) => {
+    swatchBlockRow.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
+    let anyChecked = false;
+    for (const swatch of BROWSER_THEME_PRESETS) {
+      const btn = themeChipBtns.get(swatch.id);
+      if (!btn) continue;
+      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === swatch.id;
+      if (checked) anyChecked = true;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anyChecked) {
+      const first = BROWSER_THEME_PRESETS[0];
+      const firstBtn = first ? themeChipBtns.get(first.id) : undefined;
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+  });
+  themeMatchCard.appendChild(swatchBlockRow);
+
+  // Block 3 — Toolbar Eyedropper, Chrome Theme manifest.json Importer & Custom Colors
+  const barColorInput = el("input", {
+    type: "color",
+    attrs: { "aria-label": "Custom bar base color picker" },
+  }) as HTMLInputElement;
+  barColorInput.value = sanitizeAccentHex(settings.customBarHex, DEFAULT_SETTINGS.customBarHex);
+
+  const barColorWell = el(
+    "label",
+    {
+      className: "color-well",
+      title: "Choose custom bar base color",
+      dataset: { active: settings.themeSurfaceMode === "custom" ? "true" : "false" },
+    },
+    barColorInput,
+  );
+
+  const barHexInput = el("input", {
+    className: "hex-input",
+    type: "text",
+    attrs: {
+      maxlength: "7",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "#d2d6dc",
+      "aria-label": "Custom bar base hex code",
+    },
+  }) as HTMLInputElement;
+  barHexInput.value = sanitizeAccentHex(settings.customBarHex, DEFAULT_SETTINGS.customBarHex);
+
+  const textColorInput = el("input", {
+    type: "color",
+    attrs: { "aria-label": "Custom bar text color picker" },
+  }) as HTMLInputElement;
+  const textColorWell = el(
+    "label",
+    {
+      className: "color-well",
+      title: "Choose custom text color",
+      dataset: { active: settings.customTextHex ? "true" : "false" },
+    },
+    textColorInput,
+  );
+  const textAutoBtn = el("button", {
+    className: "chip-toggle chip-toggle-sm",
+    type: "button",
+    text: "Auto",
+    title: "Automatically compute WCAG AAA text contrast from bar color",
+    attrs: { "aria-pressed": settings.customTextHex === "" ? "true" : "false" },
+  });
+
+  const surfaceContrastBadge = el("span", {
+    className: "contrast-badge",
+    attrs: { "aria-live": "polite" },
+  });
+
+  const menuColorInput = el("input", {
+    type: "color",
+    attrs: { "aria-label": "Custom dropdown menu color picker" },
+  }) as HTMLInputElement;
+  const menuColorWell = el(
+    "label",
+    {
+      className: "color-well",
+      title: "Choose custom dropdown menu color",
+      dataset: { active: settings.customMenuHex ? "true" : "false" },
+    },
+    menuColorInput,
+  );
+  const menuAutoBtn = el("button", {
+    className: "chip-toggle chip-toggle-sm",
+    type: "button",
+    text: "Auto",
+    title: "Automatically derive elevated dropdown surface from bar color",
+    attrs: { "aria-pressed": settings.customMenuHex === "" ? "true" : "false" },
+  });
+
+  const computePanelSurfaceTokens = (s: Settings) => {
+    const resolved = resolveEffectiveSurfaceTokens(s, currentBrowserTheme, darkMedia.matches);
+    if (resolved) return resolved;
+    const fallbackDark = s.themeMode === "dark" || (s.themeMode === "auto" && darkMedia.matches);
+    return deriveSurfaceThemeTokens(s.customBarHex, s.customMenuHex, s.customTextHex, fallbackDark);
+  };
+
+  const getEffectiveBaseBarHex = (s: Settings): string => {
+    if (s.themeSurfaceMode === "preset") {
+      const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
+      if (preset) return preset.barHex;
+    }
+    return sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex);
+  };
+
+  const syncSurfaceColorIndicators = (s: Settings, force = false) => {
+    const tokens = computePanelSurfaceTokens(s);
+    const barHex = getEffectiveBaseBarHex(s);
+    const customText = sanitizeOptionalHex(s.customTextHex);
+    const customMenu = sanitizeOptionalHex(s.customMenuHex);
+
+    barColorWell.dataset.active = s.themeSurfaceMode === "custom" ? "true" : "false";
+    if (force || document.activeElement !== barColorInput) {
+      barColorInput.value = barHex;
+    }
+    if (force || document.activeElement !== barHexInput) {
+      barHexInput.value = barHex;
+    }
+
+    const isTextAuto = customText === "";
+    textAutoBtn.setAttribute("aria-pressed", isTextAuto ? "true" : "false");
+    textColorWell.dataset.active = !isTextAuto ? "true" : "false";
+    if (force || document.activeElement !== textColorInput) {
+      textColorInput.value = isTextAuto ? tokens.text : customText;
+    }
+
+    const isMenuAuto = customMenu === "";
+    menuAutoBtn.setAttribute("aria-pressed", isMenuAuto ? "true" : "false");
+    menuColorWell.dataset.active = !isMenuAuto ? "true" : "false";
+    if (force || document.activeElement !== menuColorInput) {
+      menuColorInput.value = isMenuAuto ? tokens.menuBg : customMenu;
+    }
+
+    const ratio = tokens.barTextContrast;
+    const grade = ratio >= 7.0 ? "AAA" : "AA";
+    surfaceContrastBadge.textContent = tokens.textAutoAdjusted
+      ? `${grade} ${ratio.toFixed(1)}:1 · Auto-adjusted`
+      : `${grade} ${ratio.toFixed(1)}:1`;
+    surfaceContrastBadge.title = `Bar text contrast: ${tokens.barTextContrast.toFixed(1)}:1 · Menu text contrast: ${tokens.menuTextContrast.toFixed(1)}:1${tokens.textAutoAdjusted ? " (custom text color auto-adjusted to meet WCAG contrast)" : ""}`;
+  };
+
+  // Button 1: Pick from Chrome Toolbar (Native EyeDropper with AbortController + fallback)
+  let activeEyeDropperCtrl: AbortController | null = null;
+  window.addEventListener("pagehide", () => {
+    if (activeEyeDropperCtrl) {
+      activeEyeDropperCtrl.abort();
+      activeEyeDropperCtrl = null;
+    }
+  });
+
+  const eyedropperBtn = el(
+    "button",
+    {
+      className: "btn btn-primary",
+      type: "button",
+      title: isEyeDropperSupported()
+        ? "Sample any color directly from Chrome's toolbar"
+        : "Choose a custom toolbar color",
+    },
+    svgIcon(
+      [
+        {
+          attrs: {
+            d: "M19.5 4.5a2.12 2.12 0 0 0-3 0l-2.6 2.6-1.4-1.4-1.4 1.4 1.4 1.4-7.2 7.2a2 2 0 0 0-.5.9l-.8 3.4 3.4-.8a2 2 0 0 0 .9-.5l7.2-7.2 1.4 1.4 1.4-1.4-1.4-1.4 2.6-2.6a2.12 2.12 0 0 0 0-3z",
+          },
+        },
+      ],
+      14,
+    ),
+    "Pick from Chrome Toolbar",
+  );
+
+  eyedropperBtn.addEventListener("click", () => {
+    if (!isEyeDropperSupported()) {
+      barColorInput.click();
+      return;
+    }
+    if (activeEyeDropperCtrl) return;
+    const controller = new AbortController();
+    activeEyeDropperCtrl = controller;
+    eyedropperBtn.disabled = true;
+    eyedropperBtn.setAttribute("aria-busy", "true");
+    // Invoke synchronously inside the user-gesture click handler before any await
+    const samplePromise = sampleScreenHex(controller.signal);
+    void samplePromise
+      .then((res) => {
+        if (res.status === "ok") {
+          void patch(
+            {
+              themeSurfaceMode: "custom",
+              customBarHex: res.hex,
+              customMenuHex: "",
+              customTextHex: "",
+            },
+            `Sampled toolbar color ${res.hex}`,
+          );
+        } else if (res.status === "error" || res.status === "unsupported") {
+          flash("Color picker unavailable");
+        }
+        // On status === "aborted", restore silently without an error toast
+      })
+      .finally(() => {
+        if (activeEyeDropperCtrl === controller) {
+          activeEyeDropperCtrl = null;
+        }
+        eyedropperBtn.disabled = false;
+        eyedropperBtn.removeAttribute("aria-busy");
+      });
+  });
+
+  // Button 2: Import Chrome Theme… (local-only manifest.json parser)
+  const themeImportInput = el("input", {
+    type: "file",
+    attrs: { accept: ".json,application/json", hidden: "" },
+  }) as HTMLInputElement;
+
+  themeImportInput.addEventListener("change", async () => {
+    const file = themeImportInput.files?.[0];
+    themeImportInput.value = "";
+    if (!file) return;
+    if (file.size > MAX_THEME_IMPORT_BYTES) {
+      flash("Theme file exceeds the 256 KB size limit.");
+      return;
+    }
+    try {
+      const text = await file.text();
+      const res = parseChromeThemeManifest(text);
+      if ("error" in res) {
+        flash(res.error);
+        return;
+      }
+      const toastMsg =
+        res.warnings.length > 0
+          ? `Imported "${res.name}" (${res.barHex}) — ${res.warnings[0]}`
+          : `Imported "${res.name}" (${res.barHex})`;
+      void patch(
+        {
+          themeSurfaceMode: "custom",
+          customBarHex: res.barHex,
+          customMenuHex: res.menuHex,
+          customTextHex: res.textHex,
+          surfaceTexture: res.suggestedTexture,
+        },
+        toastMsg,
+      );
+    } catch {
+      flash("Could not read theme manifest.json file.");
+    }
+  });
+
+  const importThemeBtn = el(
+    "button",
+    {
+      className: "btn",
+      type: "button",
+      title: "Import colors from a Chrome theme manifest.json file (parsed 100% locally)",
+      on: { click: () => themeImportInput.click() },
+    },
+    svgIcon(
+      [
+        { attrs: { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" } },
+        { tag: "polyline", attrs: { points: "17 8 12 3 7 8" } },
+        { tag: "line", attrs: { x1: "12", y1: "3", x2: "12", y2: "15" } },
+      ],
+      14,
+    ),
+    "Import Chrome Theme…",
+  );
+
+  // Live 60fps scrubbing & persistence for Bar Base, Text, and Dropdown colors
+  barColorInput.addEventListener("input", () => {
+    const hex = sanitizeAccentHex(barColorInput.value, DEFAULT_SETTINGS.customBarHex);
+    barHexInput.value = hex;
+    const draft: Settings = { ...settings, themeSurfaceMode: "custom", customBarHex: hex };
+    preview.update(draft);
+    syncSurfaceColorIndicators(draft, false);
+  });
+  barColorInput.addEventListener("change", () => {
+    const hex = sanitizeAccentHex(barColorInput.value, DEFAULT_SETTINGS.customBarHex);
+    void patch({ themeSurfaceMode: "custom", customBarHex: hex }, "Custom bar color saved");
+  });
+
+  const commitBarHex = () => {
+    const raw = barHexInput.value.trim();
+    const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+    const valid = sanitizeAccentHex(withHash, "");
+    if (!valid) {
+      barHexInput.value = sanitizeAccentHex(settings.customBarHex, DEFAULT_SETTINGS.customBarHex);
+      flash("Enter a valid hex color (e.g., #d2d6dc)");
+      return;
+    }
+    barHexInput.value = valid;
+    barColorInput.value = valid;
+    void patch({ themeSurfaceMode: "custom", customBarHex: valid }, "Custom bar color saved");
+  };
+  barHexInput.addEventListener("input", () => {
+    const raw = barHexInput.value.trim();
+    const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+    const valid = sanitizeAccentHex(withHash, "");
+    if (valid) {
+      barColorInput.value = valid;
+      const draft: Settings = { ...settings, themeSurfaceMode: "custom", customBarHex: valid };
+      preview.update(draft);
+      syncSurfaceColorIndicators(draft, false);
+    }
+  });
+  barHexInput.addEventListener("change", commitBarHex);
+  barHexInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      commitBarHex();
+    }
+  });
+
+  textAutoBtn.addEventListener("click", () => {
+    const baseBarHex = getEffectiveBaseBarHex(settings);
+    if (settings.customTextHex === "") {
+      const derivedText = computePanelSurfaceTokens(settings).text;
+      void patch(
+        { themeSurfaceMode: "custom", customBarHex: baseBarHex, customTextHex: derivedText },
+        "Switched to custom text color",
+      );
+    } else {
+      void patch(
+        { themeSurfaceMode: "custom", customBarHex: baseBarHex, customTextHex: "" },
+        "Text color set to Auto",
+      );
+    }
+  });
+  textColorInput.addEventListener("input", () => {
+    const hex = sanitizeAccentHex(textColorInput.value, "#1f1f1f");
+    const baseBarHex = getEffectiveBaseBarHex(settings);
+    const draft: Settings = {
+      ...settings,
+      themeSurfaceMode: "custom",
+      customBarHex: baseBarHex,
+      customTextHex: hex,
+    };
+    preview.update(draft);
+    syncSurfaceColorIndicators(draft, false);
+  });
+  textColorInput.addEventListener("change", () => {
+    const hex = sanitizeAccentHex(textColorInput.value, "#1f1f1f");
+    const baseBarHex = getEffectiveBaseBarHex(settings);
+    void patch(
+      { themeSurfaceMode: "custom", customBarHex: baseBarHex, customTextHex: hex },
+      "Custom text color saved",
+    );
+  });
+
+  menuAutoBtn.addEventListener("click", () => {
+    const baseBarHex = getEffectiveBaseBarHex(settings);
+    if (settings.customMenuHex === "") {
+      const derivedMenu = computePanelSurfaceTokens(settings).menuBg;
+      void patch(
+        { themeSurfaceMode: "custom", customBarHex: baseBarHex, customMenuHex: derivedMenu },
+        "Switched to custom dropdown color",
+      );
+    } else {
+      void patch(
+        { themeSurfaceMode: "custom", customBarHex: baseBarHex, customMenuHex: "" },
+        "Dropdown color set to Auto",
+      );
+    }
+  });
+  menuColorInput.addEventListener("input", () => {
+    const hex = sanitizeAccentHex(menuColorInput.value, "#ffffff");
+    const baseBarHex = getEffectiveBaseBarHex(settings);
+    const draft: Settings = {
+      ...settings,
+      themeSurfaceMode: "custom",
+      customBarHex: baseBarHex,
+      customMenuHex: hex,
+    };
+    preview.update(draft);
+    syncSurfaceColorIndicators(draft, false);
+  });
+  menuColorInput.addEventListener("change", () => {
+    const hex = sanitizeAccentHex(menuColorInput.value, "#ffffff");
+    const baseBarHex = getEffectiveBaseBarHex(settings);
+    void patch(
+      { themeSurfaceMode: "custom", customBarHex: baseBarHex, customMenuHex: hex },
+      "Custom dropdown color saved",
+    );
+  });
+
+  const menuColorField = el(
+    "div",
+    { className: "theme-color-field" },
+    el("span", { className: "theme-color-label", text: "Dropdown Color" }),
+    el("div", { className: "theme-color-row" }, menuAutoBtn, menuColorWell),
+  );
+
+  const customThemePanel = el(
+    "div",
+    { className: "theme-custom-panel" },
+    el(
+      "div",
+      { className: "theme-custom-actions" },
+      eyedropperBtn,
+      importThemeBtn,
+      themeImportInput,
+    ),
+    el(
+      "div",
+      { className: "theme-color-grid" },
+      el(
+        "div",
+        { className: "theme-color-field" },
+        el("span", { className: "theme-color-label", text: "Bar Base Color" }),
+        el("div", { className: "theme-color-row" }, barColorWell, barHexInput),
+      ),
+      el(
+        "div",
+        { className: "theme-color-field" },
+        el("span", { className: "theme-color-label", text: "Text Color" }),
+        el(
+          "div",
+          { className: "theme-color-row" },
+          textAutoBtn,
+          textColorWell,
+          surfaceContrastBadge,
+        ),
+      ),
+      menuColorField,
+    ),
+  );
+
+  const customBlockLabel = el("span", {
+    className: "row-label",
+    text: "Toolbar Eyedropper, Chrome Theme Import & Custom Colors",
+  });
+  const customBlockDesc = el("span", {
+    className: "row-desc",
+    text: "Sample any pixel from Chrome's toolbar, import a Chrome theme manifest.json, or fine-tune bar, text, and dropdown colors.",
+  });
+  const customBlockRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, customBlockLabel, customBlockDesc),
+    customThemePanel,
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: themeMatchCard,
+    rowEl: customBlockRow,
+    labelEl: customBlockLabel,
+    originalLabel: "Toolbar Eyedropper, Chrome Theme Import & Custom Colors",
+    descEl: customBlockDesc,
+    originalDesc:
+      "Sample any pixel from Chrome's toolbar, import a Chrome theme manifest.json, or fine-tune bar, text, and dropdown colors.",
+    keywords:
+      "eyedropper pick chrome toolbar color sampler import manifest.json custom bar hex text dropdown wcag contrast",
+  });
+  syncControlFns.push((s, force) => {
+    customBlockRow.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
+    menuColorField.dataset.dimmed = !s.matchDropdownTheme ? "true" : "false";
+    syncSurfaceColorIndicators(s, force);
+  });
+  themeMatchCard.appendChild(customBlockRow);
+
+  // Row 4 — Surface Material Texture
+  themeMatchCard.appendChild(
+    makeSegmentedRow(
+      "appearance",
+      themeMatchCard,
+      "Surface Material Texture",
+      "Layer a pure-CSS procedural finish such as brushed aluminum, anodized matte, carbon, or linen.",
+      "surfaceTexture",
+      [
+        ["smooth", "Smooth"],
+        ["brushed-metal", "Brushed Metal"],
+        ["anodized", "Anodized"],
+        ["carbon", "Carbon"],
+        ["linen", "Linen"],
+      ],
+      {
+        keywords:
+          "surface material texture smooth brushed metal aluminum titanium anodized matte carbon fiber linen fabric grain",
+        isDimmed: (s) => s.visualStyle === "high-contrast",
+        dynamicDesc: (s) =>
+          s.visualStyle === "high-contrast"
+            ? "Disabled while High-Contrast visual style is active."
+            : "Layer a pure-CSS procedural finish such as brushed aluminum, anodized matte, carbon, or linen.",
+      },
+    ),
+  );
+
+  // Row 5 — Match Dropdown Menus & Dialogs
+  themeMatchCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      themeMatchCard,
+      "Match Dropdown Menus & Dialogs",
+      "Extend your matched browser theme palette to folder menus, search results, and dialogs.",
+      "matchDropdownTheme",
+      {
+        keywords: "match dropdown menus dialogs folder popup theme surface",
+        isDimmed: (s) =>
+          s.visualStyle === "high-contrast" ||
+          (s.themeSurfaceMode === "auto" && !currentBrowserTheme && s.surfaceTexture === "smooth"),
+        dynamicDesc: (s) =>
+          s.visualStyle === "high-contrast"
+            ? "Overridden while High-Contrast visual style is active."
+            : s.themeSurfaceMode === "auto" && !currentBrowserTheme && s.surfaceTexture === "smooth"
+              ? "Applies when a Browser Theme swatch, custom color, or surface texture is active."
+              : "Extend your matched browser theme palette and surface material to folder menus, search results, and dialogs.",
+      },
+    ),
+  );
+
+  appearancePanel.appendChild(themeMatchCard);
+
   // 3B. Layout, Surface & Shadows Card
   const surfaceCard = el(
     "section",
@@ -2086,7 +2945,14 @@ async function initOptions(): Promise<void> {
         ["light", "Light"],
         ["dark", "Dark"],
       ],
-      { keywords: "color scheme dark mode light mode follow system" },
+      {
+        keywords: "color scheme dark mode light mode follow system",
+        isDimmed: (s) => s.themeSurfaceMode !== "auto",
+        dynamicDesc: (s) =>
+          s.themeSurfaceMode !== "auto"
+            ? "Polarity is driven automatically by your selected Browser Theme swatch or custom color."
+            : "Follow system Light/Dark preference or lock to a specific theme.",
+      },
     ),
   );
   surfaceCard.appendChild(
@@ -2227,13 +3093,12 @@ async function initOptions(): Promise<void> {
     attrs: { "aria-live": "polite" },
   });
 
-  const updateContrastBadge = (
-    preset: AccentPreset,
-    customHex: string,
-    themeMode: Settings["themeMode"] = settings.themeMode,
-  ) => {
-    const isDark = themeMode === "dark" || (themeMode === "auto" && darkMedia.matches);
-    const tokens = deriveAccentTokens(preset, customHex, isDark);
+  const updateContrastBadge = (preset: AccentPreset, customHex: string, s: Settings = settings) => {
+    const surfaceTokens = resolveEffectiveSurfaceTokens(s, currentBrowserTheme, darkMedia.matches);
+    const isDark = surfaceTokens
+      ? surfaceTokens.isDark
+      : s.themeMode === "dark" || (s.themeMode === "auto" && darkMedia.matches);
+    const tokens = deriveAccentTokens(preset, customHex, isDark, surfaceTokens?.barRgbTuple);
     const minRatio = Math.min(tokens.fgContrast, tokens.textContrast);
     const grade = minRatio >= 7.0 ? "AAA" : "AA";
     contrastBadge.textContent = `${grade} ${minRatio.toFixed(1)}:1`;
@@ -2251,7 +3116,7 @@ async function initOptions(): Promise<void> {
     const draft: Settings = { ...settings, accentPreset: "custom", accentCustomHex: hex };
     syncPageAccent(draft);
     preview.update(draft);
-    updateContrastBadge("custom", hex, draft.themeMode);
+    updateContrastBadge("custom", hex, draft);
   });
 
   colorInput.addEventListener("change", () => {
@@ -2282,7 +3147,7 @@ async function initOptions(): Promise<void> {
       const draft: Settings = { ...settings, accentPreset: "custom", accentCustomHex: valid };
       syncPageAccent(draft);
       preview.update(draft);
-      updateContrastBadge("custom", valid, draft.themeMode);
+      updateContrastBadge("custom", valid, draft);
     }
   });
   hexInput.addEventListener("change", commitHexInput);
@@ -2343,7 +3208,7 @@ async function initOptions(): Promise<void> {
     if (force || document.activeElement !== hexInput) {
       hexInput.value = cleanHex;
     }
-    updateContrastBadge(s.accentPreset, cleanHex, s.themeMode);
+    updateContrastBadge(s.accentPreset, cleanHex, s);
   });
 
   accentGlassCard.appendChild(accentRow);
@@ -2413,18 +3278,118 @@ async function initOptions(): Promise<void> {
   );
   appearancePanel.appendChild(accentGlassCard);
 
-  // 3D. Density, Alignment & Sizing Card
+  // 3D. Bookmark Bar & Item Sizing Card (v1.4 Complete Sizing & Spacing Studio)
   const sizingCard = el(
     "section",
     { className: "card" },
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Density, Alignment & Sizing" }),
-      el("span", { className: "card-sub", text: "Fine-tune proportions & motion" }),
+      el("h2", { text: "Bookmark Bar & Item Sizing" }),
+      el("span", { className: "card-sub", text: "Scale bar dimensions, labels, icons & spacing" }),
     ),
   );
   registerCard("appearance", sizingCard);
+
+  // Quick Size Presets (4-chip radiogroup synced live on sliders & syncControlFns)
+  const sizePresetsLabelId = `hb-size-presets-${++controlCounter}`;
+  const sizePresetsLabel = el("span", {
+    id: sizePresetsLabelId,
+    className: "row-label",
+    text: "Quick Size Presets",
+  });
+  const sizePresetsDesc = el("span", {
+    className: "row-desc",
+    text: "Scale bar height, typography, icon dimensions, padding, and item spacing in one click.",
+  });
+  const sizePresetGrid = el("div", {
+    className: "size-preset-grid",
+    attrs: { role: "radiogroup", "aria-labelledby": sizePresetsLabelId },
+  });
+  const sizePresetBtns = new Map<string, HTMLButtonElement>();
+
+  syncSizePresetChips = (s: Settings) => {
+    let anyChecked = false;
+    for (const preset of SIZE_PRESETS) {
+      const btn = sizePresetBtns.get(preset.id);
+      if (!btn) continue;
+      const checked = matchesSizePreset(s, preset);
+      if (checked) anyChecked = true;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anyChecked) {
+      const first = SIZE_PRESETS[0];
+      const firstBtn = first ? sizePresetBtns.get(first.id) : undefined;
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+  };
+
+  for (let i = 0; i < SIZE_PRESETS.length; i++) {
+    const preset = SIZE_PRESETS[i];
+    if (!preset) continue;
+    const btn = el(
+      "button",
+      {
+        className: "size-preset-chip",
+        type: "button",
+        attrs: { role: "radio", "aria-checked": "false", tabindex: i === 0 ? "0" : "-1" },
+        on: {
+          click: () => {
+            void patch(preset.patch, `Applied "${preset.name}" size preset`);
+          },
+        },
+      },
+      el("span", { className: "size-preset-name", text: preset.name }),
+      el("span", { className: "size-preset-tag", text: preset.tagline }),
+    );
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % SIZE_PRESETS.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + SIZE_PRESETS.length) % SIZE_PRESETS.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = SIZE_PRESETS.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextPreset = SIZE_PRESETS[nextIdx];
+        if (nextPreset) {
+          void patch(nextPreset.patch, `Applied "${nextPreset.name}" size preset`);
+          sizePresetBtns.get(nextPreset.id)?.focus();
+        }
+      }
+    });
+    sizePresetBtns.set(preset.id, btn);
+    sizePresetGrid.appendChild(btn);
+  }
+
+  const sizePresetsRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, sizePresetsLabel, sizePresetsDesc),
+    sizePresetGrid,
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: sizingCard,
+    rowEl: sizePresetsRow,
+    labelEl: sizePresetsLabel,
+    originalLabel: "Quick Size Presets",
+    descEl: sizePresetsDesc,
+    originalDesc:
+      "Scale bar height, typography, icon dimensions, padding, and item spacing in one click.",
+    keywords:
+      "quick size presets compact standard comfortable large scale height padding spacing gap",
+  });
+  syncControlFns.push((s) => syncSizePresetChips(s));
+  sizingCard.appendChild(sizePresetsRow);
+
+  // Group 1: Layout & Density
+  sizingCard.appendChild(el("div", { className: "group-label", text: "Layout & Density" }));
   sizingCard.appendChild(
     makeSelectRow(
       "appearance",
@@ -2470,6 +3435,9 @@ async function initOptions(): Promise<void> {
       { keywords: "overflow scroll wheel menu chevron" },
     ),
   );
+
+  // Group 2: Bar Size
+  sizingCard.appendChild(el("div", { className: "group-label", text: "Bar Size" }));
   sizingCard.appendChild(
     makeRangeRow(
       "appearance",
@@ -2477,25 +3445,56 @@ async function initOptions(): Promise<void> {
       "Bar Height",
       "Vertical thickness of the bookmarks bar.",
       "barHeightPx",
-      28,
-      44,
+      24,
+      56,
       1,
       "px",
-      { keywords: "height thickness size" },
+      { keywords: "bar height thickness vertical size" },
     ),
   );
   sizingCard.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
-      "Font Size",
-      "Label typography size for bookmark titles and menus.",
-      "fontSizePx",
-      11,
-      15,
+      "Bar Width",
+      "Maximum horizontal width of the bar relative to the viewport.",
+      "barMaxWidthPct",
+      50,
+      100,
+      1,
+      "%",
+      { keywords: "bar width max width percentage inset narrow" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Bar Edge Padding",
+      "Horizontal inner padding along the left and right ends of the bar.",
+      "barPaddingXPx",
+      4,
+      24,
       1,
       "px",
-      { keywords: "font text typography size" },
+      { keywords: "bar padding edge margin horizontal spacing" },
+    ),
+  );
+
+  // Group 3: Bookmark Size
+  sizingCard.appendChild(el("div", { className: "group-label", text: "Bookmark Size" }));
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Font Size",
+      "Label typography size for bookmark titles and dropdown menus.",
+      "fontSizePx",
+      10,
+      18,
+      1,
+      "px",
+      { keywords: "font text typography label size" },
     ),
   );
   sizingCard.appendChild(
@@ -2503,13 +3502,65 @@ async function initOptions(): Promise<void> {
       "appearance",
       sizingCard,
       "Icon Size",
-      "Favicon and folder icon dimensions inside the bar.",
+      "Favicon and folder icon dimensions inside the bar and menus.",
       "iconSizePx",
-      14,
+      12,
+      24,
+      1,
+      "px",
+      { keywords: "favicon icon size dimensions" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Bookmark Padding",
+      "Horizontal inner padding inside each bookmark and folder button.",
+      "itemPaddingXPx",
+      2,
+      18,
+      1,
+      "px",
+      { keywords: "bookmark item padding horizontal cushion touch target" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Max Bookmark Width",
+      "Maximum width of each bookmark title before truncating with an ellipsis.",
+      "itemMaxWidthPx",
+      80,
+      320,
+      4,
+      "px",
+      {
+        keywords: "bookmark max width label truncate length title",
+        isDimmed: (s) => s.density === "icon-only",
+        dynamicDesc: (s) =>
+          s.density === "icon-only"
+            ? "Not used while Bookmark Density is set to Icon-Only."
+            : "Maximum width of each bookmark title before truncating with an ellipsis.",
+      },
+    ),
+  );
+
+  // Group 4: Spacing & Motion
+  sizingCard.appendChild(el("div", { className: "group-label", text: "Spacing & Motion" }));
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Spacing Between Bookmarks",
+      "Horizontal gap separating adjacent bookmarks and folders.",
+      "itemGapPx",
+      0,
       20,
       1,
       "px",
-      { keywords: "favicon icon size" },
+      { keywords: "spacing gap between bookmarks items distance separation" },
     ),
   );
   sizingCard.appendChild(
@@ -3558,7 +4609,7 @@ async function initOptions(): Promise<void> {
         : `Showing ${matchCount} matching settings across ${visiblePanels.size} section${visiblePanels.size === 1 ? "" : "s"}`;
 
     if (matchCount === 0) {
-      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "shadow", "glass", "pin", "accent", or "workspace".`;
+      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "brushed", "eyedropper", "spacing", "shadow", "glass", or "workspace".`;
       filterEmptyEl.hidden = false;
     } else {
       filterEmptyEl.hidden = true;

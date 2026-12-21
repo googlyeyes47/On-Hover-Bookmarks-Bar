@@ -1,4 +1,5 @@
 import {
+  BROWSER_THEME_PRESET_MAP,
   CURATED_VISUAL_PRESETS,
   type CuratedVisualPreset,
   DEFAULT_SETTINGS,
@@ -15,10 +16,13 @@ import {
 import type {
   BgPushEvent,
   BgRequest,
+  BrowserThemePresetId,
   Depth3DMode,
   MotionStyle,
   Settings,
   SettingsWithZoom,
+  SurfaceTexture,
+  ThemeSurfaceMode,
 } from "../shared/types";
 
 interface RadioOption<V extends string> {
@@ -52,6 +56,87 @@ const MOTION_CHIP_LABELS: Record<MotionStyle, string> = {
   off: "Motion Off",
 };
 
+type SurfaceQuickId = "auto" | "brushed-chrome" | "brushed-titanium" | "midnight-carbon";
+
+interface SurfaceQuickPatch {
+  themeSurfaceMode: ThemeSurfaceMode;
+  surfaceTexture: SurfaceTexture;
+  themePresetId?: BrowserThemePresetId;
+  matchDropdownTheme?: boolean;
+}
+
+interface SurfaceQuickOption {
+  id: SurfaceQuickId;
+  label: string;
+  title: string;
+  patch: SurfaceQuickPatch;
+  matches: (settings: Settings) => boolean;
+}
+
+function surfacePresetTitle(id: BrowserThemePresetId, fallback: string): string {
+  const preset = BROWSER_THEME_PRESET_MAP.get(id);
+  return preset ? `${preset.name} — ${preset.tagline}` : fallback;
+}
+
+const SURFACE_QUICK_OPTIONS: readonly SurfaceQuickOption[] = [
+  {
+    id: "auto",
+    label: "Auto Light/Dark",
+    title: "Auto Light/Dark — Match your browser light or dark theme automatically",
+    patch: {
+      themeSurfaceMode: "auto",
+      surfaceTexture: "smooth",
+    },
+    matches: (settings) =>
+      settings.themeSurfaceMode === "auto" && settings.surfaceTexture === "smooth",
+  },
+  {
+    id: "brushed-chrome",
+    label: "Brushed Chrome",
+    title: surfacePresetTitle("brushed-chrome", "Brushed Chrome — Machined silver aluminum"),
+    patch: {
+      themeSurfaceMode: "preset",
+      themePresetId: "brushed-chrome",
+      surfaceTexture: "brushed-metal",
+      matchDropdownTheme: true,
+    },
+    matches: (settings) =>
+      settings.themeSurfaceMode === "preset" &&
+      settings.themePresetId === "brushed-chrome" &&
+      settings.surfaceTexture === "brushed-metal",
+  },
+  {
+    id: "brushed-titanium",
+    label: "Brushed Titanium",
+    title: surfacePresetTitle("brushed-titanium", "Brushed Titanium — Dark gunmetal finish"),
+    patch: {
+      themeSurfaceMode: "preset",
+      themePresetId: "brushed-titanium",
+      surfaceTexture: "brushed-metal",
+      matchDropdownTheme: true,
+    },
+    matches: (settings) =>
+      settings.themeSurfaceMode === "preset" &&
+      settings.themePresetId === "brushed-titanium" &&
+      settings.surfaceTexture === "brushed-metal",
+  },
+  {
+    id: "midnight-carbon",
+    label: "Midnight Carbon",
+    title: surfacePresetTitle("midnight-ink", "Midnight Carbon — OLED micro-carbon"),
+    patch: {
+      themeSurfaceMode: "preset",
+      themePresetId: "midnight-ink",
+      surfaceTexture: "carbon",
+      matchDropdownTheme: true,
+    },
+    matches: (settings) =>
+      settings.themeSurfaceMode === "preset" &&
+      settings.themePresetId === "midnight-ink" &&
+      settings.surfaceTexture === "carbon",
+  },
+];
+
 const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
 const reducedMotionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -59,6 +144,10 @@ let currentSettings: Settings = DEFAULT_SETTINGS;
 let updateSeq = 0;
 
 const presetButtons = new Map<string, { preset: CuratedVisualPreset; button: HTMLButtonElement }>();
+const surfaceButtons = new Map<
+  SurfaceQuickId,
+  { option: SurfaceQuickOption; button: HTMLButtonElement }
+>();
 const depthButtons = new Map<Depth3DMode, HTMLButtonElement>();
 const motionButtons = new Map<MotionStyle, HTMLButtonElement>();
 
@@ -73,10 +162,24 @@ function formatCustomStyleName(settings: Settings): string {
   return `${layout} ${style}`;
 }
 
+function formatSurfaceThemeLabel(settings: Settings): string | null {
+  if (settings.themeSurfaceMode === "preset") {
+    return BROWSER_THEME_PRESET_MAP.get(settings.themePresetId)?.name ?? null;
+  }
+  if (settings.themeSurfaceMode === "custom") {
+    return "Custom Theme";
+  }
+  return null;
+}
+
 function formatActiveStyleLabel(settings: Settings): string {
   const matched = CURATED_VISUAL_PRESETS.find((preset) => matchesVisualPreset(settings, preset));
   const styleName = matched ? matched.name : formatCustomStyleName(settings);
-  return `${styleName} · ${DEPTH_CHIP_LABELS[settings.depth3d]} · ${MOTION_CHIP_LABELS[settings.motionStyle]}`;
+  const surfaceName = formatSurfaceThemeLabel(settings);
+  const parts = [styleName];
+  if (surfaceName) parts.push(surfaceName);
+  parts.push(DEPTH_CHIP_LABELS[settings.depth3d], MOTION_CHIP_LABELS[settings.motionStyle]);
+  return parts.join(" · ");
 }
 
 function syncWelcomeAppearance(settings: Settings): void {
@@ -120,6 +223,22 @@ function syncAllUi(): void {
     entry.button.setAttribute("aria-checked", String(isChecked));
     entry.button.tabIndex = matchedPresetId ? (isChecked ? 0 : -1) : firstPreset ? 0 : -1;
     firstPreset = false;
+  }
+
+  let matchedSurfaceId: SurfaceQuickId | null = null;
+  for (const [id, entry] of surfaceButtons.entries()) {
+    if (entry.option.matches(currentSettings)) {
+      matchedSurfaceId = id;
+      break;
+    }
+  }
+
+  let firstSurface = true;
+  for (const [id, entry] of surfaceButtons.entries()) {
+    const isChecked = id === matchedSurfaceId;
+    entry.button.setAttribute("aria-checked", String(isChecked));
+    entry.button.tabIndex = matchedSurfaceId ? (isChecked ? 0 : -1) : firstSurface ? 0 : -1;
+    firstSurface = false;
   }
 
   for (const [val, btn] of depthButtons.entries()) {
@@ -243,6 +362,60 @@ function renderPresetPills(): void {
   );
 }
 
+function renderSurfaceChips(): void {
+  const container = document.getElementById("surface-track");
+  if (!container) return;
+  clearNode(container);
+  surfaceButtons.clear();
+
+  const orderedButtons: HTMLButtonElement[] = [];
+
+  for (const option of SURFACE_QUICK_OPTIONS) {
+    const swatch = el("span", {
+      className: "surface-swatch",
+      dataset: { surface: option.id },
+      attrs: { "aria-hidden": "true" },
+    });
+    const label = el("span", {
+      className: "surface-pill-name",
+      text: option.label,
+    });
+    const button = el(
+      "button",
+      {
+        className: "surface-pill",
+        type: "button",
+        title: option.title,
+        dataset: { surface: option.id },
+        attrs: {
+          role: "radio",
+          "aria-checked": "false",
+        },
+        on: {
+          click: () => {
+            void applySettingsPatch(option.patch);
+          },
+        },
+      },
+      swatch,
+      label,
+    );
+
+    surfaceButtons.set(option.id, { option, button });
+    orderedButtons.push(button);
+    container.appendChild(button);
+  }
+
+  wireRadioGroupKeyboard(
+    container,
+    () => orderedButtons,
+    (idx) => {
+      const chosen = SURFACE_QUICK_OPTIONS[idx];
+      if (chosen) void applySettingsPatch(chosen.patch);
+    },
+  );
+}
+
 function renderSegmentedControl<V extends string>(
   containerId: string,
   options: ReadonlyArray<RadioOption<V>>,
@@ -327,13 +500,17 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   });
 }
 
-document.getElementById("open-settings")?.addEventListener("click", () => {
+function openOptionsPage(): void {
   if (typeof chrome !== "undefined" && chrome.runtime?.openOptionsPage) {
     void chrome.runtime.openOptionsPage();
   }
-});
+}
+
+document.getElementById("open-settings")?.addEventListener("click", openOptionsPage);
+document.getElementById("open-theme-settings")?.addEventListener("click", openOptionsPage);
 
 renderPresetPills();
+renderSurfaceChips();
 renderSegmentedControl<Depth3DMode>("depth-track", DEPTH_OPTIONS, depthButtons, (depth3d) => {
   void applySettingsPatch({ depth3d });
 });

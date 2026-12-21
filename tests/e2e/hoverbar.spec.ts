@@ -284,7 +284,67 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(reducedState.animationName).toBe("none");
     await optionsPage.emulateMedia({ reducedMotion: "no-preference" });
 
-    // Click "Floating Glass" curated preset and verify settings update cleanly with zero page errors
+    // v1.4: Verify 10 Browser Theme swatches, Brushed Chrome Metal + pinned dropdown Menu match, and Size Presets
+    await expect(optionsPage.locator(".theme-chip")).toHaveCount(10);
+    await optionsPage.getByRole("radio", { name: /Brushed Chrome/i }).click();
+    await optionsPage.locator(".preview-menu-btn").click();
+    await optionsPage.waitForTimeout(200);
+    const brushedState = await optionsPage.evaluate(() => {
+      const host = document.querySelector(".preview-shadow-host");
+      const sr = host?.shadowRoot;
+      const root = sr?.querySelector<HTMLElement>(".hb-root");
+      const bar = sr?.querySelector<HTMLElement>(".hb-bar");
+      const menu = sr?.querySelector<HTMLElement>(".hb-menu:not([hidden])");
+      return {
+        texture: root?.dataset.texture ?? "",
+        matchDropdown: root?.dataset.matchDropdown ?? "",
+        barBgImg: bar ? getComputedStyle(bar).backgroundImage : "",
+        menuBgImg: menu ? getComputedStyle(menu).backgroundImage : "",
+        menuVisible: Boolean(menu),
+      };
+    });
+    expect(brushedState.texture).toBe("brushed-metal");
+    expect(brushedState.matchDropdown).toBe("true");
+    expect(brushedState.barBgImg).toContain("repeating-linear-gradient");
+    expect(brushedState.menuVisible).toBe(true);
+    expect(brushedState.menuBgImg).toContain("repeating-linear-gradient");
+
+    // Verify Size Scale preset ("Large") applies harmonious bar height, icon, font & gap cleanly
+    await optionsPage.getByRole("radio", { name: /^Large/i }).click();
+    await optionsPage.waitForTimeout(150);
+    const sizeAfterLarge = await optionsPage.evaluate(async () => {
+      const res = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+      return res.data?.settings;
+    });
+    expect(sizeAfterLarge?.barHeightPx).toBe(48);
+    expect(sizeAfterLarge?.itemGapPx).toBe(10);
+    expect(sizeAfterLarge?.iconSizePx).toBe(22);
+
+    // Mock EyeDropper sampling worst-case mid-gray #767676 & graceful AbortError
+    await optionsPage.evaluate(() => {
+      let calls = 0;
+      (window as unknown as { EyeDropper: unknown }).EyeDropper = class {
+        async open() {
+          calls++;
+          if (calls === 1) return { sRGBHex: "#767676" };
+          throw new DOMException("Canceled", "AbortError");
+        }
+      };
+    });
+    await optionsPage.getByRole("button", { name: /Pick from Chrome Toolbar/i }).click();
+    await optionsPage.waitForTimeout(150);
+    const afterSample = await optionsPage.evaluate(async () => {
+      const res = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+      return res.data?.settings;
+    });
+    expect(afterSample?.themeSurfaceMode).toBe("custom");
+    expect(afterSample?.customBarHex).toBe("#767676");
+    // Second click triggers AbortError -> must be silent with zero page errors
+    await optionsPage.getByRole("button", { name: /Pick from Chrome Toolbar/i }).click();
+    await optionsPage.waitForTimeout(100);
+
+    // Unpin preview menu, click "Floating Glass" curated preset and verify settings update cleanly with zero page errors
+    await optionsPage.locator(".preview-menu-btn").click();
     await optionsPage.getByRole("radio", { name: /Floating Glass/i }).click();
     await optionsPage.waitForTimeout(150);
     expect(optionsErrors).toEqual([]);

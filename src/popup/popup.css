@@ -294,14 +294,101 @@ body {
 .drawer {
   display: flex;
   flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px;
+}
+
+.drawer-theme-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 7px;
+  background: var(--track-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-track-inset);
+}
+
+.drawer-theme-strip[hidden] {
+  display: none;
+}
+
+.drawer-theme-info {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding: 9px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.drawer-theme-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--dot-bg, var(--accent));
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.drawer-theme-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-theme-reset {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--card-elevated);
+  color: var(--accent-text);
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  box-shadow: var(--shadow-control);
+  transition:
+    background-color var(--micro-dur) ease,
+    border-color var(--micro-dur) ease,
+    color var(--micro-dur) ease,
+    transform var(--micro-dur) ease;
+}
+
+.drawer-theme-reset:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.drawer-theme-reset:active {
+  transform: scale(0.97);
+}
+
+.drawer-theme-reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .drawer-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  transition: opacity var(--micro-dur) ease;
+}
+
+.drawer-row[data-dimmed="true"] {
+  opacity: 0.6;
+}
+
+.drawer-row[data-dimmed="true"]:hover,
+.drawer-row[data-dimmed="true"]:focus-within {
+  opacity: 1;
 }
 
 .drawer-label {
@@ -329,7 +416,7 @@ body {
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  padding: 3.5px 5px;
+  padding: 2.5px 4px;
   font: inherit;
   font-size: 11px;
   font-weight: 500;
@@ -372,8 +459,8 @@ body {
 
 .drawer-footer-btn {
   width: 100%;
-  margin-top: 2px;
-  padding: 5.5px 8px;
+  margin-top: 1px;
+  padding: 4.5px 8px;
   border: 1px solid transparent;
   border-top-color: var(--border);
   border-radius: 7px;
@@ -915,6 +1002,8 @@ mark.hb-match {
 :root[data-motion="off"] .collapse-shell,
 :root[data-motion="off"] .collapse-inner,
 :root[data-motion="off"] .drawer,
+:root[data-motion="off"] .drawer-row,
+:root[data-motion="off"] .drawer-theme-reset,
 :root[data-motion="off"] .bm-editor,
 :root[data-motion="off"] .btn-small,
 :root[data-motion="off"] .seg-btn,
@@ -937,6 +1026,7 @@ mark.hb-match {
 :root[data-motion="off"] .btn-primary:active:not(:disabled),
 :root[data-motion="off"] .btn-danger:active:not(:disabled),
 :root[data-motion="off"] .seg-btn:active,
+:root[data-motion="off"] .drawer-theme-reset:active,
 :root[data-motion="off"] .drawer-footer-btn:active,
 :root[data-motion="off"] .row:active {
   transform: none;
@@ -957,6 +1047,8 @@ mark.hb-match {
   .collapse-shell[data-open="true"] > .collapse-inner,
   .collapse-shell .drawer,
   .collapse-shell .bm-editor,
+  .drawer-row,
+  .drawer-theme-reset,
   .btn-small,
   .seg-btn,
   .drawer-footer-btn,
@@ -978,6 +1070,7 @@ mark.hb-match {
   .btn-primary:active:not(:disabled),
   .btn-danger:active:not(:disabled),
   .seg-btn:active,
+  .drawer-theme-reset:active,
   .drawer-footer-btn:active,
   .row:active {
     transform: none;
@@ -988,6 +1081,7 @@ mark.hb-match {
   body,
   .card,
   .drawer,
+  .drawer-theme-strip,
   .bm-editor,
   .seg-group,
   .crumb {
@@ -997,6 +1091,8 @@ mark.hb-match {
   }
 
   .card,
+  .drawer-theme-strip,
+  .drawer-theme-reset,
   .btn-small,
   .action-btn,
   .seg-group,
@@ -1012,6 +1108,13 @@ mark.hb-match {
     box-shadow: none;
   }
 
+  .drawer-theme-dot {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .drawer-theme-reset,
   .btn-small,
   .action-btn,
   .seg-btn,
@@ -1039,6 +1142,7 @@ mark.hb-match {
     background: HighlightText;
   }
 
+  .drawer-theme-label,
   .site-inherited,
   .row-sub,
   .drawer-label,
@@ -1046,6 +1150,14 @@ mark.hb-match {
   .crumb,
   .empty {
     color: CanvasText;
+  }
+
+  .drawer-row[data-dimmed="true"] {
+    opacity: 1;
+  }
+
+  .drawer-row[data-dimmed="true"] .drawer-label {
+    font-style: italic;
   }
 
   .row[data-selected="true"] .row-sub,

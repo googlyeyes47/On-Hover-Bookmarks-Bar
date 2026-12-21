@@ -6,16 +6,21 @@ import {
   appendHighlightedText,
   appendQueryHighlightedText,
   applyAccentTokensToElement,
+  applyMenuAccentTokensToElement,
+  applySurfaceTokensToElement,
   clearNode,
+  clearSurfaceTokensFromElement,
   createMonogramIcon,
   deriveAccentTokens,
   el,
   isActiveElementInShadow,
+  resolveEffectiveSurfaceTokens,
   svgIcon,
 } from "../shared/dom";
 import type {
   BgRequest,
   BookmarkNode,
+  BrowserThemeColors,
   FolderSummary,
   InitStatePayload,
   OpenDisposition,
@@ -236,12 +241,12 @@ function renderFaviconEl(
     void decodeFaviconBitmap(faviconData).then((bitmap) => {
       if (!bitmap || bitmap.width === 0 || !wrap.isConnected) return;
       const canvas = document.createElement("canvas");
-      canvas.width = 32;
-      canvas.height = 32;
+      canvas.width = 48;
+      canvas.height = 48;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       try {
-        ctx.drawImage(bitmap, 0, 0, 32, 32);
+        ctx.drawImage(bitmap, 0, 0, 48, 48);
       } catch {
         return;
       }
@@ -290,6 +295,7 @@ export class HoverBarUI {
   private hooks: BarUIHooks;
   private state: InitStatePayload | null = null;
   private settings: Settings;
+  private browserTheme: BrowserThemeColors | null = null;
   private activeFolderId = "";
   private isOpen = false;
   private isPinned = false;
@@ -940,10 +946,11 @@ export class HoverBarUI {
     if (this.pillHideTimer !== null) {
       window.clearTimeout(this.pillHideTimer);
     }
+    const graceMs = Math.max(65, 55 + this.settings.itemGapPx * 2);
     this.pillHideTimer = window.setTimeout(() => {
       this.pillHideTimer = null;
       this.hideHoverPill(false);
-    }, 65);
+    }, graceMs);
   }
 
   private hideHoverPill(immediate: boolean): void {
@@ -965,6 +972,10 @@ export class HoverBarUI {
     delete this.hoverPillEl.dataset.pressed;
     if (immediate) {
       this.hoverPillEl.dataset.snap = "true";
+      this.hoverPillEl.style.setProperty("--hb-pill-x", "0px");
+      this.hoverPillEl.style.setProperty("--hb-pill-y", "0px");
+      this.hoverPillEl.style.setProperty("--hb-pill-w", "0px");
+      this.hoverPillEl.style.setProperty("--hb-pill-h", "0px");
     }
   }
 
@@ -973,10 +984,13 @@ export class HoverBarUI {
       this.hideDropLine();
       return;
     }
-    const x =
+    const halfGap = Math.round(this.settings.itemGapPx / 2);
+    const rawX =
       pos === "before"
-        ? Math.max(0, targetEl.offsetLeft - 2)
-        : targetEl.offsetLeft + targetEl.offsetWidth;
+        ? targetEl.offsetLeft - halfGap - 1
+        : targetEl.offsetLeft + targetEl.offsetWidth + halfGap - 1;
+    const maxX = Math.max(0, this.itemsEl.scrollWidth - 2);
+    const x = Math.max(0, Math.min(maxX, rawX));
     this.dropLineEl.style.setProperty("--hb-drop-x", `${Math.round(x)}px`);
     this.dropLineEl.dataset.visible = "true";
     this.itemsEl.dataset.dropLine = "true";
@@ -985,6 +999,7 @@ export class HoverBarUI {
   private hideDropLine(): void {
     delete this.dropLineEl.dataset.visible;
     delete this.itemsEl.dataset.dropLine;
+    this.dropLineEl.style.setProperty("--hb-drop-x", "0px");
   }
 
   private getFlowItemChildren(): HTMLElement[] {
@@ -1201,6 +1216,11 @@ export class HoverBarUI {
     }
   }
 
+  setBrowserTheme(theme: BrowserThemeColors | null): void {
+    this.browserTheme = theme ?? null;
+    this.applyAppearance();
+  }
+
   setZoom(zoom: number, triggerLayout = true): void {
     const next = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
     if (next === this.zoom) return;
@@ -1346,11 +1366,25 @@ export class HoverBarUI {
   }
 
   private applyAppearance(): void {
-    const isDark =
-      this.settings.themeMode === "dark" ||
-      (this.settings.themeMode === "auto" && this.themeMedia.matches);
+    const surfaceTokens = resolveEffectiveSurfaceTokens(
+      this.settings,
+      this.browserTheme,
+      this.themeMedia.matches,
+    );
+    const isDark = surfaceTokens
+      ? surfaceTokens.isDark
+      : this.settings.themeMode === "dark" ||
+        (this.settings.themeMode === "auto" && this.themeMedia.matches);
+
     this.root.dataset.theme = isDark ? "dark" : "light";
     this.root.dataset.style = this.settings.visualStyle;
+    this.root.dataset.surfaceMode = surfaceTokens ? "custom" : "auto";
+    this.root.dataset.texture =
+      this.settings.visualStyle === "high-contrast" ? "smooth" : this.settings.surfaceTexture;
+    this.root.dataset.deadZone = String(Boolean(surfaceTokens?.inDeadZone));
+    this.root.dataset.menuDeadZone = String(Boolean(surfaceTokens?.menuInDeadZone));
+    this.root.dataset.matchDropdown = String(this.settings.matchDropdownTheme);
+    this.root.dataset.barInset = String(this.settings.barMaxWidthPct < 100);
     this.root.dataset.layout = this.settings.barLayout;
     this.root.dataset.shadow = this.settings.shadowPreset;
     this.root.dataset.depth = this.settings.depth3d;
@@ -1363,12 +1397,31 @@ export class HoverBarUI {
       this.settings.motionStyle === "off" || this.settings.animationMs === 0 ? "off" : "on";
     this.root.dataset.zoomed = String(Math.abs(this.zoom - 1) > 0.005);
 
+    if (surfaceTokens) {
+      applySurfaceTokensToElement(this.root, surfaceTokens, this.settings.matchDropdownTheme);
+    } else {
+      clearSurfaceTokensFromElement(this.root);
+    }
+
     const accentTokens = deriveAccentTokens(
       this.settings.accentPreset,
       this.settings.accentCustomHex,
       isDark,
+      surfaceTokens?.barRgbTuple,
     );
     applyAccentTokensToElement(this.root, accentTokens, "--hb-");
+
+    if (surfaceTokens && this.settings.matchDropdownTheme) {
+      const menuAccentTokens = deriveAccentTokens(
+        this.settings.accentPreset,
+        this.settings.accentCustomHex,
+        surfaceTokens.menuIsDark,
+        surfaceTokens.menuRgbTuple,
+      );
+      applyMenuAccentTokensToElement(this.root, menuAccentTokens);
+    } else {
+      applyMenuAccentTokensToElement(this.root, null);
+    }
 
     const bgAlpha = Math.max(0.55, Math.min(0.98, this.settings.glassOpacityPct / 100));
     const menuAlpha = Math.min(0.98, Math.round((bgAlpha + 0.07) * 100) / 100);
@@ -1381,13 +1434,19 @@ export class HoverBarUI {
     this.root.style.setProperty("--hb-menu-alpha", String(menuAlpha));
     this.root.style.setProperty("--hb-radius", `${this.settings.cornerRadiusPx}px`);
     this.root.style.setProperty("--hb-border-w", this.settings.showHairlineBorder ? "1px" : "0px");
+    this.root.style.setProperty("--hb-height", `${this.settings.barHeightPx}px`);
+    this.root.style.setProperty("--hb-bar-max-w-pct", `${this.settings.barMaxWidthPct}%`);
+    this.root.style.setProperty("--hb-bar-pad-x", `${this.settings.barPaddingXPx}px`);
     this.root.style.setProperty("--hb-font-size", `${fontSize}px`);
     this.root.style.setProperty("--hb-line-height", `${lineHeight}px`);
     this.root.style.setProperty("--hb-font-size-sub", `${subFontSize}px`);
     this.root.style.setProperty("--hb-icon-size", `${this.settings.iconSizePx}px`);
-    this.root.style.setProperty("--hb-height", `${this.settings.barHeightPx}px`);
+    this.root.style.setProperty("--hb-item-pad-x", `${this.settings.itemPaddingXPx}px`);
+    this.root.style.setProperty("--hb-item-gap", `${this.settings.itemGapPx}px`);
+    this.root.style.setProperty("--hb-item-max-w-setting", `${this.settings.itemMaxWidthPx}px`);
     this.root.style.setProperty("--hb-anim", `${this.settings.animationMs}ms`);
     this.root.style.setProperty("--hb-zoom", String(this.zoom));
+    this.barRect = null;
 
     this.searchBtn.hidden = !this.settings.showSearchButton || !this.searchWrap.hidden;
     this.pinBtn.hidden = !this.settings.showPinButton;
@@ -1449,6 +1508,9 @@ export class HoverBarUI {
       this.stateDirty = false;
       this.lastFetchedUrl = window.location.href;
       this.settings = data.settings;
+      if (data.browserTheme !== undefined) {
+        this.browserTheme = data.browserTheme ?? null;
+      }
       this.activeFolderId = data.activeFolderId;
       // Assign zoom without intermediate layout pass (renderBarContents triggers one pass below)
       this.setZoom(data.zoom, false);
@@ -1734,6 +1796,7 @@ export class HoverBarUI {
       "scroll",
       () => {
         if (this.settings.overflowMode !== "scroll") return;
+        this.hideHoverPill(false);
         if (this.openMenus.length > 0 || this.contextMenuEl) {
           this.closeAllMenus();
         }
@@ -1953,6 +2016,19 @@ export class HoverBarUI {
     });
   }
 
+  private getOverflowBtnReservePx(): number {
+    if (!this.overflowBtn.hidden) {
+      const measured = this.overflowBtn.offsetWidth;
+      if (measured > 0) return measured + 2;
+    }
+    const lineH = this.settings.fontSizePx + 4;
+    const contentH = Math.max(this.settings.iconSizePx, lineH);
+    const effH = Math.max(this.settings.barHeightPx, contentH + 10);
+    const itemH = Math.min(effH - 6, Math.max(contentH + 6, effH - 8));
+    const btnSize = Math.max(18, Math.min(40, Math.min(itemH, this.settings.iconSizePx + 14)));
+    return Math.ceil(btnSize) + 2;
+  }
+
   /**
    * Single batched Read -> Single batched Write overflow calculation.
    * Supports both "menu" overflow and horizontal wheel "scroll" overflow with right-clipped list.
@@ -1967,11 +2043,21 @@ export class HoverBarUI {
     const children = this.getFlowItemChildren();
     if (children.length === 0) return;
 
+    const gap = this.settings.itemGapPx;
+    const maxSetting = this.settings.itemMaxWidthPx;
+    const minAdaptive = Math.min(
+      maxSetting,
+      Math.max(54, this.settings.iconSizePx + this.settings.itemPaddingXPx * 2 + 16),
+    );
+    const perItemAvail = Math.floor(
+      (avail - gap * Math.max(0, children.length - 1)) / children.length,
+    );
+
     // 1. Update adaptive max-width on itemsEl ONLY if changed
     const nextMax =
       this.settings.density === "adaptive"
-        ? `${Math.max(54, Math.min(160, Math.floor(avail / children.length - 4)))}px`
-        : "150px";
+        ? `${Math.max(minAdaptive, Math.min(maxSetting, perItemAvail))}px`
+        : `${maxSetting}px`;
     if (nextMax !== this.lastAdaptiveMax) {
       this.itemsEl.style.setProperty("--hb-item-max-w", nextMax);
       this.lastAdaptiveMax = nextMax;
@@ -2001,25 +2087,29 @@ export class HoverBarUI {
     let totalWidth = 0;
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
-      const w = child ? child.offsetWidth + 2 : 0;
+      const w = child ? child.offsetWidth : 0;
       widths[i] = w;
-      totalWidth += w;
+      totalWidth += w + (i > 0 ? gap : 0);
     }
 
-    // Reserve overflowBtn width (28px) upfront when overflowing to prevent oscillation
-    const reserve = totalWidth > avail && this.overflowBtn.hidden ? 28 : 0;
+    // Reserve exact overflowBtn width upfront when overflowing to prevent layout oscillation
+    const reserve =
+      totalWidth > avail && this.overflowBtn.hidden ? this.getOverflowBtnReservePx() : 0;
     const budget = Math.max(0, avail - reserve);
 
     // 4. Single WRITE phase (zero DOM reads inside this loop!)
     const overflow: BookmarkNode[] = [];
     let used = 0;
+    let visibleCount = 0;
     let overflowing = false;
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       const w = widths[i] ?? 0;
       const itemData = this.state.items[i];
-      if (!overflowing && used + w <= budget) {
-        used += w;
+      const nextUsed = used + (visibleCount > 0 ? gap : 0) + w;
+      if (!overflowing && nextUsed <= budget) {
+        used = nextUsed;
+        visibleCount++;
       } else {
         overflowing = true;
         if (child) child.hidden = true;
@@ -2794,14 +2884,19 @@ export class HoverBarUI {
     const aRight = aRect.right * zoom;
     const aTop = aRect.top * zoom;
     const aBottom = aRect.bottom * zoom;
+    const barBottom = !side ? this.bar.getBoundingClientRect().bottom * zoom : aBottom;
 
     const mW = menu.offsetWidth;
     const mH = menu.offsetHeight;
 
-    // Overlap by -2px horizontally; floating layout adds 4px air gap bridged by CSS ::before/::after
+    // Overlap by -2px horizontally; level-0 anchors to bar bottom so tall bars never overlap menus
     let unfold: "down" | "right" | "left" = side ? "right" : "down";
     let left = side ? aRight - 2 : aLeft;
-    let top = side ? aTop - 4 : this.settings.barLayout === "floating" ? aBottom + 4 : aBottom - 1;
+    let top = side
+      ? aTop - 4
+      : this.settings.barLayout === "floating"
+        ? barBottom + 4
+        : barBottom - 1;
 
     if (left + mW > stageW - 8) {
       if (side) {
@@ -3503,8 +3598,6 @@ export class HoverBarUI {
       },
       attrs: { role: "listbox", "aria-label": "Bookmark search results" },
     });
-    menu.style.setProperty("min-width", "280px");
-    menu.style.setProperty("max-width", "380px");
     menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
     menu.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
 

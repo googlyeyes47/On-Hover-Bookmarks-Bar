@@ -1,7 +1,9 @@
 import {
+  BROWSER_THEME_PRESET_MAP,
   extractHostname,
   resolveClickDisposition,
   resolveSiteRuleDetailed,
+  sanitizeAccentHex,
 } from "../shared/defaults";
 import {
   appendHighlightedText,
@@ -26,6 +28,7 @@ import type {
   Settings,
   ShadowPreset,
   SiteRuleMode,
+  SurfaceTexture,
   ThemeMode,
   VisualStyle,
 } from "../shared/types";
@@ -176,6 +179,7 @@ function buildSegmentedRow<V extends string>(
   options: ReadonlyArray<SegmentedOption<V>>,
   initialValue: V,
   onSelect: (value: V) => void,
+  allowReselect?: () => boolean,
 ): { row: HTMLElement; sync: (activeValue: V) => void } {
   const buttons = new Map<V, HTMLButtonElement>();
   const group = el("div", {
@@ -191,7 +195,7 @@ function buildSegmentedRow<V extends string>(
       attrs: { "aria-pressed": String(opt.value === initialValue) },
       on: {
         click: () => {
-          if (btn.getAttribute("aria-pressed") === "true") return;
+          if (btn.getAttribute("aria-pressed") === "true" && !allowReselect?.()) return;
           onSelect(opt.value);
         },
       },
@@ -641,6 +645,48 @@ async function initPopup(): Promise<void> {
       }
     };
 
+    const themeDot = el("span", {
+      className: "drawer-theme-dot",
+      attrs: { "aria-hidden": "true" },
+    });
+    const themeStripLabel = el("span", { className: "drawer-theme-label" });
+    const themeResetBtn = el("button", {
+      className: "drawer-theme-reset",
+      type: "button",
+      text: "Auto",
+      title: "Return bar surface to automatic Light / Dark theme",
+      attrs: { "aria-label": "Reset theme match to Auto" },
+    });
+    const themeStrip = el(
+      "div",
+      { className: "drawer-theme-strip" },
+      el("div", { className: "drawer-theme-info" }, themeDot, themeStripLabel),
+      themeResetBtn,
+    );
+
+    const syncThemeStrip = (s: Settings) => {
+      if (s.themeSurfaceMode === "auto") {
+        themeStrip.hidden = true;
+        return;
+      }
+      themeStrip.hidden = false;
+      let hex: string;
+      let labelText: string;
+      if (s.themeSurfaceMode === "preset") {
+        const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
+        hex = preset ? preset.barHex : sanitizeAccentHex(s.customBarHex, "#d2d6dc");
+        labelText = preset ? `Theme: ${preset.name}` : "Theme: Preset";
+      } else {
+        hex = sanitizeAccentHex(s.customBarHex, "#d2d6dc");
+        labelText = `Theme: Custom ${hex}`;
+      }
+      themeDot.style.setProperty("--dot-bg", hex);
+      themeStripLabel.textContent = labelText;
+      themeStripLabel.title = labelText;
+    };
+    syncThemeStrip(currentSettings);
+    drawerSyncFns.push(syncThemeStrip);
+
     const themeRow = buildSegmentedRow<ThemeMode>(
       "Theme",
       [
@@ -649,9 +695,29 @@ async function initPopup(): Promise<void> {
         { value: "dark", label: "Dark" },
       ],
       currentSettings.themeMode,
-      (value) => void applySettingPatch({ themeMode: value }),
+      (value) => void applySettingPatch({ themeSurfaceMode: "auto", themeMode: value }),
+      () => currentSettings.themeSurfaceMode !== "auto",
     );
-    drawerSyncFns.push((s) => themeRow.sync(s.themeMode));
+    const syncThemeRow = (s: Settings) => {
+      themeRow.sync(s.themeMode);
+      const isThemeMatched = s.themeSurfaceMode !== "auto";
+      themeRow.row.dataset.dimmed = String(isThemeMatched);
+      if (isThemeMatched) {
+        themeRow.row.title = "Theme match is active — click any option to switch back";
+      } else {
+        themeRow.row.removeAttribute("title");
+      }
+    };
+    syncThemeRow(currentSettings);
+    drawerSyncFns.push(syncThemeRow);
+
+    themeResetBtn.addEventListener("click", async () => {
+      const hadFocus = document.activeElement === themeResetBtn;
+      await applySettingPatch({ themeSurfaceMode: "auto" });
+      if (hadFocus) {
+        themeRow.row.querySelector<HTMLButtonElement>('.seg-btn[aria-pressed="true"]')?.focus();
+      }
+    });
 
     const layoutRow = buildSegmentedRow<BarLayout>(
       "Layout",
@@ -675,6 +741,30 @@ async function initPopup(): Promise<void> {
       (value) => void applySettingPatch({ visualStyle: value }),
     );
     drawerSyncFns.push((s) => styleRow.sync(s.visualStyle));
+
+    const materialRow = buildSegmentedRow<SurfaceTexture>(
+      "Material",
+      [
+        { value: "smooth", label: "Smooth" },
+        { value: "brushed-metal", label: "Brushed" },
+        { value: "anodized", label: "Anodized" },
+        { value: "carbon", label: "Carbon" },
+      ],
+      currentSettings.surfaceTexture,
+      (value) => void applySettingPatch({ surfaceTexture: value }),
+    );
+    const syncMaterialRow = (s: Settings) => {
+      materialRow.sync(s.surfaceTexture);
+      const isHighContrast = s.visualStyle === "high-contrast";
+      materialRow.row.dataset.dimmed = String(isHighContrast);
+      if (isHighContrast) {
+        materialRow.row.title = "Surface material is paused in Contrast style";
+      } else {
+        materialRow.row.removeAttribute("title");
+      }
+    };
+    syncMaterialRow(currentSettings);
+    drawerSyncFns.push(syncMaterialRow);
 
     const shadowRow = buildSegmentedRow<ShadowPreset>(
       "Shadow",
@@ -710,16 +800,18 @@ async function initPopup(): Promise<void> {
       }
     };
 
+    styleDrawer.appendChild(themeStrip);
     styleDrawer.appendChild(themeRow.row);
     styleDrawer.appendChild(layoutRow.row);
     styleDrawer.appendChild(styleRow.row);
+    styleDrawer.appendChild(materialRow.row);
     styleDrawer.appendChild(shadowRow.row);
     styleDrawer.appendChild(depthRow.row);
     styleDrawer.appendChild(
       el("button", {
         className: "drawer-footer-btn",
         type: "button",
-        text: "More visual presets & live preview →",
+        text: "Theme matcher, sizing & live preview →",
         on: { click: () => void openOptions() },
       }),
     );

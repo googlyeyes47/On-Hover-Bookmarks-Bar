@@ -1,4 +1,10 @@
-import type { FrecencyRecord, OpenDisposition, Settings, UndoSnapshot } from "../shared/types";
+import type {
+  BrowserThemeColors,
+  FrecencyRecord,
+  OpenDisposition,
+  Settings,
+  UndoSnapshot,
+} from "../shared/types";
 
 export interface RawBookmarkNode {
   id: string;
@@ -52,6 +58,8 @@ export interface PlatformAdapter {
   loadFrecency(): Promise<Record<string, FrecencyRecord>>;
   saveFrecency(records: Record<string, FrecencyRecord>): Promise<void>;
   getTabZoom(tabId: number): Promise<number>;
+  getBrowserTheme(): Promise<BrowserThemeColors | null>;
+  subscribeBrowserTheme?(onChange: (theme: BrowserThemeColors | null) => void): () => void;
   openUrl(url: string, disposition: OpenDisposition, tabId?: number): Promise<void>;
   openUrls(urls: string[], inNewWindow?: boolean): Promise<OpenUrlsResult>;
   openActionPopupFallback(): Promise<void>;

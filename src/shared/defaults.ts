@@ -2,6 +2,7 @@ import type {
   AccentPreset,
   BarAlignment,
   BarLayout,
+  BrowserThemePresetId,
   DefaultClickAction,
   DensityMode,
   Depth3DMode,
@@ -14,7 +15,9 @@ import type {
   Settings,
   ShadowPreset,
   SiteRuleMode,
+  SurfaceTexture,
   ThemeMode,
+  ThemeSurfaceMode,
   TooltipMode,
   TriggerMode,
   VisualStyle,
@@ -22,6 +25,7 @@ import type {
 
 export const MAX_OPEN_ALL_TABS = 50;
 export const MAX_BOOKMARK_ALL_TABS = 100;
+export const MAX_THEME_IMPORT_BYTES = 256 * 1024;
 
 export const DEFAULT_SETTINGS: Settings = {
   // Reveal & Pinning
@@ -36,9 +40,16 @@ export const DEFAULT_SETTINGS: Settings = {
   globalPinned: false,
   suppressInFullscreen: true,
 
-  // Visual Design, Shadows, 3D Depth & Motion
+  // Visual Design, Shadows, 3D Depth, Browser Theme Matching & Sizing
   visualStyle: "native",
   themeMode: "auto",
+  themeSurfaceMode: "auto",
+  themePresetId: "brushed-chrome",
+  surfaceTexture: "smooth",
+  customBarHex: "#d2d6dc",
+  customMenuHex: "",
+  customTextHex: "",
+  matchDropdownTheme: true,
   barLayout: "edge",
   shadowPreset: "elevated",
   depth3d: "subtle",
@@ -54,8 +65,13 @@ export const DEFAULT_SETTINGS: Settings = {
   barAlignment: "left",
   overflowMode: "menu",
   barHeightPx: 34,
+  barMaxWidthPct: 100,
+  barPaddingXPx: 8,
   fontSizePx: 12,
   iconSizePx: 16,
+  itemPaddingXPx: 7,
+  itemMaxWidthPx: 160,
+  itemGapPx: 2,
   animationMs: 150,
 
   // Folders, Workspaces & Controls
@@ -93,6 +109,8 @@ export interface CuratedVisualPreset {
     | "density"
     | "barAlignment"
     | "barHeightPx"
+    | "barMaxWidthPct"
+    | "barPaddingXPx"
     | "cornerRadiusPx"
     | "glassBlurPx"
     | "glassOpacityPct"
@@ -100,6 +118,9 @@ export interface CuratedVisualPreset {
     | "showHairlineBorder"
     | "fontSizePx"
     | "iconSizePx"
+    | "itemPaddingXPx"
+    | "itemMaxWidthPx"
+    | "itemGapPx"
     | "showFolderBadges"
   >;
 }
@@ -118,6 +139,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       density: "native",
       barAlignment: "left",
       barHeightPx: 34,
+      barMaxWidthPct: 100,
+      barPaddingXPx: 8,
       cornerRadiusPx: 12,
       glassBlurPx: 18,
       glassOpacityPct: 86,
@@ -125,6 +148,9 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       showHairlineBorder: true,
       fontSizePx: 12,
       iconSizePx: 16,
+      itemPaddingXPx: 7,
+      itemMaxWidthPx: 160,
+      itemGapPx: 2,
       showFolderBadges: false,
     },
   },
@@ -141,6 +167,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       density: "native",
       barAlignment: "center",
       barHeightPx: 38,
+      barMaxWidthPct: 94,
+      barPaddingXPx: 10,
       cornerRadiusPx: 14,
       glassBlurPx: 16,
       glassOpacityPct: 92,
@@ -148,6 +176,9 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       showHairlineBorder: true,
       fontSizePx: 12,
       iconSizePx: 16,
+      itemPaddingXPx: 8,
+      itemMaxWidthPx: 160,
+      itemGapPx: 3,
       showFolderBadges: true,
     },
   },
@@ -164,6 +195,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       density: "native",
       barAlignment: "center",
       barHeightPx: 38,
+      barMaxWidthPct: 92,
+      barPaddingXPx: 10,
       cornerRadiusPx: 16,
       glassBlurPx: 20,
       glassOpacityPct: 84,
@@ -171,6 +204,9 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       showHairlineBorder: true,
       fontSizePx: 12,
       iconSizePx: 16,
+      itemPaddingXPx: 8,
+      itemMaxWidthPx: 160,
+      itemGapPx: 3,
       showFolderBadges: true,
     },
   },
@@ -187,6 +223,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       density: "icon-only",
       barAlignment: "center",
       barHeightPx: 36,
+      barMaxWidthPct: 86,
+      barPaddingXPx: 10,
       cornerRadiusPx: 20,
       glassBlurPx: 16,
       glassOpacityPct: 86,
@@ -194,6 +232,9 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       showHairlineBorder: true,
       fontSizePx: 12,
       iconSizePx: 18,
+      itemPaddingXPx: 7,
+      itemMaxWidthPx: 140,
+      itemGapPx: 4,
       showFolderBadges: false,
     },
   },
@@ -210,6 +251,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       density: "native",
       barAlignment: "left",
       barHeightPx: 36,
+      barMaxWidthPct: 100,
+      barPaddingXPx: 8,
       cornerRadiusPx: 8,
       glassBlurPx: 0,
       glassOpacityPct: 98,
@@ -217,6 +260,9 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       showHairlineBorder: true,
       fontSizePx: 13,
       iconSizePx: 16,
+      itemPaddingXPx: 8,
+      itemMaxWidthPx: 168,
+      itemGapPx: 3,
       showFolderBadges: true,
     },
   },
@@ -233,6 +279,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       density: "compact",
       barAlignment: "left",
       barHeightPx: 30,
+      barMaxWidthPct: 100,
+      barPaddingXPx: 6,
       cornerRadiusPx: 8,
       glassBlurPx: 12,
       glassOpacityPct: 90,
@@ -240,6 +288,9 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       showHairlineBorder: true,
       fontSizePx: 11,
       iconSizePx: 14,
+      itemPaddingXPx: 5,
+      itemMaxWidthPx: 136,
+      itemGapPx: 1,
       showFolderBadges: true,
     },
   },
@@ -254,6 +305,208 @@ export function matchesVisualPreset(settings: Settings, preset: CuratedVisualPre
   return true;
 }
 
+export interface BrowserThemePreset {
+  id: BrowserThemePresetId;
+  name: string;
+  tagline: string;
+  barHex: string;
+  menuHex: string;
+  surfaceTexture: SurfaceTexture;
+  suggestedAccent: AccentPreset;
+  isDark: boolean;
+}
+
+export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
+  {
+    id: "brushed-chrome",
+    name: "Brushed Chrome",
+    tagline: "Machined silver aluminum",
+    barHex: "#d2d6dc",
+    menuHex: "#e3e6eb",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: false,
+  },
+  {
+    id: "brushed-titanium",
+    name: "Brushed Titanium",
+    tagline: "Dark gunmetal finish",
+    barHex: "#2b2f36",
+    menuHex: "#343942",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: true,
+  },
+  {
+    id: "classic-light",
+    name: "Classic Light",
+    tagline: "Native Chrome light",
+    barHex: "#f1f3f4",
+    menuHex: "#ffffff",
+    surfaceTexture: "smooth",
+    suggestedAccent: "blue",
+    isDark: false,
+  },
+  {
+    id: "classic-dark",
+    name: "Classic Dark",
+    tagline: "Native Chrome dark",
+    barHex: "#202124",
+    menuHex: "#292a2d",
+    surfaceTexture: "smooth",
+    suggestedAccent: "blue",
+    isDark: true,
+  },
+  {
+    id: "nord-frost",
+    name: "Nord Frost",
+    tagline: "Arctic polar slate",
+    barHex: "#2e3440",
+    menuHex: "#3b4252",
+    surfaceTexture: "anodized",
+    suggestedAccent: "blue",
+    isDark: true,
+  },
+  {
+    id: "forest-pine",
+    name: "Forest Pine",
+    tagline: "Deep evergreen matte",
+    barHex: "#1f3a2e",
+    menuHex: "#284a3b",
+    surfaceTexture: "anodized",
+    suggestedAccent: "emerald",
+    isDark: true,
+  },
+  {
+    id: "cobalt-steel",
+    name: "Cobalt Steel",
+    tagline: "Brushed navy alloy",
+    barHex: "#1c2d48",
+    menuHex: "#24395a",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "blue",
+    isDark: true,
+  },
+  {
+    id: "warm-sand",
+    name: "Warm Sand",
+    tagline: "Woven sunlit linen",
+    barHex: "#eae2d3",
+    menuHex: "#f5f0e6",
+    surfaceTexture: "linen",
+    suggestedAccent: "amber",
+    isDark: false,
+  },
+  {
+    id: "anodized-rose",
+    name: "Anodized Rose",
+    tagline: "Bead-blasted rose slate",
+    barHex: "#3d2630",
+    menuHex: "#4b303c",
+    surfaceTexture: "anodized",
+    suggestedAccent: "rose",
+    isDark: true,
+  },
+  {
+    id: "midnight-ink",
+    name: "Midnight Ink",
+    tagline: "OLED micro-carbon",
+    barHex: "#14161f",
+    menuHex: "#1d202d",
+    surfaceTexture: "carbon",
+    suggestedAccent: "indigo",
+    isDark: true,
+  },
+];
+
+export const BROWSER_THEME_PRESET_MAP = new Map<BrowserThemePresetId, BrowserThemePreset>(
+  BROWSER_THEME_PRESETS.map((preset) => [preset.id, preset]),
+);
+
+export interface SizePreset {
+  id: "compact" | "standard" | "comfortable" | "large";
+  name: string;
+  tagline: string;
+  patch: Pick<
+    Settings,
+    | "barHeightPx"
+    | "barPaddingXPx"
+    | "fontSizePx"
+    | "iconSizePx"
+    | "itemPaddingXPx"
+    | "itemMaxWidthPx"
+    | "itemGapPx"
+  >;
+}
+
+export const SIZE_PRESETS: readonly SizePreset[] = [
+  {
+    id: "compact",
+    name: "Compact",
+    tagline: "28px · tight",
+    patch: {
+      barHeightPx: 28,
+      barPaddingXPx: 6,
+      fontSizePx: 11,
+      iconSizePx: 14,
+      itemPaddingXPx: 5,
+      itemMaxWidthPx: 132,
+      itemGapPx: 1,
+    },
+  },
+  {
+    id: "standard",
+    name: "Standard",
+    tagline: "34px · Chrome",
+    patch: {
+      barHeightPx: 34,
+      barPaddingXPx: 8,
+      fontSizePx: 12,
+      iconSizePx: 16,
+      itemPaddingXPx: 7,
+      itemMaxWidthPx: 160,
+      itemGapPx: 2,
+    },
+  },
+  {
+    id: "comfortable",
+    name: "Comfortable",
+    tagline: "40px · airy",
+    patch: {
+      barHeightPx: 40,
+      barPaddingXPx: 12,
+      fontSizePx: 14,
+      iconSizePx: 18,
+      itemPaddingXPx: 10,
+      itemMaxWidthPx: 200,
+      itemGapPx: 6,
+    },
+  },
+  {
+    id: "large",
+    name: "Large",
+    tagline: "48px · spacious",
+    patch: {
+      barHeightPx: 48,
+      barPaddingXPx: 16,
+      fontSizePx: 16,
+      iconSizePx: 22,
+      itemPaddingXPx: 13,
+      itemMaxWidthPx: 240,
+      itemGapPx: 10,
+    },
+  },
+];
+
+export function matchesSizePreset(settings: Settings, preset: SizePreset): boolean {
+  for (const [k, v] of Object.entries(preset.patch)) {
+    if (settings[k as keyof SizePreset["patch"]] !== v) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const TRIGGER_MODES = new Set<TriggerMode>([
   "smart-dwell",
   "micro-handle",
@@ -262,6 +515,15 @@ const TRIGGER_MODES = new Set<TriggerMode>([
 ]);
 const VISUAL_STYLES = new Set<VisualStyle>(["native", "glass", "high-contrast"]);
 const THEME_MODES = new Set<ThemeMode>(["auto", "light", "dark"]);
+const THEME_SURFACE_MODES = new Set<ThemeSurfaceMode>(["auto", "preset", "custom"]);
+const SURFACE_TEXTURES = new Set<SurfaceTexture>([
+  "smooth",
+  "brushed-metal",
+  "anodized",
+  "carbon",
+  "linen",
+]);
+const BROWSER_THEME_IDS = new Set<BrowserThemePresetId>(BROWSER_THEME_PRESETS.map((p) => p.id));
 const BAR_LAYOUTS = new Set<BarLayout>(["edge", "floating"]);
 const SHADOW_PRESETS = new Set<ShadowPreset>(["none", "subtle", "elevated", "floating", "glow"]);
 const DEPTH_3D_MODES = new Set<Depth3DMode>(["flat", "subtle", "sculpted"]);
@@ -329,6 +591,184 @@ export function sanitizeAccentHex(raw: unknown, fallback = "#1a73e8"): string {
     return `#${r}${r}${g}${g}${b}${b}`;
   }
   return fallback;
+}
+
+/**
+ * Validates an optional hex override, returning "" when unset or invalid.
+ */
+export function sanitizeOptionalHex(raw: unknown): string {
+  if (typeof raw !== "string" || raw.trim() === "") return "";
+  return sanitizeAccentHex(raw, "");
+}
+
+function byteToHex(n: number): string {
+  return Math.max(0, Math.min(255, Math.round(n)))
+    .toString(16)
+    .padStart(2, "0");
+}
+
+/**
+ * Strictly parses a Chrome/Firefox theme color (`[r, g, b]`, `[r, g, b, a]`, `#rgb`, `#rrggbb`)
+ * into lowercase `#rrggbb`. Rejects floats, out-of-range values, CSS injection, and transparent colors.
+ */
+export function normalizeThemeColor(raw: unknown): string | null {
+  if (Array.isArray(raw) && (raw.length === 3 || raw.length === 4)) {
+    const [r, g, b, a] = raw;
+    if (
+      typeof r !== "number" ||
+      typeof g !== "number" ||
+      typeof b !== "number" ||
+      !Number.isInteger(r) ||
+      !Number.isInteger(g) ||
+      !Number.isInteger(b) ||
+      r < 0 ||
+      r > 255 ||
+      g < 0 ||
+      g > 255 ||
+      b < 0 ||
+      b > 255
+    ) {
+      return null;
+    }
+    if (a !== undefined) {
+      if (typeof a !== "number" || !Number.isFinite(a) || a < 0 || a > 1) return null;
+      if (a < 0.05) return null;
+    }
+    const hex = `#${byteToHex(r)}${byteToHex(g)}${byteToHex(b)}`;
+    return sanitizeAccentHex(hex, "") || null;
+  }
+  if (typeof raw === "string") {
+    const clean = sanitizeAccentHex(raw, "");
+    return clean || null;
+  }
+  return null;
+}
+
+export interface ParsedChromeTheme {
+  name: string;
+  barHex: string;
+  menuHex: string;
+  textHex: string;
+  suggestedTexture: SurfaceTexture;
+  warnings: string[];
+}
+
+function ownRecordProp(obj: Record<string, unknown>, key: string): unknown {
+  if (FORBIDDEN_KEYS.has(key)) return undefined;
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+function srgbLumApprox(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const chan = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * chan((n >> 16) & 255) + 0.7152 * chan((n >> 8) & 255) + 0.0722 * chan(n & 255);
+}
+
+/**
+ * Local-only, hardened Chrome Theme `manifest.json` parser.
+ * Enforces 256 KiB cap, strict JSON, prototype-pollution guards, integer RGB / hex allowlist,
+ * and completely ignores external URLs, images, scripts, or asset references.
+ */
+export function parseChromeThemeManifest(rawText: string): ParsedChromeTheme | { error: string } {
+  if (typeof rawText !== "string" || rawText.trim().length === 0) {
+    return { error: "Theme file is empty." };
+  }
+  if (rawText.length > MAX_THEME_IMPORT_BYTES) {
+    return { error: "Theme file exceeds the 256 KB size limit." };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText.replace(/^\uFEFF/, ""));
+  } catch {
+    return { error: "Invalid JSON. Select a Chrome theme manifest.json file." };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { error: "Chrome theme manifest root must be a JSON object." };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  const rawTheme = ownRecordProp(root, "theme");
+  if (!rawTheme || typeof rawTheme !== "object" || Array.isArray(rawTheme)) {
+    return { error: 'No "theme" section found in manifest.json.' };
+  }
+  const rawColors = ownRecordProp(rawTheme as Record<string, unknown>, "colors");
+  if (!rawColors || typeof rawColors !== "object" || Array.isArray(rawColors)) {
+    return { error: 'No "theme.colors" object found in manifest.json.' };
+  }
+  const colors = rawColors as Record<string, unknown>;
+
+  const toolbar = normalizeThemeColor(ownRecordProp(colors, "toolbar"));
+  const frame = normalizeThemeColor(ownRecordProp(colors, "frame"));
+  const ntpBg = normalizeThemeColor(ownRecordProp(colors, "ntp_background"));
+  const omniboxBg = normalizeThemeColor(ownRecordProp(colors, "omnibox_background"));
+  const bookmarkText = normalizeThemeColor(ownRecordProp(colors, "bookmark_text"));
+  const toolbarText = normalizeThemeColor(ownRecordProp(colors, "toolbar_text"));
+  const tabBgText = normalizeThemeColor(ownRecordProp(colors, "tab_background_text"));
+
+  const barHex = toolbar ?? frame ?? ntpBg;
+  if (!barHex) {
+    return { error: "No valid toolbar, frame, or ntp_background colors found." };
+  }
+
+  const warnings: string[] = [];
+  if (!toolbar) {
+    warnings.push("Used frame/background color because theme.colors.toolbar was missing.");
+  }
+
+  const barIsDark = srgbLumApprox(barHex) < 0.179128784747792;
+  let menuHex = "";
+  const menuCandidate = omniboxBg ?? ntpBg;
+  if (menuCandidate && menuCandidate !== barHex) {
+    const menuIsDark = srgbLumApprox(menuCandidate) < 0.179128784747792;
+    if (menuIsDark === barIsDark) {
+      menuHex = menuCandidate;
+    }
+  }
+
+  const rawTextCandidate = bookmarkText ?? toolbarText ?? tabBgText ?? "";
+  let textHex = "";
+  if (rawTextCandidate) {
+    const l1 = srgbLumApprox(rawTextCandidate);
+    const l2 = srgbLumApprox(barHex);
+    const cr = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    if (cr >= 4.5) {
+      textHex = rawTextCandidate;
+    } else {
+      warnings.push("Theme text color was auto-adjusted to meet WCAG AA contrast.");
+    }
+  }
+
+  const rawName = ownRecordProp(root, "name");
+  const cleanName =
+    typeof rawName === "string"
+      ? Array.from(rawName)
+          .filter((ch) => {
+            const code = ch.charCodeAt(0);
+            return code >= 0x20 && code !== 0x7f;
+          })
+          .join("")
+          .trim()
+          .slice(0, 64)
+      : "";
+  const name = cleanName || "Imported Theme";
+
+  const suggestedTexture: SurfaceTexture = /brushed|metal|chrome|steel|alumini?um|titanium/i.test(
+    name,
+  )
+    ? "brushed-metal"
+    : /carbon|kevlar/i.test(name)
+      ? "carbon"
+      : /linen|fabric|cloth|paper/i.test(name)
+        ? "linen"
+        : /anodiz|matte|frost/i.test(name)
+          ? "anodized"
+          : "smooth";
+
+  return { name, barHex, menuHex, textHex, suggestedTexture, warnings };
 }
 
 /**
@@ -474,6 +914,28 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.themeMode === "string" && THEME_MODES.has(input.themeMode as ThemeMode)
         ? (input.themeMode as ThemeMode)
         : DEFAULT_SETTINGS.themeMode,
+    themeSurfaceMode:
+      typeof input.themeSurfaceMode === "string" &&
+      THEME_SURFACE_MODES.has(input.themeSurfaceMode as ThemeSurfaceMode)
+        ? (input.themeSurfaceMode as ThemeSurfaceMode)
+        : DEFAULT_SETTINGS.themeSurfaceMode,
+    themePresetId:
+      typeof input.themePresetId === "string" &&
+      BROWSER_THEME_IDS.has(input.themePresetId as BrowserThemePresetId)
+        ? (input.themePresetId as BrowserThemePresetId)
+        : DEFAULT_SETTINGS.themePresetId,
+    surfaceTexture:
+      typeof input.surfaceTexture === "string" &&
+      SURFACE_TEXTURES.has(input.surfaceTexture as SurfaceTexture)
+        ? (input.surfaceTexture as SurfaceTexture)
+        : DEFAULT_SETTINGS.surfaceTexture,
+    customBarHex: sanitizeAccentHex(input.customBarHex, DEFAULT_SETTINGS.customBarHex),
+    customMenuHex: sanitizeOptionalHex(input.customMenuHex),
+    customTextHex: sanitizeOptionalHex(input.customTextHex),
+    matchDropdownTheme:
+      typeof input.matchDropdownTheme === "boolean"
+        ? input.matchDropdownTheme
+        : DEFAULT_SETTINGS.matchDropdownTheme,
     barLayout:
       typeof input.barLayout === "string" && BAR_LAYOUTS.has(input.barLayout as BarLayout)
         ? (input.barLayout as BarLayout)
@@ -519,9 +981,14 @@ export function sanitizeSettings(raw: unknown): Settings {
       OVERFLOW_MODES.has(input.overflowMode as OverflowMode)
         ? (input.overflowMode as OverflowMode)
         : DEFAULT_SETTINGS.overflowMode,
-    barHeightPx: clampInt(input.barHeightPx, 28, 44, DEFAULT_SETTINGS.barHeightPx),
-    fontSizePx: clampInt(input.fontSizePx, 11, 15, DEFAULT_SETTINGS.fontSizePx),
-    iconSizePx: clampInt(input.iconSizePx, 14, 20, DEFAULT_SETTINGS.iconSizePx),
+    barHeightPx: clampInt(input.barHeightPx, 24, 56, DEFAULT_SETTINGS.barHeightPx),
+    barMaxWidthPct: clampInt(input.barMaxWidthPct, 50, 100, DEFAULT_SETTINGS.barMaxWidthPct),
+    barPaddingXPx: clampInt(input.barPaddingXPx, 4, 24, DEFAULT_SETTINGS.barPaddingXPx),
+    fontSizePx: clampInt(input.fontSizePx, 10, 18, DEFAULT_SETTINGS.fontSizePx),
+    iconSizePx: clampInt(input.iconSizePx, 12, 24, DEFAULT_SETTINGS.iconSizePx),
+    itemPaddingXPx: clampInt(input.itemPaddingXPx, 2, 18, DEFAULT_SETTINGS.itemPaddingXPx),
+    itemMaxWidthPx: clampInt(input.itemMaxWidthPx, 80, 320, DEFAULT_SETTINGS.itemMaxWidthPx),
+    itemGapPx: clampInt(input.itemGapPx, 0, 20, DEFAULT_SETTINGS.itemGapPx),
     animationMs: clampInt(input.animationMs, 0, 400, DEFAULT_SETTINGS.animationMs),
 
     rootFolderId:

@@ -7,11 +7,24 @@ export type ModifierKey = "alt" | "ctrl" | "shift" | "meta";
 export type PinScope = "tab" | "global";
 export type OpenDisposition = "current" | "background" | "foreground" | "window" | "incognito";
 
-// v1.2–v1.3 Visual, Layout, 3D Depth & Power-User Customization Types
+// v1.2–v1.4 Visual, Layout, 3D Depth, Browser Theme Matching & Sizing Types
 export type BarLayout = "edge" | "floating";
 export type ShadowPreset = "none" | "subtle" | "elevated" | "floating" | "glow";
 export type Depth3DMode = "flat" | "subtle" | "sculpted";
 export type MotionStyle = "spring" | "smooth" | "crisp" | "off";
+export type ThemeSurfaceMode = "auto" | "preset" | "custom";
+export type SurfaceTexture = "smooth" | "brushed-metal" | "anodized" | "carbon" | "linen";
+export type BrowserThemePresetId =
+  | "brushed-chrome"
+  | "brushed-titanium"
+  | "classic-light"
+  | "classic-dark"
+  | "nord-frost"
+  | "forest-pine"
+  | "cobalt-steel"
+  | "warm-sand"
+  | "anodized-rose"
+  | "midnight-ink";
 export type BarAlignment = "left" | "center" | "space-between";
 export type OverflowMode = "menu" | "scroll";
 export type AccentPreset =
@@ -21,6 +34,37 @@ export type TooltipMode = "title-and-url" | "title-only" | "off";
 export type QuickBookmarkMode = "instant" | "choose-folder";
 export type FolderSortMode = "folders-first-az" | "az";
 export type HighlightRange = readonly [start: number, end: number];
+
+export interface BrowserThemeColors {
+  toolbar?: string;
+  bookmarkText?: string;
+  frame?: string;
+  popup?: string;
+  popupText?: string;
+  accent?: string;
+}
+
+export interface EyeDropperColorSelectionResult {
+  readonly sRGBHex: string;
+}
+
+export interface EyeDropperOpenOptions {
+  signal?: AbortSignal;
+}
+
+export interface EyeDropperLike {
+  open(options?: EyeDropperOpenOptions): Promise<EyeDropperColorSelectionResult>;
+}
+
+export interface EyeDropperConstructor {
+  new (): EyeDropperLike;
+}
+
+declare global {
+  interface Window {
+    EyeDropper?: EyeDropperConstructor;
+  }
+}
 
 export interface Settings {
   // Reveal & Pinning
@@ -35,9 +79,16 @@ export interface Settings {
   globalPinned: boolean;
   suppressInFullscreen: boolean;
 
-  // Visual Design, Shadows, 3D Depth & Motion
+  // Visual Design, Shadows, 3D Depth, Browser Theme Matching & Sizing
   visualStyle: VisualStyle;
   themeMode: ThemeMode;
+  themeSurfaceMode: ThemeSurfaceMode;
+  themePresetId: BrowserThemePresetId;
+  surfaceTexture: SurfaceTexture;
+  customBarHex: string;
+  customMenuHex: string;
+  customTextHex: string;
+  matchDropdownTheme: boolean;
   barLayout: BarLayout;
   shadowPreset: ShadowPreset;
   depth3d: Depth3DMode;
@@ -53,8 +104,13 @@ export interface Settings {
   barAlignment: BarAlignment;
   overflowMode: OverflowMode;
   barHeightPx: number;
+  barMaxWidthPct: number;
+  barPaddingXPx: number;
   fontSizePx: number;
   iconSizePx: number;
+  itemPaddingXPx: number;
+  itemMaxWidthPx: number;
+  itemGapPx: number;
   animationMs: number;
 
   // Folders, Workspaces & Controls
@@ -150,6 +206,7 @@ export type UndoSnapshot =
 export interface SettingsWithZoom {
   settings: Settings;
   zoom: number;
+  browserTheme?: BrowserThemeColors | null;
 }
 
 export interface InitStatePayload {
@@ -162,6 +219,7 @@ export interface InitStatePayload {
   currentPageBookmark: { id: string; title: string; url: string; parentId: string } | null;
   zoom: number;
   wasmActive: boolean;
+  browserTheme?: BrowserThemeColors | null;
 }
 
 export interface FrecencyRecord {
@@ -202,6 +260,7 @@ export type BgRequest =
 export type BgPushEvent =
   | { type: "BOOKMARKS_UPDATED"; revision: number }
   | { type: "SETTINGS_UPDATED"; settings: Settings }
+  | { type: "BROWSER_THEME_UPDATED"; theme: BrowserThemeColors | null }
   | { type: "ZOOM_CHANGED"; zoom: number }
   | { type: "COMMAND_TOGGLE_BAR" }
   | { type: "COMMAND_TOGGLE_PIN" }

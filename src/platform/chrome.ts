@@ -1,5 +1,11 @@
-import { isSafeHttpUrl, MAX_OPEN_ALL_TABS } from "../shared/defaults";
-import type { FrecencyRecord, OpenDisposition, Settings, UndoSnapshot } from "../shared/types";
+import { isSafeHttpUrl, MAX_OPEN_ALL_TABS, normalizeThemeColor } from "../shared/defaults";
+import type {
+  BrowserThemeColors,
+  FrecencyRecord,
+  OpenDisposition,
+  Settings,
+  UndoSnapshot,
+} from "../shared/types";
 import type { OpenUrlsResult, PlatformAdapter, RawBookmarkNode } from "./adapter";
 
 const SETTINGS_KEY = "hoverbar_settings_v1";
@@ -353,4 +359,77 @@ export class ChromePlatformAdapter implements PlatformAdapter {
       return null;
     }
   }
+
+  async getBrowserTheme(): Promise<BrowserThemeColors | null> {
+    const api = getRuntimeThemeApi();
+    if (!api || typeof api.getCurrent !== "function") return null;
+    try {
+      const raw = await api.getCurrent();
+      return extractThemeColors(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  subscribeBrowserTheme(onChange: (theme: BrowserThemeColors | null) => void): () => void {
+    const api = getRuntimeThemeApi();
+    if (!api?.onUpdated?.addListener) return () => {};
+    const listener = (updateInfo: { theme?: unknown }) => {
+      onChange(extractThemeColors(updateInfo?.theme));
+    };
+    try {
+      api.onUpdated.addListener(listener);
+      return () => {
+        try {
+          api.onUpdated?.removeListener?.(listener);
+        } catch {
+          // Ignore teardown errors
+        }
+      };
+    } catch {
+      return () => {};
+    }
+  }
+}
+
+interface RuntimeThemeApi {
+  getCurrent?: () => Promise<unknown>;
+  onUpdated?: {
+    addListener?: (cb: (info: { theme?: unknown }) => void) => void;
+    removeListener?: (cb: (info: { theme?: unknown }) => void) => void;
+  };
+}
+
+function getRuntimeThemeApi(): RuntimeThemeApi | null {
+  const g = globalThis as unknown as {
+    browser?: { theme?: RuntimeThemeApi };
+    chrome?: { theme?: RuntimeThemeApi };
+  };
+  return g.browser?.theme ?? g.chrome?.theme ?? null;
+}
+
+function extractThemeColors(raw: unknown): BrowserThemeColors | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as { colors?: Record<string, unknown> };
+  const colors = obj.colors;
+  if (!colors || typeof colors !== "object") return null;
+
+  const toolbar = normalizeThemeColor(colors.toolbar);
+  const frame = normalizeThemeColor(colors.frame);
+  const bookmarkText =
+    normalizeThemeColor(colors.bookmark_text) ?? normalizeThemeColor(colors.toolbar_text);
+  const popup = normalizeThemeColor(colors.popup);
+  const popupText = normalizeThemeColor(colors.popup_text);
+  const accent =
+    normalizeThemeColor(colors.icons_attention) ?? normalizeThemeColor(colors.tab_line);
+
+  if (!toolbar && !frame) return null;
+  return {
+    ...(toolbar ? { toolbar } : {}),
+    ...(frame ? { frame } : {}),
+    ...(bookmarkText ? { bookmarkText } : {}),
+    ...(popup ? { popup } : {}),
+    ...(popupText ? { popupText } : {}),
+    ...(accent ? { accent } : {}),
+  };
 }

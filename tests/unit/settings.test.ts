@@ -1,16 +1,23 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  BROWSER_THEME_PRESETS,
   CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
   extractHostname,
   firstGrapheme,
   isSafeHttpUrl,
   MAX_OPEN_ALL_TABS,
+  matchesSizePreset,
   matchesVisualPreset,
   normalizeHostnameInput,
+  normalizeThemeColor,
+  parseChromeThemeManifest,
   resolveClickDisposition,
   resolveSiteRule,
   resolveSiteRuleDetailed,
+  SIZE_PRESETS,
   sanitizeAccentHex,
   sanitizeSettings,
 } from "../../src/shared/defaults";
@@ -18,6 +25,7 @@ import {
   ACCENT_PRESET_OPTIONS,
   accessibleMonogramLightness,
   deriveAccentTokens,
+  deriveSurfaceThemeTokens,
   whiteContrastOnHsl,
 } from "../../src/shared/dom";
 
@@ -28,6 +36,8 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       dwellMs: 99999,
       closeDelayMs: -50,
       barHeightPx: 90,
+      barMaxWidthPct: 12,
+      barPaddingXPx: 99,
       visualStyle: "glass",
       density: "icon-only",
       barLayout: "floating",
@@ -39,6 +49,9 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       cornerRadiusPx: -4,
       fontSizePx: 25,
       iconSizePx: 8,
+      itemPaddingXPx: 99,
+      itemMaxWidthPx: 10,
+      itemGapPx: 99,
       bulkOpenWarnThreshold: 1,
       defaultClickAction: "background",
       tooltipMode: "title-only",
@@ -55,7 +68,9 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     expect(clean.triggerMode).toBe(DEFAULT_SETTINGS.triggerMode);
     expect(clean.dwellMs).toBe(1000);
     expect(clean.closeDelayMs).toBe(80);
-    expect(clean.barHeightPx).toBe(44);
+    expect(clean.barHeightPx).toBe(56);
+    expect(clean.barMaxWidthPct).toBe(50);
+    expect(clean.barPaddingXPx).toBe(24);
     expect(clean.visualStyle).toBe("glass");
     expect(clean.density).toBe("icon-only");
     expect(clean.barLayout).toBe("floating");
@@ -65,8 +80,11 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     expect(clean.glassBlurPx).toBe(32);
     expect(clean.glassOpacityPct).toBe(55);
     expect(clean.cornerRadiusPx).toBe(0);
-    expect(clean.fontSizePx).toBe(15);
-    expect(clean.iconSizePx).toBe(14);
+    expect(clean.fontSizePx).toBe(18);
+    expect(clean.iconSizePx).toBe(12);
+    expect(clean.itemPaddingXPx).toBe(18);
+    expect(clean.itemMaxWidthPx).toBe(80);
+    expect(clean.itemGapPx).toBe(20);
     expect(clean.bulkOpenWarnThreshold).toBe(3);
     expect(clean.defaultClickAction).toBe("background");
     expect(clean.tooltipMode).toBe("title-only");
@@ -251,5 +269,186 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     expect(tactileStudio).toBeDefined();
     expect(tactileStudio?.patch.depth3d).toBe("sculpted");
     expect(tactileStudio?.patch.motionStyle).toBe("spring");
+  });
+
+  it("hardens parseChromeThemeManifest against oversized, malformed, injection & prototype-pollution payloads", () => {
+    expect("error" in parseChromeThemeManifest("")).toBe(true);
+    expect("error" in parseChromeThemeManifest("not-json")).toBe(true);
+    expect("error" in parseChromeThemeManifest("[]")).toBe(true);
+    expect("error" in parseChromeThemeManifest("x".repeat(260 * 1024))).toBe(true);
+    expect("error" in parseChromeThemeManifest('{"name":"No Theme"}')).toBe(true);
+
+    // Invalid RGB arrays and CSS injection strings rejected cleanly
+    expect(normalizeThemeColor([-1, 0, 0])).toBeNull();
+    expect(normalizeThemeColor([256, 0, 0])).toBeNull();
+    expect(normalizeThemeColor([12.5, 0, 0])).toBeNull();
+    expect(normalizeThemeColor([1, 2])).toBeNull();
+    expect(normalizeThemeColor(["255", 0, 0])).toBeNull();
+    expect(normalizeThemeColor([255, 255, 255, 0])).toBeNull();
+    expect(normalizeThemeColor("#fff; background:url(javascript:alert(1))")).toBeNull();
+    expect(normalizeThemeColor([210, 214, 220])).toBe("#d2d6dc");
+    expect(normalizeThemeColor([43, 47, 54, 1])).toBe("#2b2f36");
+
+    // Prototype pollution blocked & valid Brushed Chrome theme parsed cleanly
+    const pollutedPayload = JSON.stringify({
+      __proto__: { polluted: true },
+      name: "Brushed Chrome Metal\u0007",
+      theme: {
+        colors: {
+          __proto__: [0, 0, 0],
+          toolbar: [210, 214, 220],
+          ntp_background: [232, 236, 240],
+          bookmark_text: [24, 26, 30],
+        },
+        images: { theme_toolbar: "https://evil.example/track.png" },
+      },
+    });
+    const parsed = parseChromeThemeManifest(pollutedPayload);
+    expect((Object.prototype as Record<string, unknown>).polluted).toBeUndefined();
+    expect("error" in parsed).toBe(false);
+    if (!("error" in parsed)) {
+      expect(parsed.name).toBe("Brushed Chrome Metal");
+      expect(parsed.barHex).toBe("#d2d6dc");
+      expect(parsed.menuHex).toBe("#e8ecf0");
+      expect(parsed.textHex).toBe("#181a1e");
+      expect(parsed.suggestedTexture).toBe("brushed-metal");
+    }
+  });
+
+  it("guarantees WCAG 2.1 AA/AAA surface, dropdown & accent contrast across all 10 browser themes, mid-gray & 512 RGB colors", () => {
+    for (const preset of BROWSER_THEME_PRESETS) {
+      const t = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+      expect(t.barTextContrast).toBeGreaterThanOrEqual(7.0);
+      expect(t.barMutedContrast).toBeGreaterThanOrEqual(4.7);
+      expect(t.menuTextContrast).toBeGreaterThanOrEqual(7.0);
+      expect(t.menuMutedContrast).toBeGreaterThanOrEqual(4.7);
+      const accent = deriveAccentTokens(preset.suggestedAccent, "#1a73e8", t.isDark, t.barRgbTuple);
+      expect(accent.textContrast).toBeGreaterThanOrEqual(4.65);
+    }
+
+    const anchors = [
+      "#ffffff",
+      "#f1f3f4",
+      "#d2d6dc",
+      "#c6cbd2",
+      "#8a8a8a",
+      "#777777",
+      "#767676",
+      "#757575",
+      "#2b2f36",
+      "#000000",
+      "#ff0000",
+      "#00ff00",
+      "#0000ff",
+      "#ffff00",
+      "#00ffff",
+      "#ff00ff",
+    ];
+    for (let r = 0; r <= 255; r += 36) {
+      for (let g = 0; g <= 255; g += 36) {
+        for (let b = 0; b <= 255; b += 36) {
+          anchors.push(
+            `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`,
+          );
+        }
+      }
+    }
+
+    for (const hex of anchors) {
+      const t = deriveSurfaceThemeTokens(hex);
+      expect(t.barTextContrast).toBeGreaterThanOrEqual(4.5);
+      expect(t.barMutedContrast).toBeGreaterThanOrEqual(4.5);
+      expect(t.menuTextContrast).toBeGreaterThanOrEqual(7.0);
+      expect(t.menuMutedContrast).toBeGreaterThanOrEqual(4.7);
+      const accent = deriveAccentTokens("custom", "#1a73e8", t.isDark, t.barRgbTuple);
+      expect(accent.textContrast).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Round 2 regression (a): valid WCAG AA customTextHex (#4d5056 on #d2d6dc = ~5.5:1) is honored verbatim
+    const aaPreserved = deriveSurfaceThemeTokens("#d2d6dc", "#e8ecf0", "#4d5056", false);
+    expect(aaPreserved.text).toBe("#4d5056");
+    expect(aaPreserved.textAutoAdjusted).toBe(false);
+    expect(aaPreserved.barTextContrast).toBeGreaterThanOrEqual(4.5);
+
+    // Invalid sub-AA customTextHex (#999999 on #d2d6dc) is auto-adjusted
+    const subAaAdjusted = deriveSurfaceThemeTokens("#d2d6dc", "#e8ecf0", "#999999", false);
+    expect(subAaAdjusted.textAutoAdjusted).toBe(true);
+    expect(subAaAdjusted.barTextContrast).toBeGreaterThanOrEqual(7.0);
+
+    // Round 2 regression (b): brushed-metal worst-case grain stripe stays >= 4.5:1 for BOTH primary & muted text
+    const relLum = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * (ch[0] ?? 0) + 0.7152 * (ch[1] ?? 0) + 0.0722 * (ch[2] ?? 0);
+    };
+    const comp = (
+      fg: readonly [number, number, number],
+      a: number,
+      bg: readonly [number, number, number],
+    ) =>
+      `#${([0, 1, 2] as const)
+        .map((i) =>
+          Math.round((fg[i] ?? 0) * a + (bg[i] ?? 0) * (1 - a))
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`;
+    const cr = (a: string, b: string) => {
+      const l1 = relLum(a);
+      const l2 = relLum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    for (const id of ["brushed-chrome", "brushed-titanium", "cobalt-steel"] as const) {
+      const preset = BROWSER_THEME_PRESETS.find((p) => p.id === id);
+      expect(preset).toBeDefined();
+      if (!preset) continue;
+      const t = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+      const worstStripe = comp(
+        t.isDark ? [255, 255, 255] : [0, 0, 0],
+        t.isDark ? 0.16 : 0.08,
+        t.barRgbTuple,
+      );
+      expect(cr(t.text, worstStripe)).toBeGreaterThanOrEqual(6.5);
+      expect(cr(t.textMuted, worstStripe)).toBeGreaterThanOrEqual(4.7);
+      const worstMenuStripe = comp(
+        t.menuIsDark ? [255, 255, 255] : [0, 0, 0],
+        t.menuIsDark ? 0.22 : 0.08,
+        t.menuRgbTuple,
+      );
+      expect(cr(t.menuText, worstMenuStripe)).toBeGreaterThanOrEqual(5.5);
+      expect(cr(t.menuTextMuted, worstMenuStripe)).toBeGreaterThanOrEqual(4.7);
+    }
+
+    // Round 2 regression (c): opposite-polarity customMenuHex (#1e2026 under light #d2d6dc) yields dark-mode menu accent >= 4.7:1
+    const mixed = deriveSurfaceThemeTokens("#d2d6dc", "#1e2026", "", false);
+    expect(mixed.isDark).toBe(false);
+    expect(mixed.menuIsDark).toBe(true);
+    const menuAccent = deriveAccentTokens("blue", "#1a73e8", mixed.menuIsDark, mixed.menuRgbTuple);
+    expect(menuAccent.textContrast).toBeGreaterThanOrEqual(4.7);
+  });
+
+  it("aligns v1.4 SIZE_PRESETS with DEFAULT_SETTINGS and keeps CSS free of data:image/ or url() CSP risks", () => {
+    expect(SIZE_PRESETS).toHaveLength(4);
+    const std = SIZE_PRESETS.find((p) => p.id === "standard");
+    expect(std).toBeDefined();
+    expect(std ? matchesSizePreset(DEFAULT_SETTINGS, std) : false).toBe(true);
+
+    // Static CSP check: zero url(...) or data:image/ in Shadow DOM & extension stylesheets
+    for (const rel of [
+      "src/content/styles.shadow.css",
+      "src/options/options.css",
+      "src/popup/popup.css",
+      "src/welcome/welcome.css",
+    ]) {
+      const css = readFileSync(resolve(process.cwd(), rel), "utf8").replace(
+        /\/\*[\s\S]*?\*\//g,
+        "",
+      );
+      expect(css).not.toMatch(/data:image\//i);
+      expect(css).not.toMatch(/\burl\(/i);
+    }
   });
 });

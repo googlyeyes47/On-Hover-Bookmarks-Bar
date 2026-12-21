@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hover Bar — OnHover Bookmarks Bar",
   "short_name": "Hover Bar",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Lightweight OnHover Bookmarks Bar that reveals smoothly when hovering the top edge of any page — zero page layout shift, instant search, folders, drag-and-drop, and double-click pin.",
   "icons": {
     "16": "icons/icon-16.png",

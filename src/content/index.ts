@@ -3,7 +3,13 @@
 
 import { DEFAULT_SETTINGS, resolveSiteRule, sanitizeSettings } from "../shared/defaults";
 import { HoverIntentController, type PointerSample } from "../shared/intent";
-import type { BgPushEvent, BgRequest, Settings, SettingsWithZoom } from "../shared/types";
+import type {
+  BgPushEvent,
+  BgRequest,
+  BrowserThemeColors,
+  Settings,
+  SettingsWithZoom,
+} from "../shared/types";
 import { HoverBarUI } from "./bar-ui";
 
 declare global {
@@ -33,6 +39,7 @@ function bootstrap(): void {
   let siteRule = resolveSiteRule(hostname, settings.siteRules);
   let ui: HoverBarUI | null = null;
   let currentZoom = 1;
+  let currentBrowserTheme: BrowserThemeColors | null = null;
   let syncingFromRemote = false;
   let pendingFocusFirst = false;
 
@@ -76,6 +83,9 @@ function bootstrap(): void {
         onRequestHide: () => intent.forceHide(),
       });
       ui.setZoom(currentZoom, false);
+      if (currentBrowserTheme !== null) {
+        ui.setBrowserTheme(currentBrowserTheme);
+      }
       ui.setDisabledOrSuppressed(siteRule === "disabled" || isSuppressedNow());
       ui.setPinned(intent.isPinned(), false);
     }
@@ -183,6 +193,10 @@ function bootstrap(): void {
           syncingFromRemote = false;
         }
         break;
+      case "BROWSER_THEME_UPDATED":
+        currentBrowserTheme = push.theme ?? null;
+        ui?.setBrowserTheme(currentBrowserTheme);
+        break;
       case "ZOOM_CHANGED":
         currentZoom = push.zoom || 1;
         intent.setZoom(currentZoom);
@@ -229,13 +243,18 @@ function bootstrap(): void {
       try {
         settings = sanitizeSettings(res.data.settings);
         currentZoom = res.data.zoom || 1;
+        if (res.data.browserTheme !== undefined) {
+          currentBrowserTheme = res.data.browserTheme ?? null;
+        }
         siteRule = resolveSiteRule(hostname, settings.siteRules);
         intent.setZoom(currentZoom);
         // Sync suppression BEFORE updateConfig so pinned bars never flash in fullscreen
         syncSuppression();
         intent.updateConfig(settings, siteRule);
-        if (
-          !ui &&
+        if (ui) {
+          ui.setBrowserTheme(currentBrowserTheme);
+          ui.applySettings(settings);
+        } else if (
           siteRule !== "disabled" &&
           !isSuppressedNow() &&
           (settings.triggerMode === "micro-handle" || settings.showMicroHandle)

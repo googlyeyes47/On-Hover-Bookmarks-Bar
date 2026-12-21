@@ -524,6 +524,7 @@ async function buildInitState(
 
   const currentPageBookmark = lookupPageBookmark(pageUrl);
   const zoom = typeof tabId === "number" ? await adapter.getTabZoom(tabId) : 1;
+  const browserTheme = await adapter.getBrowserTheme();
 
   return {
     revision: bookmarkRevision,
@@ -535,6 +536,7 @@ async function buildInitState(
     currentPageBookmark,
     zoom,
     wasmActive: wasm.isWasmActive(),
+    browserTheme,
   };
 }
 
@@ -699,7 +701,8 @@ async function handleRequest(
     case "GET_SETTINGS": {
       const settings = await getSettings();
       const zoom = typeof sender.tab?.id === "number" ? await adapter.getTabZoom(sender.tab.id) : 1;
-      return { settings, zoom } satisfies SettingsWithZoom;
+      const browserTheme = await adapter.getBrowserTheme();
+      return { settings, zoom, browserTheme } satisfies SettingsWithZoom;
     }
 
     case "SET_GLOBAL_PIN": {
@@ -1299,4 +1302,11 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       sendResponse({ ok: false, error: msg });
     });
   return true;
+});
+
+adapter.subscribeBrowserTheme?.((theme) => {
+  void adapter.broadcastToTabs({
+    type: "BROWSER_THEME_UPDATED",
+    theme,
+  } satisfies BgPushEvent);
 });

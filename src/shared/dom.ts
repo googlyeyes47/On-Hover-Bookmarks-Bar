@@ -1,5 +1,11 @@
-import { firstGrapheme, sanitizeAccentHex } from "./defaults";
-import type { AccentPreset, HighlightRange } from "./types";
+import {
+  BROWSER_THEME_PRESET_MAP,
+  firstGrapheme,
+  normalizeThemeColor,
+  sanitizeAccentHex,
+  sanitizeOptionalHex,
+} from "./defaults";
+import type { AccentPreset, BrowserThemeColors, HighlightRange, Settings } from "./types";
 
 /**
  * Zero-innerHTML, 100% Trusted-Types-safe DOM, SVG, highlight & WCAG 2.1 color utilities.
@@ -413,13 +419,18 @@ export function deriveAccentTokens(
   preset: AccentPreset,
   customHex: string,
   isDark: boolean,
+  surfaceBgRgb?: Rgb,
 ): AccentTokens {
+  let baseTokens: AccentTokens | null = null;
   if (preset !== "custom") {
     const found = ACCENT_PRESET_MAP.get(preset);
-    if (found) return isDark ? found.dark : found.light;
+    if (found) {
+      baseTokens = isDark ? found.dark : found.light;
+      if (!surfaceBgRgb) return baseTokens;
+    }
   }
 
-  const safeHex = sanitizeAccentHex(customHex);
+  const safeHex = baseTokens ? baseTokens.accent : sanitizeAccentHex(customHex);
   const [r, g, b] = parseHexRgb(safeHex);
   const [h, s, l] = rgbToHsl(r, g, b);
   const accentLum = relativeLuminance(r, g, b);
@@ -427,32 +438,46 @@ export function deriveAccentTokens(
   const crWhite = contrastRatioFromLum(1.0, accentLum);
   const crDark = contrastRatioFromLum(accentLum, DARK_FG_LUM);
   const useWhiteFg = crWhite >= 4.5 || crWhite >= crDark;
-  const accentFg = useWhiteFg ? "#ffffff" : DARK_FG_HEX;
-  const fgContrast = useWhiteFg ? crWhite : crDark;
+  const accentFg = baseTokens ? baseTokens.accentFg : useWhiteFg ? "#ffffff" : DARK_FG_HEX;
+  const fgContrast = baseTokens ? baseTokens.fgContrast : useWhiteFg ? crWhite : crDark;
 
   const hoverL = useWhiteFg ? Math.max(0, l - 0.06) : Math.min(1, l + 0.06);
   const [hr, hg, hb] = hslToRgb(h, s, hoverL);
-  const accentHover = rgbToHex(hr, hg, hb);
+  const accentHover = baseTokens ? baseTokens.accentHover : rgbToHex(hr, hg, hb);
 
   const softAlpha = isDark ? 0.2 : 0.14;
   const glowAlpha = isDark ? 0.34 : 0.28;
-  const softRgb: Rgb =
-    isDark && accentLum < 0.06 ? hslToRgb(h, Math.min(s, 0.84), 0.48) : [r, g, b];
-  const accentSoft = `rgba(${softRgb[0]}, ${softRgb[1]}, ${softRgb[2]}, ${softAlpha})`;
-  const accentGlow = `rgba(${softRgb[0]}, ${softRgb[1]}, ${softRgb[2]}, ${glowAlpha})`;
+  const surfLum = surfaceBgRgb ? relativeLuminance(...surfaceBgRgb) : isDark ? 0.025 : 0.9;
+  const surfaceInDeadZone = Boolean(surfaceBgRgb && surfLum > 0.1 && surfLum < 0.3);
+  const softRgb: Rgb = surfaceInDeadZone
+    ? isDark
+      ? [0, 0, 0]
+      : [255, 255, 255]
+    : isDark && accentLum < 0.06
+      ? hslToRgb(h, Math.min(s, 0.84), 0.48)
+      : [r, g, b];
+  const accentSoft =
+    baseTokens && !surfaceInDeadZone
+      ? baseTokens.accentSoft
+      : `rgba(${softRgb[0]}, ${softRgb[1]}, ${softRgb[2]}, ${softAlpha})`;
+  const accentGlow = baseTokens
+    ? baseTokens.accentGlow
+    : `rgba(${softRgb[0]}, ${softRgb[1]}, ${softRgb[2]}, ${glowAlpha})`;
 
-  let textHex = safeHex;
+  let textHex = baseTokens ? baseTokens.accentText : safeHex;
+  const textStartLum = relativeLuminance(...parseHexRgb(textHex));
   let textContrast: number;
 
   if (!isDark) {
+    const baseSurface: Rgb = surfaceBgRgb ?? [241, 243, 244];
     const compWhite = compositeOver(softRgb, softAlpha, [255, 255, 255]);
-    const compMuted = compositeOver(softRgb, softAlpha, [241, 243, 244]);
+    const compSurface = compositeOver(softRgb, softAlpha, baseSurface);
     const worstBgLum = Math.min(
       relativeLuminance(compWhite[0], compWhite[1], compWhite[2]),
-      relativeLuminance(compMuted[0], compMuted[1], compMuted[2]),
-      relativeLuminance(241, 243, 244),
+      relativeLuminance(compSurface[0], compSurface[1], compSurface[2]),
+      relativeLuminance(baseSurface[0], baseSurface[1], baseSurface[2]),
     );
-    const initialCr = contrastRatioFromLum(accentLum, worstBgLum);
+    const initialCr = contrastRatioFromLum(textStartLum, worstBgLum);
     if (initialCr >= 4.7) {
       textContrast = initialCr;
     } else {
@@ -475,12 +500,13 @@ export function deriveAccentTokens(
       textContrast = contrastRatioFromLum(relativeLuminance(tr, tg, tb), worstBgLum);
     }
   } else {
-    const compDark = compositeOver(softRgb, softAlpha, [41, 42, 45]);
+    const baseSurface: Rgb = surfaceBgRgb ?? [41, 42, 45];
+    const compDark = compositeOver(softRgb, softAlpha, baseSurface);
     const worstBgLum = Math.max(
       relativeLuminance(compDark[0], compDark[1], compDark[2]),
-      relativeLuminance(41, 42, 45),
+      relativeLuminance(baseSurface[0], baseSurface[1], baseSurface[2]),
     );
-    const initialCr = contrastRatioFromLum(accentLum, worstBgLum);
+    const initialCr = contrastRatioFromLum(textStartLum, worstBgLum);
     if (initialCr >= 4.7) {
       textContrast = initialCr;
     } else {
@@ -528,6 +554,490 @@ export function applyAccentTokensToElement(
   target.style.setProperty(`${prefix}accent-fg`, tokens.accentFg);
   target.style.setProperty(`${prefix}accent-soft`, tokens.accentSoft);
   target.style.setProperty(`${prefix}accent-glow`, tokens.accentGlow);
+}
+
+// ============================================================================
+// v1.4 Browser Theme Matching, Surface Contrast Solver & Native EyeDropper
+// ============================================================================
+
+export const LUMINANCE_POLARITY_CROSSOVER = 0.179128784747792; // sqrt(1.05 * 0.05) - 0.05
+
+export interface SurfaceThemeTokens {
+  isDark: boolean;
+  menuIsDark: boolean;
+  inDeadZone: boolean;
+  menuInDeadZone: boolean;
+  barBg: string;
+  barRgb: string;
+  barRgbTuple: Rgb;
+  menuBg: string;
+  menuRgb: string;
+  menuRgbTuple: Rgb;
+  text: string;
+  textMuted: string;
+  folderColor: string;
+  border: string;
+  hover: string;
+  active: string;
+  wellBg: string;
+  inputBg: string;
+  badgeBg: string;
+  badgeText: string;
+  danger: string;
+  menuText: string;
+  menuTextMuted: string;
+  menuTextMutedHover: string;
+  menuBorder: string;
+  menuHover: string;
+  menuActive: string;
+  menuInputBg: string;
+  scrollbarThumb: string;
+  handleCore: string;
+  handleHalo: string;
+  barTextContrast: number;
+  barMutedContrast: number;
+  menuTextContrast: number;
+  menuMutedContrast: number;
+  textAutoAdjusted: boolean;
+}
+
+function solveInkOnSurface(
+  bgLum: number,
+  isDark: boolean,
+  hue: number,
+  sat: number,
+  targetCr: number,
+  preferredHex?: string,
+  preferredMinCr = targetCr,
+  preferredCheckLum = bgLum,
+): { hex: string; contrast: number; adjusted: boolean } {
+  let targetHue = hue;
+  let targetSat = Math.min(sat * 0.42, 0.14);
+  let adjusted = false;
+
+  if (preferredHex) {
+    const [pr, pg, pb] = parseHexRgb(preferredHex);
+    const pLum = relativeLuminance(pr, pg, pb);
+    const pCr = contrastRatioFromLum(pLum, preferredCheckLum);
+    if (pCr >= preferredMinCr) {
+      return { hex: preferredHex, contrast: pCr, adjusted: false };
+    }
+    const [ph, ps] = rgbToHsl(pr, pg, pb);
+    targetHue = ph;
+    targetSat = Math.min(ps, 0.28);
+    adjusted = true;
+  }
+
+  const poleRgb: Rgb = isDark ? [255, 255, 255] : [0, 0, 0];
+  const poleCr = contrastRatioFromLum(isDark ? 1.0 : 0.0, bgLum);
+  if (poleCr < targetCr) {
+    return { hex: rgbToHex(...poleRgb), contrast: poleCr, adjusted };
+  }
+
+  let lo = isDark ? 0.45 : 0.0;
+  let hi = isDark ? 1.0 : 0.55;
+  let bestRgb: Rgb = poleRgb;
+  let bestCr = poleCr;
+
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const cand = hslToRgb(targetHue, targetSat, mid);
+    const cr = contrastRatioFromLum(relativeLuminance(...cand), bgLum);
+    if (cr >= targetCr) {
+      bestRgb = cand;
+      bestCr = cr;
+      if (isDark) hi = mid;
+      else lo = mid;
+    } else {
+      if (isDark) lo = mid;
+      else hi = mid;
+    }
+  }
+
+  return { hex: rgbToHex(...bestRgb), contrast: bestCr, adjusted };
+}
+
+function deriveElevatedMenuHex(barRgb: Rgb, barLum: number, isDark: boolean): string {
+  const [h, s, l] = rgbToHsl(...barRgb);
+  if (!isDark) {
+    // Lift dead-zone colors cleanly out of the mid-gray band (L >= 0.38 guarantees >= 7.5:1 AAA)
+    let nextL = barLum < 0.3 ? 0.8 : l >= 0.94 ? 0.995 : Math.min(0.985, l + 0.055);
+    const nextS = s * 0.76;
+    let cand = hslToRgb(h, nextS, nextL);
+    while (nextL < 0.98 && relativeLuminance(...cand) < 0.38) {
+      nextL = Math.min(0.98, nextL + 0.02);
+      cand = hslToRgb(h, nextS, nextL);
+    }
+    return rgbToHex(...cand);
+  }
+  if (barLum > 0.1) {
+    let targetL = 0.22;
+    const nextS = s * 0.85;
+    let cand = hslToRgb(h, nextS, targetL);
+    while (targetL > 0.04 && relativeLuminance(...cand) > 0.09) {
+      targetL = Math.max(0.04, targetL - 0.015);
+      cand = hslToRgb(h, nextS, targetL);
+    }
+    return rgbToHex(...cand);
+  }
+  let targetL = l < 0.08 ? 0.12 : Math.min(0.32, l + 0.045);
+  let cand = hslToRgb(h, s * 0.92, targetL);
+  while (targetL > l && relativeLuminance(...cand) > 0.09) {
+    targetL -= 0.01;
+    cand = hslToRgb(h, s * 0.92, targetL);
+  }
+  return rgbToHex(...cand);
+}
+
+/**
+ * Mathematically derives a complete, WCAG-verified bar + dropdown surface token palette from ANY
+ * sampled toolbar hex (including Brushed Chrome `#d2d6dc`, Brushed Titanium `#2b2f36`, Forest Pine,
+ * or worst-case mid-gray `#767676`), accounting for procedural grain and hover overlays.
+ */
+export function deriveSurfaceThemeTokens(
+  barHex: string,
+  menuHexOverride = "",
+  textHexOverride = "",
+  isDarkFallback = false,
+): SurfaceThemeTokens {
+  const safeBar = sanitizeAccentHex(barHex, isDarkFallback ? "#292a2d" : "#f1f3f4");
+  const barRgbTuple = parseHexRgb(safeBar);
+  const barLum = relativeLuminance(...barRgbTuple);
+  const [bh, bs, bl] = rgbToHsl(...barRgbTuple);
+
+  const isDark =
+    Math.abs(barLum - LUMINANCE_POLARITY_CROSSOVER) < 1e-6
+      ? isDarkFallback
+      : barLum < LUMINANCE_POLARITY_CROSSOVER;
+  const inDeadZone = barLum > 0.1 && barLum < 0.3;
+
+  const cleanMenuOverride = sanitizeOptionalHex(menuHexOverride);
+  const menuBg = cleanMenuOverride || deriveElevatedMenuHex(barRgbTuple, barLum, isDark);
+  const menuRgbTuple = parseHexRgb(menuBg);
+  const menuLum = relativeLuminance(...menuRgbTuple);
+  const [mh, ms, ml] = rgbToHsl(...menuRgbTuple);
+  const menuIsDark =
+    Math.abs(menuLum - LUMINANCE_POLARITY_CROSSOVER) < 1e-6
+      ? isDark
+      : menuLum < LUMINANCE_POLARITY_CROSSOVER;
+  const menuInDeadZone = menuLum > 0.1 && menuLum < 0.3;
+
+  // In the mid-gray dead zone, flip hover direction to INCREASE contrast so hover never dips below AA!
+  const barHoverRgba: [Rgb, number] = isDark
+    ? inDeadZone
+      ? [[0, 0, 0], 0.22]
+      : [[255, 255, 255], 0.1]
+    : inDeadZone
+      ? [[255, 255, 255], 0.18]
+      : [[0, 0, 0], 0.075];
+  const barActiveAlpha = isDark ? (inDeadZone ? 0.3 : 0.17) : inDeadZone ? 0.26 : 0.13;
+
+  const menuHoverRgba: [Rgb, number] = menuIsDark
+    ? menuInDeadZone
+      ? [[0, 0, 0], 0.22]
+      : [[255, 255, 255], 0.1]
+    : menuInDeadZone
+      ? [[255, 255, 255], 0.18]
+      : [[0, 0, 0], 0.07];
+  const menuActiveAlpha = menuIsDark ? (menuInDeadZone ? 0.3 : 0.17) : menuInDeadZone ? 0.26 : 0.13;
+
+  // Model worst-case procedural brushed-metal grain + specular sheen amplitude (dead-zone strips both in CSS)
+  const barGrainRgb = inDeadZone
+    ? barRgbTuple
+    : compositeOver(isDark ? [255, 255, 255] : [0, 0, 0], isDark ? 0.14 : 0.09, barRgbTuple);
+  const barGrainLum = relativeLuminance(...barGrainRgb);
+  const barHoverLum = relativeLuminance(
+    ...compositeOver(barHoverRgba[0], barHoverRgba[1], barRgbTuple),
+  );
+  const barGrainHoverLum = relativeLuminance(
+    ...compositeOver(barHoverRgba[0], barHoverRgba[1], barGrainRgb),
+  );
+  const worstBarLum = isDark
+    ? Math.max(barLum, barHoverLum, barGrainLum, barGrainHoverLum)
+    : Math.min(barLum, barHoverLum, barGrainLum, barGrainHoverLum);
+
+  const menuGrainRgb = menuInDeadZone
+    ? menuRgbTuple
+    : compositeOver(
+        menuIsDark ? [255, 255, 255] : [0, 0, 0],
+        menuIsDark ? 0.14 : 0.09,
+        menuRgbTuple,
+      );
+  const menuGrainLum = relativeLuminance(...menuGrainRgb);
+  const menuHoverLum = relativeLuminance(
+    ...compositeOver(menuHoverRgba[0], menuHoverRgba[1], menuRgbTuple),
+  );
+  const menuGrainHoverLum = relativeLuminance(
+    ...compositeOver(menuHoverRgba[0], menuHoverRgba[1], menuGrainRgb),
+  );
+  const worstMenuLum = menuIsDark
+    ? Math.max(menuLum, menuHoverLum, menuGrainLum, menuGrainHoverLum)
+    : Math.min(menuLum, menuHoverLum, menuGrainLum, menuGrainHoverLum);
+
+  const cleanTextOverride = sanitizeOptionalHex(textHexOverride);
+  // Target crisp high-contrast auto ink (11.5:1 against worst grain+hover), while honoring any
+  // user/imported customTextHex that already meets WCAG 2.1 AA (>= 4.5:1 on the bar/menu surface).
+  const barPrimary = solveInkOnSurface(
+    worstBarLum,
+    isDark,
+    bh,
+    bs,
+    11.5,
+    cleanTextOverride || undefined,
+    4.5,
+    barLum,
+  );
+  const barMuted = solveInkOnSurface(worstBarLum, isDark, bh, bs, 5.2);
+
+  const menuPrimary = solveInkOnSurface(
+    worstMenuLum,
+    menuIsDark,
+    mh,
+    ms,
+    11.5,
+    menuIsDark === isDark ? cleanTextOverride || undefined : undefined,
+    4.5,
+    menuLum,
+  );
+  const menuMuted = solveInkOnSurface(worstMenuLum, menuIsDark, mh, ms, 5.2);
+  const menuMutedHover = solveInkOnSurface(worstMenuLum, menuIsDark, mh, ms, 5.2);
+
+  // Solve danger color (#d93025 light / #f28b82 dark) against worst menu hover for >= 4.65:1
+  const baseDangerHex = menuIsDark ? "#f28b82" : "#d93025";
+  const dangerSolved = solveInkOnSurface(worstMenuLum, menuIsDark, 4, 0.72, 4.65, baseDangerHex);
+
+  const wellBg = isDark
+    ? rgbToHex(...hslToRgb(bh, bs * 0.85, Math.max(0.06, bl - 0.05)))
+    : rgbToHex(...hslToRgb(bh, bs * 0.65, bl > 0.92 ? bl - 0.045 : Math.min(0.96, bl + 0.08)));
+  const menuInputBg = menuIsDark
+    ? rgbToHex(...hslToRgb(mh, ms * 0.85, Math.max(0.06, ml - 0.055)))
+    : rgbToHex(...hslToRgb(mh, ms * 0.65, ml > 0.93 ? ml - 0.045 : Math.min(0.98, ml + 0.05)));
+
+  const badgeOverlay: [Rgb, number] = isDark
+    ? inDeadZone
+      ? [[0, 0, 0], 0.24]
+      : [[255, 255, 255], 0.13]
+    : inDeadZone
+      ? [[255, 255, 255], 0.2]
+      : [[0, 0, 0], 0.09];
+  const badgeLum = relativeLuminance(
+    ...compositeOver(badgeOverlay[0], badgeOverlay[1], barRgbTuple),
+  );
+  const badgeText = solveInkOnSurface(badgeLum, isDark, bh, bs, 4.7).hex;
+
+  const rgba = (rgb: Rgb, a: number) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
+
+  return {
+    isDark,
+    menuIsDark,
+    inDeadZone,
+    menuInDeadZone,
+    barBg: safeBar,
+    barRgb: `${barRgbTuple[0]}, ${barRgbTuple[1]}, ${barRgbTuple[2]}`,
+    barRgbTuple,
+    menuBg,
+    menuRgb: `${menuRgbTuple[0]}, ${menuRgbTuple[1]}, ${menuRgbTuple[2]}`,
+    menuRgbTuple,
+    text: barPrimary.hex,
+    textMuted: barMuted.hex,
+    folderColor: barMuted.hex,
+    border: isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.14)",
+    hover: rgba(barHoverRgba[0], barHoverRgba[1]),
+    active: rgba(barHoverRgba[0], barActiveAlpha),
+    wellBg,
+    inputBg: wellBg,
+    badgeBg: rgba(badgeOverlay[0], badgeOverlay[1]),
+    badgeText,
+    danger: dangerSolved.hex,
+    menuText: menuPrimary.hex,
+    menuTextMuted: menuMuted.hex,
+    menuTextMutedHover: menuMutedHover.hex,
+    menuBorder: menuIsDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.13)",
+    menuHover: rgba(menuHoverRgba[0], menuHoverRgba[1]),
+    menuActive: rgba(menuHoverRgba[0], menuActiveAlpha),
+    menuInputBg,
+    scrollbarThumb: menuIsDark ? "rgba(255, 255, 255, 0.30)" : "rgba(0, 0, 0, 0.30)",
+    handleCore: isDark ? "rgba(232, 234, 237, 0.80)" : "rgba(32, 33, 36, 0.72)",
+    handleHalo: isDark ? "rgba(0, 0, 0, 0.82)" : "rgba(255, 255, 255, 0.92)",
+    barTextContrast: contrastRatioFromLum(
+      relativeLuminance(...parseHexRgb(barPrimary.hex)),
+      barLum,
+    ),
+    barMutedContrast: contrastRatioFromLum(relativeLuminance(...parseHexRgb(barMuted.hex)), barLum),
+    menuTextContrast: contrastRatioFromLum(
+      relativeLuminance(...parseHexRgb(menuPrimary.hex)),
+      menuLum,
+    ),
+    menuMutedContrast: contrastRatioFromLum(
+      relativeLuminance(...parseHexRgb(menuMuted.hex)),
+      menuLum,
+    ),
+    textAutoAdjusted: barPrimary.adjusted,
+  };
+}
+
+/**
+ * Single source of truth for resolving active custom/preset/browser surface tokens across
+ * both `HoverBarUI` and the Settings Live Preview. Returns `null` when using native Light/Dark.
+ */
+export function resolveEffectiveSurfaceTokens(
+  settings: Settings,
+  browserTheme: BrowserThemeColors | null | undefined,
+  prefersDark: boolean,
+): SurfaceThemeTokens | null {
+  if (settings.visualStyle === "high-contrast") return null;
+
+  const fallbackDark =
+    settings.themeMode === "dark" || (settings.themeMode === "auto" && prefersDark);
+
+  if (settings.themeSurfaceMode === "preset") {
+    const preset = BROWSER_THEME_PRESET_MAP.get(settings.themePresetId);
+    if (preset) {
+      return deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+    }
+  }
+
+  if (settings.themeSurfaceMode === "custom") {
+    return deriveSurfaceThemeTokens(
+      settings.customBarHex,
+      settings.customMenuHex,
+      settings.customTextHex,
+      fallbackDark,
+    );
+  }
+
+  // themeSurfaceMode === "auto": adopt live browser.theme colors when exposed (Firefox / future Chrome)
+  const liveToolbar = browserTheme?.toolbar ?? browserTheme?.frame;
+  if (liveToolbar) {
+    return deriveSurfaceThemeTokens(
+      liveToolbar,
+      browserTheme?.popup ?? "",
+      browserTheme?.bookmarkText ?? "",
+      fallbackDark,
+    );
+  }
+
+  return null;
+}
+
+const SURFACE_BAR_VARS = [
+  "--hb-bg",
+  "--hb-bg-rgb",
+  "--hb-text",
+  "--hb-text-muted",
+  "--hb-folder-color",
+  "--hb-border",
+  "--hb-hover",
+  "--hb-active",
+  "--hb-input-bg",
+  "--hb-badge-bg",
+  "--hb-badge-text",
+  "--hb-grip",
+  "--hb-handle-core",
+  "--hb-handle-halo",
+  "--hb-danger",
+] as const;
+
+const SURFACE_MENU_VARS = [
+  "--hb-menu-bg",
+  "--hb-menu-rgb",
+  "--hb-menu-text",
+  "--hb-menu-text-muted",
+  "--hb-menu-text-muted-hover",
+  "--hb-menu-border",
+  "--hb-menu-hover",
+  "--hb-menu-active",
+  "--hb-menu-input-bg",
+  "--hb-menu-scrollbar",
+  "--hb-menu-accent-text",
+  "--hb-menu-accent-soft",
+] as const;
+
+export function clearSurfaceTokensFromElement(target: HTMLElement): void {
+  for (const prop of SURFACE_BAR_VARS) {
+    target.style.removeProperty(prop);
+  }
+  for (const prop of SURFACE_MENU_VARS) {
+    target.style.removeProperty(prop);
+  }
+}
+
+export function applyMenuAccentTokensToElement(
+  target: HTMLElement,
+  tokens: AccentTokens | null,
+): void {
+  if (tokens) {
+    target.style.setProperty("--hb-menu-accent-text", tokens.accentText);
+    target.style.setProperty("--hb-menu-accent-soft", tokens.accentSoft);
+  } else {
+    target.style.removeProperty("--hb-menu-accent-text");
+    target.style.removeProperty("--hb-menu-accent-soft");
+  }
+}
+
+export function applySurfaceTokensToElement(
+  target: HTMLElement,
+  tokens: SurfaceThemeTokens,
+  matchDropdownTheme: boolean,
+): void {
+  target.style.setProperty("--hb-bg", tokens.barBg);
+  target.style.setProperty("--hb-bg-rgb", tokens.barRgb);
+  target.style.setProperty("--hb-text", tokens.text);
+  target.style.setProperty("--hb-text-muted", tokens.textMuted);
+  target.style.setProperty("--hb-folder-color", tokens.folderColor);
+  target.style.setProperty("--hb-border", tokens.border);
+  target.style.setProperty("--hb-hover", tokens.hover);
+  target.style.setProperty("--hb-active", tokens.active);
+  target.style.setProperty("--hb-input-bg", tokens.inputBg);
+  target.style.setProperty("--hb-badge-bg", tokens.badgeBg);
+  target.style.setProperty("--hb-badge-text", tokens.badgeText);
+  target.style.setProperty("--hb-grip", tokens.scrollbarThumb);
+  target.style.setProperty("--hb-handle-core", tokens.handleCore);
+  target.style.setProperty("--hb-handle-halo", tokens.handleHalo);
+  target.style.setProperty("--hb-danger", tokens.danger);
+
+  if (matchDropdownTheme) {
+    target.style.setProperty("--hb-menu-bg", tokens.menuBg);
+    target.style.setProperty("--hb-menu-rgb", tokens.menuRgb);
+    target.style.setProperty("--hb-menu-text", tokens.menuText);
+    target.style.setProperty("--hb-menu-text-muted", tokens.menuTextMuted);
+    target.style.setProperty("--hb-menu-text-muted-hover", tokens.menuTextMutedHover);
+    target.style.setProperty("--hb-menu-border", tokens.menuBorder);
+    target.style.setProperty("--hb-menu-hover", tokens.menuHover);
+    target.style.setProperty("--hb-menu-active", tokens.menuActive);
+    target.style.setProperty("--hb-menu-input-bg", tokens.menuInputBg);
+    target.style.setProperty("--hb-menu-scrollbar", tokens.scrollbarThumb);
+  } else {
+    for (const prop of SURFACE_MENU_VARS) {
+      target.style.removeProperty(prop);
+    }
+  }
+}
+
+export function isEyeDropperSupported(): boolean {
+  return typeof window !== "undefined" && typeof window.EyeDropper === "function";
+}
+
+export async function sampleScreenHex(
+  signal?: AbortSignal,
+): Promise<
+  { status: "ok"; hex: string } | { status: "aborted" } | { status: "unsupported" | "error" }
+> {
+  if (!isEyeDropperSupported() || !window.EyeDropper) {
+    return { status: "unsupported" };
+  }
+  try {
+    const picker = new window.EyeDropper();
+    const res = await picker.open(signal ? { signal } : undefined);
+    const hex = normalizeThemeColor(res?.sRGBHex);
+    if (!hex) return { status: "error" };
+    return { status: "ok", hex };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return { status: "aborted" };
+    }
+    return { status: "error" };
+  }
 }
 
 /**

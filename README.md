@@ -13,7 +13,7 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Zero pre-hover DOM & RAM:** On page load, the content script attaches only passive window listeners — **zero DOM nodes** are mounted until you actually trigger the bar.
 - **Single shared Rust/WASM engine:** One compact Rust/WASM binary (`crates/hoverbar-core`, **54.6 KB raw / 22.9 KB gzipped**) runs **once** in the background Service Worker for sub-millisecond bookmark tree indexing, multi-token Unicode/CJK fuzzy search with UTF-16 highlight spans, incremental local frecency boosts, URL normalization, and deterministic monogram hashing — never duplicated per tab.
 - **Zero website breakage:** Closed Shadow DOM, constructable `CSSStyleSheet` (`adoptedStyleSheets`), `px`-only CSS, zero `innerHTML`/`eval`, Top-Layer `popover="manual"`, and background origin-only favicon proxying rendered to Retina `<canvas>` (immune to `img-src 'none'` and `style-src 'none'` CSPs and Trusted Types).
-- **Tiny footprint:** The entire built Chrome MV3 extension (content script + background worker + Rust WASM + 6-tab Settings Studio with live Shadow DOM preview + upgraded popup + interactive welcome playground + icons) is **489.6 KB raw / 140.0 KB gzipped** (`content.js` is just **34.5 KB gzipped**).
+- **Tiny footprint:** The entire built Chrome MV3 extension (content script + background worker + Rust WASM + 6-tab Settings Studio with live Shadow DOM preview & dropdown sync + upgraded popup + interactive welcome playground + icons) is **581.8 KB raw / 161.0 KB gzipped** (`content.js` is just **39.4 KB gzipped**).
 
 ---
 
@@ -27,6 +27,19 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Double-Click Bar / Grip Strip to Pin & Hide:** Double-click empty space on the bar or its bottom grip strip to lock it open or tuck it away (configurable **Current Tab** or **Global All Tabs** pin scope), or toggle Pin directly from the Toolbar Popup.
 - **Smart Suppression & Live Sync:** Automatically hides during fullscreen video/presentations (even when pinned), pointer-lock games, active mouse drags, and active host `<dialog>.showModal()` overlays; syncs `+ / ★` bookmark status live across SPA route changes (GitHub, YouTube, Gmail).
 
+### Browser Theme Matching, Materials & Custom Sizing (v1.4.0)
+- **4-Layer Browser Theme Matching (Zero Extra Permissions):**
+  - **1-Click Chrome Toolbar Eyedropper:** Uses the native browser `EyeDropper` API to sample any pixel directly off your Chrome toolbar or theme frame — instantly deriving a WCAG-verified palette for both the bookmarks bar and all dropdown menus.
+  - **Chrome Theme `manifest.json` Importer:** Drop or upload any Chrome Web Store theme's `manifest.json` (parsed 100% locally with strict 256 KB cap and prototype-pollution hardening) to import `toolbar`, `ntp_background`, and `bookmark_text` colors automatically.
+  - **10 Curated Browser Theme Swatches:** One-click presets including **Brushed Chrome**, **Brushed Titanium**, *Classic Light*, *Classic Dark*, *Nord Frost*, *Forest Pine*, *Cobalt Steel*, *Warm Sand*, *Anodized Rose*, and *Midnight Ink*.
+  - **Automatic `browser.theme` Sync:** Automatically adopts live `browser.theme.getCurrent()` / `onUpdated` colors on Firefox & future Chromium builds without additional permissions.
+- **Pure-CSS Procedural Surface Materials (100% Strict-CSP Safe):** Choose **Smooth**, **Brushed Metal** (multi-layer coprime linear grain + machined top/bottom bevels), **Anodized Matte**, **Micro Carbon**, or **Woven Linen** — zero `url()` or `data:image/svg+xml` so it works on strict `img-src 'none'` pages.
+- **Synchronized Dropdown Boxes & Dialogs:** Toggle **Match Dropdown Menus & Dialogs** so folder dropdowns, nested submenus, inline search panel, right-click context menus, dialogs, and undo toasts match your bar's exact theme colors, surface material, and polarity-aware accent highlights (with live `Menu` preview pinning right inside Settings).
+- **Complete Bar Size, Bookmark Size & Spacing Customization:**
+  - **4 Quick Size Scale Presets:** *Compact*, *Standard*, *Comfortable*, and *Large*.
+  - **Bookmark Bar Geometry:** Bar Height (`24–56 px`), Bar Max Width (`50–100%`, centered inset on both Edge and Floating layouts), and Bar Horizontal Padding (`4–24 px`).
+  - **Bookmark Item Sizing & Spacing:** Font Size (`10–18 px`), Icon Size (`12–24 px`, crisp 48×48 Retina favicons), Item Horizontal Padding (`2–18 px`), Item Max Width (`80–320 px`), and **Spacing Between Bookmarks** (`0–20 px`) — with clip-proof vertical geometry and exact overflow/drag math across every combination.
+
 ### Spatial 3D Craft, Unobtrusive Motion & Deep Customization
 - **Unobtrusive 3D Spatial Depth (`Flat` | `Subtle` | `Sculpted`):** Precision hardware bevels, calibrated top-edge 3D hinge unfold & floating drop-in settling to exact `transform: none` for 100% razor-sharp resting text, tiered Z0–Z4 elevation shadows across bar → menus → search → submenus, subtle pointer-tracked specular sheen, tactile `90ms` button press depression, and opt-in `<= 1.8°` floating pill micro-tilt in *Sculpted* mode (cancels immediately on leave, blur, dialog, or menu open).
 - **Calibrated Motion Feel (`Spring` | `Smooth` | `Crisp` | `Off`):**
@@ -36,10 +49,9 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Multi-Layered Drop Shadows:** Choose `None`, `Subtle`, `Elevated` (default), `Floating`, or `Glow` — composed with dual-layer contact + ambient shadows and translucent specular bevels.
 - **Bar Layouts & Alignment:** Switch between **Edge-to-Edge** full-width bar and **Floating Pill Dock** (auto-closes cleanly on miss-exit), with `Left`, `Center`, or `Space-Between` alignment.
 - **Themes, Frosted Glass & High-Contrast:** `Auto` / `Light` / `Dark` themes paired with `Native Chrome`, `Frosted Glass` (configurable blur `0–32 px`, opacity `55–98%`, accent glass tint, and optional hairline border), or `High-Contrast` styling.
-- **WCAG-Verified Accent Color System:** 7 curated accent presets plus a **Custom Hex Color Picker** with live contrast badge — mathematically derives `>= 4.50:1` foreground and `>= 4.70:1` text tokens across all 16.7M hex colors.
-- **Fine-Grained Sizing & Geometry:** Customize font size (`11–15 px`), favicon size (`14–20 px`), corner radius (`0–22 px`), density (`Native`, `Compact`, `Icon-Only`, `Adaptive`), and optional **Folder Item-Count Badges** (`12`, `99+`).
-- **6-Tab Settings Studio with Sticky Mini-Browser Live Preview:** Includes **6 curated 1-click presets** in a balanced 3×2 tactile card grid (*Chrome Native*, *Tactile 3D Studio*, *Floating Glass*, *Minimal Icon Dock*, *Crisp Contrast*, *Compact Power*), a real Shadow DOM live preview framed inside mini browser chrome with 4 CSS-only backdrops (*Light Page*, *Dark Page*, *Soft Mesh*, *Warm Paper*), *Test Reveal* 3D animation replay, sliding sidebar tab indicator, cross-section `/` search filter, inline Per-Site Rules editing, and a live keyboard shortcuts viewer.
-- **Interactive Welcome Playground:** Sculpted top-edge cue bar, live 6-preset & 3D Depth / Motion Try-It strip that updates the top-edge Hover Bar in real time, and subtle 3D gesture guide cards.
+- **WCAG-Verified Surface & Accent Contrast Engine:** 7 curated accent presets + Custom Hex Picker + automatic surface contrast solver that accounts for procedural brushed-metal grain, specular sheen, hover overlays, mid-gray dead-zone (`#757575`/`#767676`) grain/sheen suppression, and opposite-polarity dropdown accents — mathematically guaranteeing `>= 4.50:1` WCAG AA across all 16.7M colors while honoring valid AA custom text colors.
+- **6-Tab Settings Studio with Sticky Mini-Browser Live Preview:** Includes **6 curated 1-click visual presets**, a dedicated **Match Browser Theme & Surface Material** studio card, **4 Quick Size Presets + Bar/Bookmark/Spacing sliders**, a real Shadow DOM live preview with **pinnable Dropdown Menu preview**, 4 CSS-only backdrops (*Light Page*, *Dark Page*, *Soft Mesh*, *Warm Paper*), *Test Reveal* 3D animation replay, sliding sidebar tab indicator, cross-section `/` search filter, inline Per-Site Rules editing, and a live keyboard shortcuts viewer.
+- **Interactive Welcome Playground:** Sculpted top-edge cue bar, live 6-preset, **Browser Theme & Material** quick chips (*Auto*, *Brushed Chrome*, *Brushed Titanium*, *Midnight Carbon*), and 3D Depth / Motion Try-It controls that update the top-edge Hover Bar in real time.
 
 ### Full Bookmark Management (Real Two-Way Sync)
 - **Live Browser Sync:** Reads and writes directly to Chrome's native `chrome.bookmarks` tree — instant two-way sync across all tabs.
@@ -170,19 +182,19 @@ flowchart TB
 
 ---
 
-## Built Footprint (`dist/chrome` — v1.3.0)
+## Built Footprint (`dist/chrome` — v1.4.0)
 
 | Artifact | Raw Size | Gzipped (level 9) |
 | :--- | ---: | ---: |
-| `content.js` *(includes minified shadow CSS)* | 147.91 KB | 34.49 KB |
-| `options.js` *(6-tab Studio + Shadow DOM live preview)* | 120.85 KB | 30.96 KB |
+| `content.js` *(includes minified shadow CSS + procedural materials)* | 170.20 KB | 39.38 KB |
+| `options.js` *(6-tab Studio + Theme Matching + Sizing + Live Preview)* | 163.40 KB | 41.12 KB |
 | `wasm/hoverbar_core.wasm` | 54.62 KB | 22.86 KB |
-| `background.js` | 36.25 KB | 11.69 KB |
-| `popup.js` | 25.00 KB | 9.08 KB |
-| `welcome.js` *(interactive Try-It playground)* | 19.63 KB | 6.78 KB |
-| `options.css` + `popup.css` + `welcome.css` *(minified)* | 66.74 KB | 12.93 KB |
-| Icons + HTML + `manifest.json` | 18.57 KB | 11.23 KB |
-| **Total Extension** | **489.57 KB** | **140.02 KB** |
+| `background.js` | 40.64 KB | 13.04 KB |
+| `popup.js` | 28.56 KB | 10.29 KB |
+| `welcome.js` *(interactive Try-It playground)* | 25.60 KB | 8.22 KB |
+| `options.css` + `popup.css` + `welcome.css` *(minified)* | 79.63 KB | 14.69 KB |
+| Icons + HTML + `manifest.json` | 19.20 KB | 11.35 KB |
+| **Total Extension** | **581.84 KB** | **160.95 KB** |
 
 ---
 
@@ -198,7 +210,7 @@ Hover Bar is **100% local with zero telemetry, zero analytics, and zero external
   - `host_permissions` (`http://*/*`, `https://*/*`) — Allow Hover Bar to appear on web pages you browse (also powers *Bookmark All Open Tabs* with zero extra permissions).
 - **Zero `web_accessible_resources`:** Prevents extension fingerprinting by websites.
 - **Strict Extension CSP:** `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';`.
-- **XSS & Injection Defense:** Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval`, or `new Function`; zero `setAttribute("style", ...)`; zero `data:image/svg+xml` in Shadow DOM CSS; strict `http:` / `https:` URL scheme allowlist; `sender.id === chrome.runtime.id` verification on every RPC; prototype-pollution-safe `Object.create(null)` maps; bubble-phase Shadow DOM event firewall.
+- **XSS & Injection Defense:** Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval`, or `new Function`; zero `setAttribute("style", ...)`; zero `data:image/svg+xml` or `url()` in stylesheets; hardened 256 KB Chrome Theme `manifest.json` parser; strict `http:` / `https:` URL scheme allowlist; `sender.id === chrome.runtime.id` verification on every RPC; prototype-pollution-safe `Object.create(null)` maps; bubble-phase Shadow DOM event firewall.
 - **Incognito Privacy Defense-in-Depth:** Frecency recording fails closed in both the Popup and background Service Worker whenever an Incognito tab or window is active.
 - **Sound Rust/WASM Memory Model:** Disjoint `WasmScratchCell` (zero `&mut` aliasing UB), hard allocation caps, checked `try_reserve` OOM guards, finite boost clamping, and automatic JS fallback re-indexing if a WASM trap ever occurs.
 
@@ -220,7 +232,7 @@ cargo clippy --manifest-path crates/hoverbar-core/Cargo.toml --target wasm32-unk
 # Rust unit tests + Chrome build + Vitest unit & WASM bridge tests
 pnpm run test
 
-# Live Chromium MV3 Playwright E2E torture suite (strict style-src-attr 'none' CSP, Trusted Types, reduced-motion, RTL, SVG, RPC security)
+# Live Chromium MV3 Playwright E2E torture suite (strict style-src-attr 'none' + img-src 'none' CSP, Trusted Types, Brushed Metal dropdown sync, EyeDropper, sizing, reduced-motion, RTL, SVG, RPC security)
 pnpm exec playwright install chromium   # first time only
 pnpm run test:e2e
 ```
@@ -229,7 +241,7 @@ pnpm run test:e2e
 
 ## Roadmap
 
-- [x] **Phase 1 — Chrome / Chromium MV3 (v1.3.0):** Spatial 3D depth (`Flat | Subtle | Sculpted`), calibrated motion feel (`Spring | Smooth | Crisp | Off`), sliding hover highlight pill, directional menu unfolds, 6-preset 3×2 tactile Settings Studio with mini-browser live preview, smooth `0fr -> 1fr` Popup drawers, interactive Welcome Try-It playground, drop shadows, Floating Pill dock, WCAG custom accents, horizontal wheel scroll, undoable folder sort, zero-extra-permission Bookmark All Open Tabs, local frecency + Rust/WASM UTF-16 `<mark>` highlights, strict-CSP/Trusted Types/reduced-motion E2E verification, and verified **50/50** QA & Release Security sign-off.
+- [x] **Phase 1 — Chrome / Chromium MV3 (v1.4.0):** 4-layer Browser Theme Matching (1-click Chrome Toolbar `EyeDropper`, hardened Chrome Theme `manifest.json` importer, 10 curated swatches, automatic `browser.theme` hook), pure-CSS procedural surface materials (**Brushed Chrome Metal**, **Anodized**, **Carbon**, **Linen**) synchronized across the bar & all dropdown boxes/dialogs, complete Bar Size / Bookmark Size / Spacing customization + 4 Quick Size Presets, Spatial 3D depth (`Flat | Subtle | Sculpted`), calibrated motion feel (`Spring | Smooth | Crisp | Off`), sliding hover highlight pill, 6-preset Settings Studio with pinnable live dropdown preview, smooth `0fr -> 1fr` Popup drawers, interactive Welcome Try-It playground, WCAG surface/accent contrast solver, Rust/WASM UTF-16 `<mark>` fuzzy search, and verified **50/50** QA & Release Security sign-off.
 - [ ] **Phase 2 — Firefox MV3 WebExtension:** Dedicated Firefox platform adapter (`src/platform/firefox.ts`), Firefox manifest, Mozilla Add-ons (AMO) packaging, and Firefox E2E verification.
 
 ---
