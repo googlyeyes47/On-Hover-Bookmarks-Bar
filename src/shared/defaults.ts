@@ -179,6 +179,7 @@ export interface CuratedVisualPreset {
     | "glassOpacityPct"
     | "glassTint"
     | "showHairlineBorder"
+    | "barBorderWidthPx"
     | "fontSizePx"
     | "iconSizePx"
     | "itemPaddingXPx"
@@ -209,6 +210,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 86,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 7,
@@ -237,6 +239,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 92,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 8,
@@ -265,6 +268,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 84,
       glassTint: true,
       showHairlineBorder: true,
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 8,
@@ -293,6 +297,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 86,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 18,
       itemPaddingXPx: 7,
@@ -321,6 +326,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 98,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderWidthPx: 1,
       fontSizePx: 13,
       iconSizePx: 16,
       itemPaddingXPx: 8,
@@ -349,6 +355,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 90,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderWidthPx: 1,
       fontSizePx: 11,
       iconSizePx: 14,
       itemPaddingXPx: 5,

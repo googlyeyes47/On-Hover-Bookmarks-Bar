@@ -268,30 +268,6 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
   backup: [],
 };
 
-function computeScaledPreviewShadow(
-  preset: Settings["shadowPreset"],
-  isDark: boolean,
-  intensityPct: number,
-  isMenu: boolean,
-): string | null {
-  if (preset === "none" || intensityPct === 100) return null;
-  const k = Math.max(0.5, Math.min(1.5, intensityPct / 100));
-  const a = (base: number) => Math.min(0.85, Math.round(base * k * 1000) / 1000);
-  if (preset === "glow") {
-    const spread = Math.round((isMenu ? 22 : 16) * k);
-    return `0 2px ${Math.round(8 * k)}px rgba(0, 0, 0, ${a(isDark ? 0.36 : 0.14)}), 0 0 ${spread}px var(--hb-accent-glow)`;
-  }
-  const baseDark = isDark ? 1 : 0;
-  const mult = preset === "subtle" ? 0.65 : preset === "floating" ? 1.3 : 1.0;
-  const y1 = Math.round((isMenu ? 6 : 4) * mult * k);
-  const b1 = Math.round((isMenu ? 16 : 12) * mult * k);
-  const y2 = Math.round((isMenu ? 14 : 9) * mult * k);
-  const b2 = Math.round((isMenu ? 32 : 22) * mult * k);
-  const alpha1 = a((baseDark ? 0.42 : 0.1) * mult);
-  const alpha2 = a((baseDark ? 0.32 : 0.08) * mult);
-  return `0 1px 2px rgba(0, 0, 0, ${a(baseDark ? 0.36 : 0.06)}), 0 ${y1}px ${b1}px -2px rgba(0, 0, 0, ${alpha1}), 0 ${y2}px ${b2}px -4px rgba(0, 0, 0, ${alpha2})`;
-}
-
 const EXT_SUBTAB_ORDER: readonly ExtSubTabId[] = ["general", "pinned", "profiles", "bridge"];
 
 const EXT_SUBTAB_CRUMBS: Record<ExtSubTabId, string> = {
@@ -3094,29 +3070,10 @@ function createLivePreview(
     previewRoot.style.setProperty("--hb-item-max-w-setting", `${s.itemMaxWidthPx}px`);
     previewRoot.style.setProperty("--hb-menu-max-w", `${s.menuMaxWidthPx}px`);
     previewRoot.style.setProperty("--hb-anim", `${s.animationMs}ms`);
-
-    const customBarShadow = computeScaledPreviewShadow(
-      s.shadowPreset,
-      isDarkBar,
-      s.shadowIntensityPct,
-      false,
-    );
-    const customMenuShadow = computeScaledPreviewShadow(
-      s.shadowPreset,
-      surfaceTokens && s.matchDropdownTheme ? surfaceTokens.menuIsDark : isDarkBar,
-      s.shadowIntensityPct,
-      true,
-    );
-    if (customBarShadow) {
-      previewRoot.style.setProperty("--hb-shadow-bar", customBarShadow);
-    } else {
-      previewRoot.style.removeProperty("--hb-shadow-bar");
-    }
-    if (customMenuShadow) {
-      previewRoot.style.setProperty("--hb-shadow-menu", customMenuShadow);
-    } else {
-      previewRoot.style.removeProperty("--hb-shadow-menu");
-    }
+    const shadowScale = Math.max(0.5, Math.min(1.5, s.shadowIntensityPct / 100));
+    previewRoot.style.setProperty("--hb-shadow-scale", shadowScale.toFixed(2));
+    previewRoot.style.removeProperty("--hb-shadow-bar");
+    previewRoot.style.removeProperty("--hb-shadow-menu");
 
     applyAccentTokensToElement(previewRoot, accentTokens, "--hb-");
     if (surfaceTokens && s.matchDropdownTheme) {
@@ -3411,6 +3368,7 @@ async function initOptions(): Promise<void> {
   const studioDrawers: Array<{
     drawerEl: HTMLElement;
     triggerBtn: HTMLButtonElement;
+    bodyEl: HTMLElement;
     userOpen: boolean;
   }> = [];
 
@@ -3487,6 +3445,7 @@ async function initOptions(): Promise<void> {
     toastMsg = "Saved",
     toastOpts?: { durationMs?: number; actionLabel?: string; onAction?: () => void },
   ): Promise<void> => {
+    const prevRootFolderId = settings.rootFolderId;
     settings = sanitizeSettings({ ...settings, ...partial });
     syncAllControls(settings, false);
 
@@ -3497,6 +3456,9 @@ async function initOptions(): Promise<void> {
         );
         lastLocalSettingsJson = JSON.stringify(settings);
         syncAllControls(settings, false);
+        if (prevRootFolderId !== settings.rootFolderId) {
+          void refreshBookmarksState({ ignoreRevisionGuard: true });
+        }
         flash(toastMsg, toastOpts);
       })
       .catch((err) => {
@@ -3583,7 +3545,7 @@ async function initOptions(): Promise<void> {
     { id: "appearance", label: "Appearance", group: "STUDIO" },
     { id: "behavior", label: "Behavior & Motion", group: "EXPERIENCE" },
     { id: "bookmarks", label: "Bookmarks & Actions" },
-    { id: "workspaces", label: "Folders & Workspaces", group: "WORKSPACE", badge: wsTabBadge },
+    { id: "workspaces", label: "Workspaces", group: "WORKSPACE", badge: wsTabBadge },
     { id: "sites", label: "Per-Site Rules", badge: sitesTabBadge },
     { id: "backup", label: "Advanced & Backup" },
   ];
@@ -3965,6 +3927,8 @@ async function initOptions(): Promise<void> {
   ): { drawerEl: HTMLElement; innerEl: HTMLElement } => {
     const bodyId = `hb-drawer-${++controlCounter}`;
     const innerEl = el("div", { className: "studio-drawer-inner" });
+    const bodyEl = el("div", { className: "studio-drawer-body", id: bodyId }, innerEl);
+    bodyEl.inert = !defaultOpen;
     const drawerEl = el("div", {
       className: "studio-drawer",
       dataset: { open: defaultOpen ? "true" : "false" },
@@ -3989,6 +3953,7 @@ async function initOptions(): Promise<void> {
           el("span", { className: "studio-drawer-chevron" }, makeChevronDownSvg(14)),
         ),
       ) as HTMLButtonElement,
+      bodyEl,
       userOpen: defaultOpen,
     };
 
@@ -3996,10 +3961,11 @@ async function initOptions(): Promise<void> {
       entry.userOpen = !entry.userOpen;
       drawerEl.dataset.open = entry.userOpen ? "true" : "false";
       entry.triggerBtn.setAttribute("aria-expanded", entry.userOpen ? "true" : "false");
+      bodyEl.inert = !entry.userOpen;
     });
 
     drawerEl.appendChild(entry.triggerBtn);
-    drawerEl.appendChild(el("div", { className: "studio-drawer-body", id: bodyId }, innerEl));
+    drawerEl.appendChild(bodyEl);
     studioDrawers.push(entry);
     return { drawerEl, innerEl };
   };
@@ -4538,7 +4504,9 @@ async function initOptions(): Promise<void> {
       return;
     }
 
-    for (const look of customPresets) {
+    for (let idx = 0; idx < customPresets.length; idx++) {
+      const look = customPresets[idx];
+      if (!look) continue;
       const [surfaceHex, accentHex] = resolveLookPreviewDots(look.patch);
       const surfaceDot = el("span", { className: "custom-look-dot" });
       surfaceDot.style.setProperty("--look-dot", surfaceHex);
@@ -4566,6 +4534,7 @@ async function initOptions(): Promise<void> {
         el("span", { text: look.name }),
       );
 
+      const deleteIdx = idx;
       const deleteBtn = el(
         "button",
         {
@@ -4582,6 +4551,11 @@ async function initOptions(): Promise<void> {
                 });
                 customPresets = sanitizeCustomPresets(updated);
                 renderCustomLooks();
+                const remaining =
+                  customLooksListEl.querySelectorAll<HTMLButtonElement>(".custom-look-apply");
+                const nextFocus =
+                  remaining[Math.min(deleteIdx, remaining.length - 1)] ?? customLookNameInput;
+                nextFocus.focus();
                 flash(`Deleted "${look.name}"`);
               } catch (err) {
                 flash(err instanceof Error ? err.message : "Could not delete saved look");
@@ -7096,7 +7070,7 @@ async function initOptions(): Promise<void> {
   }> = [
     { key: "showExtensionsButton", label: "Ext", makeIcon: () => makePuzzleSvg(13) },
     { key: "showSearchButton", label: "Search", makeIcon: () => makeSearchSvg(13) },
-    { key: "showQuickBookmarkButton", label: "Quick-Add", makeIcon: () => makePlusSvg(13) },
+    { key: "showQuickBookmarkButton", label: "Add", makeIcon: () => makePlusSvg(13) },
     { key: "showPinButton", label: "Pin", makeIcon: () => makePinOutlineSvg(13) },
     { key: "showSettingsButton", label: "Settings", makeIcon: () => makeSettingsSvg(13) },
   ];
@@ -7162,12 +7136,6 @@ async function initOptions(): Promise<void> {
           { className: "wysiwyg-mock-bm" },
           el("span", { className: "wysiwyg-mock-dot" }),
           "GitHub",
-        ),
-        el(
-          "span",
-          { className: "wysiwyg-mock-bm" },
-          el("span", { className: "wysiwyg-mock-dot" }),
-          "Work",
         ),
       ),
       wysiwygTogglesWrap,
@@ -10472,12 +10440,16 @@ async function initOptions(): Promise<void> {
         flash("Invalid settings JSON file (expected a settings object)");
         return;
       }
+      const prevRootFolderId = settings.rootFolderId;
       const clean = sanitizeSettings(parsed);
       settings = sanitizeSettings(
         await runLocalSave(() => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: clean })),
       );
       lastLocalSettingsJson = JSON.stringify(settings);
       syncAllControls(settings, true);
+      if (prevRootFolderId !== settings.rootFolderId) {
+        void refreshBookmarksState({ ignoreRevisionGuard: true });
+      }
       flash("Settings imported");
     } catch {
       flash("Invalid settings JSON file");
@@ -10504,6 +10476,7 @@ async function initOptions(): Promise<void> {
         if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
         resetBtn.textContent = "Reset Defaults";
         try {
+          const prevRootFolderId = settings.rootFolderId;
           settings = sanitizeSettings(
             await runLocalSave(() =>
               sendBg<Settings>({
@@ -10514,6 +10487,9 @@ async function initOptions(): Promise<void> {
           );
           lastLocalSettingsJson = JSON.stringify(settings);
           syncAllControls(settings, true);
+          if (prevRootFolderId !== settings.rootFolderId) {
+            void refreshBookmarksState({ ignoreRevisionGuard: true });
+          }
           flash("Reset to defaults");
         } catch {
           flash("Could not reset settings");
@@ -10659,8 +10635,10 @@ async function initOptions(): Promise<void> {
         meta.cardEl.hidden = false;
       }
       for (const drawer of studioDrawers) {
+        drawer.drawerEl.hidden = false;
         drawer.drawerEl.dataset.open = drawer.userOpen ? "true" : "false";
         drawer.triggerBtn.setAttribute("aria-expanded", drawer.userOpen ? "true" : "false");
+        drawer.bodyEl.inert = !drawer.userOpen;
       }
       for (const [id, panel] of tabPanels) {
         delete panel.dataset.searchVisible;
@@ -10681,6 +10659,7 @@ async function initOptions(): Promise<void> {
     const visibleCards = new Set<HTMLElement>();
     const visiblePanels = new Set<TabId>();
     const visibleExtSubPanels = new Set<ExtSubTabId>();
+    const matchedDrawers = new Set<HTMLElement>();
     let matchCount = 0;
 
     for (const row of searchableRows) {
@@ -10701,9 +10680,7 @@ async function initOptions(): Promise<void> {
         }
         const parentDrawer = row.rowEl.closest<HTMLElement>(".studio-drawer");
         if (parentDrawer) {
-          parentDrawer.dataset.open = "true";
-          const trig = parentDrawer.querySelector<HTMLButtonElement>(".studio-drawer-trigger");
-          trig?.setAttribute("aria-expanded", "true");
+          matchedDrawers.add(parentDrawer);
         }
         matchCount++;
       } else {
@@ -10713,6 +10690,14 @@ async function initOptions(): Promise<void> {
           row.descEl.textContent = row.originalDesc;
         }
       }
+    }
+
+    for (const drawer of studioDrawers) {
+      const isMatched = matchedDrawers.has(drawer.drawerEl);
+      drawer.drawerEl.hidden = !isMatched;
+      drawer.drawerEl.dataset.open = isMatched ? "true" : "false";
+      drawer.triggerBtn.setAttribute("aria-expanded", isMatched ? "true" : "false");
+      drawer.bodyEl.inert = !isMatched;
     }
 
     // Flatten and match all 4 #hb-extensions-card sub-panels seamlessly

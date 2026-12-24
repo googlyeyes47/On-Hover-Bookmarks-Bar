@@ -20,7 +20,19 @@
   position: relative;
   width: 100%;
   overflow: visible;
-  clip-path: inset(0 -48px -340px -48px);
+  clip-path: inset(0 0 -360px 0);
+}
+.hb-root[data-preview="true"] .hb-bar {
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.hb-root[data-preview="true"][data-layout="floating"] .hb-bar {
+  max-width: calc(100% - 16px);
+}
+.hb-root[data-preview="true"] .hb-items {
+  min-width: 0;
+  overflow: hidden;
 }
 .hb-root[data-preview="true"] .hb-micro-handle {
   position: absolute;
@@ -71,8 +83,8 @@
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
-  padding-left: 6px;
-  margin-left: 4px;
+  padding-left: 5px;
+  margin-left: 3px;
   border-left: 1px solid var(--hb-border);
 }
 .hb-root[data-preview="true"] .hb-pinned-ext-pill {
@@ -107,6 +119,9 @@
 .hb-root[data-preview="true"] .hb-pinned-ext-pill[data-enabled="false"] {
   opacity: 0.45;
   filter: grayscale(1);
+}
+.hb-root[data-preview="true"] .hb-pinned-ext-pill:nth-child(n + 4) {
+  display: none;
 }
 .hb-root[data-preview="true"] .hb-pinned-ext-pill canvas,
 .hb-root[data-preview="true"] .hb-pinned-ext-pill svg {

@@ -2121,6 +2121,9 @@ async function handleRequest(
       return await extPower.pingNativeBridge();
 
     case "GET_CUSTOM_PRESETS": {
+      if (!isExtPage) {
+        throw new Error("GET_CUSTOM_PRESETS is restricted to extension pages");
+      }
       const stored = await adapter.loadCustomPresets();
       return sanitizeCustomPresets(stored);
     }
@@ -2161,7 +2164,6 @@ async function handleRequest(
       }
       await adapter.saveCustomPresets(next);
       const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
-      void adapter.broadcastToTabs(evt);
       void chrome.runtime.sendMessage(evt).catch(() => {});
       return next;
     }
@@ -2175,7 +2177,6 @@ async function handleRequest(
       const next = existing.filter((p) => p.id !== targetId);
       await adapter.saveCustomPresets(next);
       const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
-      void adapter.broadcastToTabs(evt);
       void chrome.runtime.sendMessage(evt).catch(() => {});
       return next;
     }

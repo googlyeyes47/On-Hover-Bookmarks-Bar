@@ -385,9 +385,9 @@ body {
 .drawer {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 8px 10px;
-  max-height: 312px;
+  gap: 4px;
+  padding: 7px 10px 9px;
+  max-height: 368px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
