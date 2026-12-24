@@ -5,7 +5,15 @@ import {
   sanitizeAccentHex,
   sanitizeOptionalHex,
 } from "./defaults";
-import type { AccentPreset, BrowserThemeColors, HighlightRange, Settings } from "./types";
+import type {
+  AccentPreset,
+  BrowserThemeColors,
+  FolderIconStyle,
+  HighlightRange,
+  ResolvedStudioTheme,
+  Settings,
+  StudioThemeMode,
+} from "./types";
 
 /**
  * Zero-innerHTML, 100% Trusted-Types-safe DOM, SVG, highlight & WCAG 2.1 color utilities.
@@ -99,6 +107,78 @@ export function svgIcon(
     root.appendChild(child);
   }
   return root;
+}
+
+/**
+ * Returns crisp, vector-exact SVG shape definitions for each configurable Folder Icon Style.
+ */
+export function folderIconShapes(style: FolderIconStyle): SvgPathSpec[] {
+  if (style === "filled") {
+    return [
+      {
+        attrs: {
+          d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
+          fill: "currentColor",
+          "fill-opacity": "0.86",
+          "stroke-width": "1.5",
+        },
+      },
+    ];
+  }
+  if (style === "minimal") {
+    return [
+      {
+        attrs: {
+          d: "M3 7.5A1.5 1.5 0 0 1 4.5 6h4.1l1.8 1.8h9.1A1.5 1.5 0 0 1 21 9.3v8.2a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10z",
+          fill: "none",
+          "stroke-width": "1.6",
+        },
+      },
+    ];
+  }
+  return [
+    {
+      attrs: {
+        d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
+        fill: "currentColor",
+        "fill-opacity": "0.14",
+      },
+    },
+  ];
+}
+
+/**
+ * Resolves a configurable `StudioThemeMode` to a concrete palette key.
+ * Default `"warm-obsidian"` is honored directly; `"auto"` tracks OS dark/light preference
+ * across the warm family (`warm-obsidian` / `warm-paper`).
+ */
+export function resolveStudioTheme(
+  mode: StudioThemeMode,
+  prefersDark: boolean,
+): ResolvedStudioTheme {
+  if (mode === "auto") {
+    return prefersDark ? "warm-obsidian" : "warm-paper";
+  }
+  return mode;
+}
+
+/**
+ * Applies the resolved Studio Theme attribute (`data-studio-theme`) and native `color-scheme`
+ * onto an extension page document (`options.html`, `popup.html`, `welcome.html`).
+ */
+export function applyStudioThemeToDocument(
+  mode: StudioThemeMode,
+  doc: Document = document,
+): ResolvedStudioTheme {
+  const prefersDark =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : true;
+  const resolved = resolveStudioTheme(mode, prefersDark);
+  const isDark = resolved === "warm-obsidian" || resolved === "architectural-dark";
+  doc.documentElement.dataset.studioTheme = resolved;
+  doc.documentElement.style.colorScheme = isDark ? "dark" : "light";
+  return resolved;
 }
 
 // ============================================================================

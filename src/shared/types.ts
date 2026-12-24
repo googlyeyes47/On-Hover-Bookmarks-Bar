@@ -37,6 +37,28 @@ export type ExtensionsViewMode = "list" | "grid";
 export type ExtensionsSortMode = "enabled-first" | "az";
 export type HighlightRange = readonly [start: number, end: number];
 
+// v2.0 Settings Studio Theme & Extensive Bar/Menu Customization Types
+export type StudioThemeMode =
+  "warm-obsidian" | "warm-paper" | "architectural-dark" | "architectural-light" | "auto";
+export type ResolvedStudioTheme =
+  "warm-obsidian" | "warm-paper" | "architectural-dark" | "architectural-light";
+export type FontWeightMode = "normal" | "medium" | "semibold";
+export type FolderIconStyle = "chrome" | "filled" | "minimal";
+export type MenuItemDensity = "compact" | "standard" | "comfortable";
+
+export interface CustomStylePreset {
+  id: string;
+  name: string;
+  createdAt: number;
+  patch: Partial<Settings>;
+}
+
+export interface SaveCustomPresetInput {
+  id?: string;
+  name: string;
+  patch: Partial<Settings>;
+}
+
 export interface BrowserThemeColors {
   toolbar?: string;
   bookmarkText?: string;
@@ -114,6 +136,19 @@ export interface Settings {
   itemMaxWidthPx: number;
   itemGapPx: number;
   animationMs: number;
+
+  // v2.0 Settings Studio Theme & Fine-Grained Visual/Menu Customizations
+  studioTheme: StudioThemeMode;
+  fontWeight: FontWeightMode;
+  itemRadiusPx: number;
+  showFavicons: boolean;
+  folderIconStyle: FolderIconStyle;
+  barBorderWidthPx: number;
+  floatingOffsetYPx: number;
+  shadowIntensityPct: number;
+  tooltipDelayMs: number;
+  menuItemDensity: MenuItemDensity;
+  menuMaxWidthPx: number;
 
   // Folders, Workspaces & Controls
   rootFolderId: string;
@@ -551,12 +586,16 @@ export type BgRequest =
   | { type: "APPLY_EXTENSION_PROFILE"; profileId?: string; preset?: "minimal" | "all-on" }
   | { type: "UNDO_EXTENSION_PROFILE"; undoId: string }
   | { type: "TRIGGER_EXTENSION_SHORTCUT"; id: string; delayMs?: number }
-  | { type: "PING_NATIVE_BRIDGE" };
+  | { type: "PING_NATIVE_BRIDGE" }
+  | { type: "GET_CUSTOM_PRESETS" }
+  | { type: "SAVE_CUSTOM_PRESET"; preset: SaveCustomPresetInput }
+  | { type: "DELETE_CUSTOM_PRESET"; id: string };
 
 export type BgPushEvent =
   | { type: "BOOKMARKS_UPDATED"; revision: number; swEpoch?: string }
   | { type: "BOOKMARK_CLIPBOARD_UPDATED"; clipboard: BookmarkClipboardSummary | null }
   | { type: "SETTINGS_UPDATED"; settings: Settings }
+  | { type: "CUSTOM_PRESETS_UPDATED"; presets: CustomStylePreset[] }
   | { type: "BROWSER_THEME_UPDATED"; theme: BrowserThemeColors | null }
   | { type: "EXTENSIONS_UPDATED"; permissionGranted: boolean; revision?: number }
   | { type: "ZOOM_CHANGED"; zoom: number }

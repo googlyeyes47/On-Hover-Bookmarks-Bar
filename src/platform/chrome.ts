@@ -11,6 +11,7 @@ import type { ParsedShortcutChord } from "../shared/shortcuts";
 import type {
   BookmarkClipboardEntry,
   BrowserThemeColors,
+  CustomStylePreset,
   ExtensionPowerState,
   ExtensionProfileUndoRecord,
   FrecencyRecord,
@@ -34,6 +35,7 @@ const UNDO_SESSION_KEY = "hoverbar_undo_snapshots_v1";
 const BOOKMARK_CLIPBOARD_SESSION_KEY = "hoverbar_bookmark_clipboard_v1";
 const FRECENCY_LOCAL_KEY = "hoverbar_frecency_v1";
 export const EXT_POWER_LOCAL_KEY = "hoverbar_ext_power_v1";
+export const CUSTOM_PRESETS_LOCAL_KEY = "hoverbar_custom_presets_v1";
 const EXT_PROFILE_UNDO_SESSION_KEY = "hoverbar_ext_profile_undo_v1";
 const MAX_FAVICON_CACHE = 256;
 const BOOKMARK_FOLDER_ID_RE = /^[0-9A-Za-z_-]{1,64}$/;
@@ -683,6 +685,20 @@ export class ChromePlatformAdapter implements PlatformAdapter {
 
   async saveExtensionPowerState(state: ExtensionPowerState): Promise<void> {
     await chrome.storage.local.set({ [EXT_POWER_LOCAL_KEY]: state });
+  }
+
+  async loadCustomPresets(): Promise<CustomStylePreset[]> {
+    try {
+      const data = await chrome.storage.local.get(CUSTOM_PRESETS_LOCAL_KEY);
+      const raw = data[CUSTOM_PRESETS_LOCAL_KEY];
+      return Array.isArray(raw) ? (raw as CustomStylePreset[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async saveCustomPresets(presets: CustomStylePreset[]): Promise<void> {
+    await chrome.storage.local.set({ [CUSTOM_PRESETS_LOCAL_KEY]: presets });
   }
 
   async loadExtensionProfileUndoRecords(): Promise<ExtensionProfileUndoRecord[]> {

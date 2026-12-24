@@ -205,6 +205,7 @@ export class HoverBarWasmEngine {
   }
 
   async initFromUrl(wasmUrl: string): Promise<boolean> {
+    if (this.exports !== null) return true;
     try {
       const res = await fetch(wasmUrl);
       if (!res.ok) return false;

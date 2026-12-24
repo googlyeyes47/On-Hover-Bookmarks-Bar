@@ -13,8 +13,11 @@ import {
   MAX_CLIPBOARD_BYTES,
   MAX_CLIPBOARD_DEPTH,
   MAX_CLIPBOARD_NODES,
+  MAX_CUSTOM_PRESETS,
   normalizeHostnameInput,
   resolveSiteRule,
+  sanitizeCustomPreset,
+  sanitizeCustomPresets,
   sanitizeSettings,
 } from "../shared/defaults";
 import type {
@@ -23,6 +26,7 @@ import type {
   BookmarkClipboardEntry,
   BookmarkClipboardSummary,
   BookmarkNode,
+  CustomStylePreset,
   ExtensionsStatePayload,
   FolderSortMode,
   FolderSummary,
@@ -2116,6 +2120,66 @@ async function handleRequest(
       }
       return await extPower.pingNativeBridge();
 
+    case "GET_CUSTOM_PRESETS": {
+      const stored = await adapter.loadCustomPresets();
+      return sanitizeCustomPresets(stored);
+    }
+
+    case "SAVE_CUSTOM_PRESET": {
+      if (!isExtPage) {
+        throw new Error("SAVE_CUSTOM_PRESET is restricted to extension pages");
+      }
+      const rawInput = request.preset;
+      if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+        throw new Error("Invalid custom preset payload");
+      }
+      const existing = sanitizeCustomPresets(await adapter.loadCustomPresets());
+      const requestedId =
+        typeof rawInput.id === "string" && rawInput.id.trim().length > 0
+          ? rawInput.id.trim()
+          : `look-${crypto.randomUUID().slice(0, 12)}`;
+      const clean = sanitizeCustomPreset({
+        id: requestedId,
+        name: rawInput.name,
+        createdAt: Date.now(),
+        patch: rawInput.patch,
+      });
+      if (!clean) {
+        throw new Error("Preset name must be 1–40 non-empty characters");
+      }
+      const existingIdx = existing.findIndex((p) => p.id === clean.id);
+      let next: CustomStylePreset[];
+      if (existingIdx >= 0) {
+        next = existing.map((p, idx) =>
+          idx === existingIdx ? { ...clean, createdAt: p.createdAt } : p,
+        );
+      } else {
+        if (existing.length >= MAX_CUSTOM_PRESETS) {
+          throw new Error(`Maximum of ${MAX_CUSTOM_PRESETS} saved looks reached`);
+        }
+        next = [clean, ...existing];
+      }
+      await adapter.saveCustomPresets(next);
+      const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
+      void adapter.broadcastToTabs(evt);
+      void chrome.runtime.sendMessage(evt).catch(() => {});
+      return next;
+    }
+
+    case "DELETE_CUSTOM_PRESET": {
+      if (!isExtPage) {
+        throw new Error("DELETE_CUSTOM_PRESET is restricted to extension pages");
+      }
+      const targetId = typeof request.id === "string" ? request.id.trim() : "";
+      const existing = sanitizeCustomPresets(await adapter.loadCustomPresets());
+      const next = existing.filter((p) => p.id !== targetId);
+      await adapter.saveCustomPresets(next);
+      const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
+      void adapter.broadcastToTabs(evt);
+      void chrome.runtime.sendMessage(evt).catch(() => {});
+      return next;
+    }
+
     default:
       throw new Error("Unknown Hover Bar request type");
   }
@@ -2198,7 +2262,7 @@ async function buildExtensionsState(): Promise<ExtensionsStatePayload> {
     };
   }
 
-  await wasm.initFromUrl(adapter.getWasmUrl()).catch(() => {});
+  await ensureReady().catch(() => {});
   const rawList = (await adapter.getInstalledExtensions()).filter(
     (ext) => ext.type === "extension",
   );

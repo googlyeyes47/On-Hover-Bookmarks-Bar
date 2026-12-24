@@ -4,6 +4,7 @@ import type {
   BarAlignment,
   BarLayout,
   BrowserThemePresetId,
+  CustomStylePreset,
   DefaultClickAction,
   DensityMode,
   Depth3DMode,
@@ -14,6 +15,9 @@ import type {
   ExtensionProfileMode,
   ExtensionsSortMode,
   ExtensionsViewMode,
+  FolderIconStyle,
+  FontWeightMode,
+  MenuItemDensity,
   ModifierKey,
   MotionStyle,
   OpenDisposition,
@@ -23,6 +27,7 @@ import type {
   Settings,
   ShadowPreset,
   SiteRuleMode,
+  StudioThemeMode,
   SurfaceTexture,
   ThemeMode,
   ThemeSurfaceMode,
@@ -41,6 +46,8 @@ export const MAX_EXTENSION_SHORTCUTS = 128;
 export const MAX_EXTENSION_PROFILES = 16;
 export const MAX_PROFILE_NAME_LEN = 48;
 export const MAX_PROFILE_EXTENSION_IDS = 128;
+export const MAX_CUSTOM_PRESETS = 8;
+export const MAX_CUSTOM_PRESET_NAME_LEN = 40;
 export const EXTENSION_PROFILE_UNDO_TTL_MS = 5_000;
 export const EXTENSION_PROFILE_UNDO_GRACE_MS = 1_500;
 export const NATIVE_BRIDGE_HOST_NAME = "com.hoverbar.bridge";
@@ -101,6 +108,19 @@ export const DEFAULT_SETTINGS: Settings = {
   itemMaxWidthPx: 160,
   itemGapPx: 2,
   animationMs: 150,
+
+  // v2.0 Settings Studio Theme & Fine-Grained Visual/Menu Customizations
+  studioTheme: "warm-obsidian",
+  fontWeight: "normal",
+  itemRadiusPx: 8,
+  showFavicons: true,
+  folderIconStyle: "chrome",
+  barBorderWidthPx: 1,
+  floatingOffsetYPx: 8,
+  shadowIntensityPct: 100,
+  tooltipDelayMs: 400,
+  menuItemDensity: "standard",
+  menuMaxWidthPx: 300,
 
   // Folders, Workspaces & Controls
   rootFolderId: "",
@@ -592,6 +612,16 @@ const PIN_SCOPES = new Set<PinScope>(["tab", "global"]);
 const SITE_RULE_MODES = new Set<SiteRuleMode>(["default", "pinned", "modifier-only", "disabled"]);
 const EXTENSIONS_VIEW_MODES = new Set<ExtensionsViewMode>(["list", "grid"]);
 const EXTENSIONS_SORT_MODES = new Set<ExtensionsSortMode>(["enabled-first", "az"]);
+const STUDIO_THEMES = new Set<StudioThemeMode>([
+  "warm-obsidian",
+  "warm-paper",
+  "architectural-dark",
+  "architectural-light",
+  "auto",
+]);
+const FONT_WEIGHT_MODES = new Set<FontWeightMode>(["normal", "medium", "semibold"]);
+const FOLDER_ICON_STYLES = new Set<FolderIconStyle>(["chrome", "filled", "minimal"]);
+const MENU_ITEM_DENSITIES = new Set<MenuItemDensity>(["compact", "standard", "comfortable"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const CHROME_EXT_ID_RE = /^[a-p]{32}$/;
 const FIREFOX_UUID_RE =
@@ -1094,6 +1124,53 @@ export function sanitizeSettings(raw: unknown): Settings {
     itemGapPx: clampInt(input.itemGapPx, 0, 20, DEFAULT_SETTINGS.itemGapPx),
     animationMs: clampInt(input.animationMs, 0, 400, DEFAULT_SETTINGS.animationMs),
 
+    studioTheme:
+      Object.hasOwn(input, "studioTheme") &&
+      typeof input.studioTheme === "string" &&
+      STUDIO_THEMES.has(input.studioTheme as StudioThemeMode)
+        ? (input.studioTheme as StudioThemeMode)
+        : DEFAULT_SETTINGS.studioTheme,
+    fontWeight:
+      Object.hasOwn(input, "fontWeight") &&
+      typeof input.fontWeight === "string" &&
+      FONT_WEIGHT_MODES.has(input.fontWeight as FontWeightMode)
+        ? (input.fontWeight as FontWeightMode)
+        : DEFAULT_SETTINGS.fontWeight,
+    itemRadiusPx: Object.hasOwn(input, "itemRadiusPx")
+      ? clampInt(input.itemRadiusPx, 2, 14, DEFAULT_SETTINGS.itemRadiusPx)
+      : DEFAULT_SETTINGS.itemRadiusPx,
+    showFavicons:
+      Object.hasOwn(input, "showFavicons") && typeof input.showFavicons === "boolean"
+        ? input.showFavicons
+        : DEFAULT_SETTINGS.showFavicons,
+    folderIconStyle:
+      Object.hasOwn(input, "folderIconStyle") &&
+      typeof input.folderIconStyle === "string" &&
+      FOLDER_ICON_STYLES.has(input.folderIconStyle as FolderIconStyle)
+        ? (input.folderIconStyle as FolderIconStyle)
+        : DEFAULT_SETTINGS.folderIconStyle,
+    barBorderWidthPx: Object.hasOwn(input, "barBorderWidthPx")
+      ? clampInt(input.barBorderWidthPx, 0, 2, DEFAULT_SETTINGS.barBorderWidthPx)
+      : DEFAULT_SETTINGS.barBorderWidthPx,
+    floatingOffsetYPx: Object.hasOwn(input, "floatingOffsetYPx")
+      ? clampInt(input.floatingOffsetYPx, 4, 24, DEFAULT_SETTINGS.floatingOffsetYPx)
+      : DEFAULT_SETTINGS.floatingOffsetYPx,
+    shadowIntensityPct: Object.hasOwn(input, "shadowIntensityPct")
+      ? clampInt(input.shadowIntensityPct, 50, 150, DEFAULT_SETTINGS.shadowIntensityPct)
+      : DEFAULT_SETTINGS.shadowIntensityPct,
+    tooltipDelayMs: Object.hasOwn(input, "tooltipDelayMs")
+      ? clampInt(input.tooltipDelayMs, 150, 800, DEFAULT_SETTINGS.tooltipDelayMs)
+      : DEFAULT_SETTINGS.tooltipDelayMs,
+    menuItemDensity:
+      Object.hasOwn(input, "menuItemDensity") &&
+      typeof input.menuItemDensity === "string" &&
+      MENU_ITEM_DENSITIES.has(input.menuItemDensity as MenuItemDensity)
+        ? (input.menuItemDensity as MenuItemDensity)
+        : DEFAULT_SETTINGS.menuItemDensity,
+    menuMaxWidthPx: Object.hasOwn(input, "menuMaxWidthPx")
+      ? clampInt(input.menuMaxWidthPx, 220, 420, DEFAULT_SETTINGS.menuMaxWidthPx)
+      : DEFAULT_SETTINGS.menuMaxWidthPx,
+
     rootFolderId:
       typeof input.rootFolderId === "string" && input.rootFolderId.length <= 64
         ? input.rootFolderId.trim()
@@ -1517,4 +1594,119 @@ export function isBookmarkUpdateNewer(
     return true;
   }
   return incomingRevision > currentRevision;
+}
+
+export const CUSTOM_PRESET_VISUAL_KEYS = [
+  "visualStyle",
+  "themeMode",
+  "themeSurfaceMode",
+  "themePresetId",
+  "surfaceTexture",
+  "customBarHex",
+  "customMenuHex",
+  "customTextHex",
+  "matchDropdownTheme",
+  "barLayout",
+  "shadowPreset",
+  "depth3d",
+  "motionStyle",
+  "accentPreset",
+  "accentCustomHex",
+  "glassBlurPx",
+  "glassOpacityPct",
+  "glassTint",
+  "showHairlineBorder",
+  "cornerRadiusPx",
+  "density",
+  "barAlignment",
+  "overflowMode",
+  "barHeightPx",
+  "barMaxWidthPct",
+  "barPaddingXPx",
+  "fontSizePx",
+  "iconSizePx",
+  "itemPaddingXPx",
+  "itemMaxWidthPx",
+  "itemGapPx",
+  "animationMs",
+  "fontWeight",
+  "itemRadiusPx",
+  "showFavicons",
+  "folderIconStyle",
+  "barBorderWidthPx",
+  "floatingOffsetYPx",
+  "shadowIntensityPct",
+  "tooltipDelayMs",
+  "menuItemDensity",
+  "menuMaxWidthPx",
+  "showFolderBadges",
+] as const satisfies ReadonlyArray<keyof Settings>;
+
+export type CustomPresetVisualKey = (typeof CUSTOM_PRESET_VISUAL_KEYS)[number];
+const CUSTOM_PRESET_VISUAL_KEY_SET = new Set<string>(CUSTOM_PRESET_VISUAL_KEYS);
+const CUSTOM_PRESET_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function extractVisualStylePatch(settings: Settings): Partial<Settings> {
+  const out: Record<string, unknown> = {};
+  for (const key of CUSTOM_PRESET_VISUAL_KEYS) {
+    out[key] = settings[key];
+  }
+  return out as Partial<Settings>;
+}
+
+export function sanitizeCustomPresetName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return stripControlChars(raw).trim().slice(0, MAX_CUSTOM_PRESET_NAME_LEN);
+}
+
+export function sanitizeCustomPreset(raw: unknown): CustomStylePreset | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const rawId = Object.hasOwn(rec, "id") && typeof rec.id === "string" ? rec.id.trim() : "";
+  if (!CUSTOM_PRESET_ID_RE.test(rawId) || FORBIDDEN_KEYS.has(rawId)) return null;
+  const name = Object.hasOwn(rec, "name") ? sanitizeCustomPresetName(rec.name) : "";
+  if (!name) return null;
+
+  const rawPatch =
+    Object.hasOwn(rec, "patch") &&
+    rec.patch &&
+    typeof rec.patch === "object" &&
+    !Array.isArray(rec.patch)
+      ? (rec.patch as Record<string, unknown>)
+      : {};
+
+  // Sanitize through sanitizeSettings() first, then keep only allowed visual keys that were supplied
+  const sanitizedFull = sanitizeSettings(rawPatch);
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(rawPatch)) {
+    if (!FORBIDDEN_KEYS.has(key) && CUSTOM_PRESET_VISUAL_KEY_SET.has(key)) {
+      patch[key] = sanitizedFull[key as keyof Settings];
+    }
+  }
+
+  const maxTimestamp = Date.now() + 60_000;
+  const createdAt = Object.hasOwn(rec, "createdAt")
+    ? clampInt(rec.createdAt, 0, maxTimestamp, Date.now())
+    : Date.now();
+
+  return {
+    id: rawId,
+    name,
+    createdAt,
+    patch: patch as Partial<Settings>,
+  };
+}
+
+export function sanitizeCustomPresets(raw: unknown): CustomStylePreset[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CustomStylePreset[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (out.length >= MAX_CUSTOM_PRESETS) break;
+    const clean = sanitizeCustomPreset(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+  }
+  return out;
 }
