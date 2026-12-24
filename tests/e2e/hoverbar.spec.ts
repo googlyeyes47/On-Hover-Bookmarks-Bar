@@ -1599,7 +1599,7 @@ test("Hover Bar v1.8 Chrome-native Shadow DOM tooltips, native right-click Cut/C
     optional_permissions?: string[];
     web_accessible_resources?: unknown;
   };
-  expect(manifest.version).toBe("1.8.0");
+  expect(manifest.version).toBe("2.0.0");
   expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
   expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
   expect(manifest.web_accessible_resources).toBeUndefined();

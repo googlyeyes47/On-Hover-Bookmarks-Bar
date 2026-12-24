@@ -7,13 +7,14 @@ import {
   sanitizeAccentHex,
 } from "../shared/defaults";
 import {
+  ACCENT_PRESET_OPTIONS,
   appendHighlightedText,
   appendQueryHighlightedText,
-  applyAccentTokensToElement,
+  applyStudioThemeToDocument,
   clearNode,
   createMonogramIcon,
-  deriveAccentTokens,
   el,
+  folderIconShapes,
   svgIcon,
 } from "../shared/dom";
 import { formatShortcutChord } from "../shared/shortcuts";
@@ -23,11 +24,13 @@ import type {
   BgPushEvent,
   BgRequest,
   BookmarkNode,
+  CustomStylePreset,
   Depth3DMode,
   ExtensionProfile,
   ExtensionProfileIcon,
   ExtensionsSortMode,
   ExtensionsStatePayload,
+  FolderIconStyle,
   FolderSummary,
   HighlightRange,
   InitStatePayload,
@@ -119,19 +122,8 @@ function infoSvg(): SVGSVGElement {
   );
 }
 
-function folderSvg(): SVGSVGElement {
-  return svgIcon(
-    [
-      {
-        attrs: {
-          d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
-          fill: "currentColor",
-          "fill-opacity": "0.14",
-        },
-      },
-    ],
-    15,
-  );
+function folderSvg(style: FolderIconStyle = "chrome"): SVGSVGElement {
+  return svgIcon(folderIconShapes(style), 15);
 }
 
 function bookmarkManagerSvg(size = 11): SVGSVGElement {
@@ -389,6 +381,35 @@ async function getToggleShortcutLabel(): Promise<string> {
 interface SegmentedOption<V extends string> {
   value: V;
   label: string;
+  dataset?: Record<string, string>;
+}
+
+function matchesCustomPreset(settings: Settings, preset: CustomStylePreset): boolean {
+  const entries = Object.entries(preset.patch) as Array<[keyof Settings, unknown]>;
+  if (entries.length === 0) return false;
+  for (const [k, v] of entries) {
+    if (settings[k] !== v) return false;
+  }
+  return true;
+}
+
+function resolveLookSwatchHex(preset: CustomStylePreset): string | null {
+  const { patch } = preset;
+  if (patch.themeSurfaceMode === "preset" && patch.themePresetId) {
+    const found = BROWSER_THEME_PRESET_MAP.get(patch.themePresetId);
+    if (found) return found.barHex;
+  }
+  if (patch.themeSurfaceMode === "custom" && patch.customBarHex) {
+    return sanitizeAccentHex(patch.customBarHex, "");
+  }
+  if (patch.accentPreset === "custom" && patch.accentCustomHex) {
+    return sanitizeAccentHex(patch.accentCustomHex, "");
+  }
+  if (patch.accentPreset && patch.accentPreset !== "custom") {
+    const opt = ACCENT_PRESET_OPTIONS.find((item) => item.id === patch.accentPreset);
+    if (opt) return opt.swatchHex;
+  }
+  return null;
 }
 
 function buildSegmentedRow<V extends string>(
@@ -397,11 +418,12 @@ function buildSegmentedRow<V extends string>(
   initialValue: V,
   onSelect: (value: V) => void,
   allowReselect?: () => boolean,
+  ariaLabel?: string,
 ): { row: HTMLElement; sync: (activeValue: V) => void } {
   const buttons = new Map<V, HTMLButtonElement>();
   const group = el("div", {
     className: "seg-group",
-    attrs: { role: "group", "aria-label": label },
+    attrs: { role: "group", "aria-label": ariaLabel ?? label },
   });
 
   for (const opt of options) {
@@ -410,6 +432,7 @@ function buildSegmentedRow<V extends string>(
       type: "button",
       text: opt.label,
       attrs: { "aria-pressed": String(opt.value === initialValue) },
+      dataset: opt.dataset,
       on: {
         click: () => {
           if (btn.getAttribute("aria-pressed") === "true" && !allowReselect?.()) return;
@@ -469,7 +492,7 @@ async function initPopup(): Promise<void> {
     const hostname = extractHostname(tabUrl);
     const isWebPage = tabUrl.startsWith("http://") || tabUrl.startsWith("https://");
 
-    const [shortcutLabel, init, initialPinState] = await Promise.all([
+    const [shortcutLabel, init, initialPinState, initialCustomPresets] = await Promise.all([
       getToggleShortcutLabel(),
       sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: tabUrl }),
       isWebPage && typeof tabId === "number"
@@ -478,9 +501,13 @@ async function initPopup(): Promise<void> {
             tabId,
           }).catch(() => ({ pinned: false, supported: false }))
         : Promise.resolve({ pinned: false, supported: false }),
+      sendBg<CustomStylePreset[]>({ type: "GET_CUSTOM_PRESETS" }).catch(() => []),
     ]);
 
     let currentSettings: Settings = init.settings;
+    let customPresets: CustomStylePreset[] = Array.isArray(initialCustomPresets)
+      ? initialCustomPresets
+      : [];
     let currentBookmark = init.currentPageBookmark;
     let activeFolderId = init.activeFolderId;
     let activeFolderTitle = init.activeFolderTitle;
@@ -495,32 +522,33 @@ async function initPopup(): Promise<void> {
 
     const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
     const syncAppearance = (settings: Settings) => {
-      const isDark =
-        settings.themeMode === "dark"
-          ? true
-          : settings.themeMode === "light"
-            ? false
-            : darkMql.matches;
-      if (settings.themeMode === "auto") {
-        document.documentElement.removeAttribute("data-theme");
-      } else {
-        document.documentElement.dataset.theme = settings.themeMode;
-      }
+      applyStudioThemeToDocument(settings.studioTheme);
       document.documentElement.dataset.motion = settings.motionStyle;
-      const tokens = deriveAccentTokens(settings.accentPreset, settings.accentCustomHex, isDark);
-      applyAccentTokensToElement(document.documentElement, tokens, "--");
+    };
+    const handleColorSchemeChange = () => {
+      syncAppearance(currentSettings);
     };
 
     syncAppearance(currentSettings);
-    darkMql.addEventListener("change", () => syncAppearance(currentSettings));
+    darkMql.addEventListener("change", handleColorSchemeChange);
 
     const drawerSyncFns: Array<(s: Settings) => void> = [];
     const applySettingPatch = async (patch: Partial<Settings>) => {
       try {
+        const prevFolderIconStyle = currentSettings.folderIconStyle;
+        const prevShowFolderBadges = currentSettings.showFolderBadges;
         const updated = await sendBg<Settings>({ type: "UPDATE_SETTINGS", patch });
         currentSettings = updated;
         syncAppearance(currentSettings);
         for (const fn of drawerSyncFns) fn(currentSettings);
+        if (
+          activeMode === "bookmarks" &&
+          !searchInput.value.trim() &&
+          (prevFolderIconStyle !== currentSettings.folderIconStyle ||
+            prevShowFolderBadges !== currentSettings.showFolderBadges)
+        ) {
+          renderFolder(true);
+        }
       } catch {
         // Ignore transient RPC error
       }
@@ -1048,7 +1076,7 @@ async function initPopup(): Promise<void> {
             dataset: { selected: String(isSelected), id: item.id },
           },
           isFolder
-            ? el("span", { className: "row-icon" }, folderSvg())
+            ? el("span", { className: "row-icon" }, folderSvg(currentSettings.folderIconStyle))
             : faviconNode(item.faviconData, item.monogram, item.hue),
           el(
             "span",
@@ -2372,6 +2400,20 @@ async function initPopup(): Promise<void> {
     );
     drawerSyncFns.push((s) => depthRow.sync(s.depth3d));
 
+    const folderStyleRow = buildSegmentedRow<FolderIconStyle>(
+      "Folders",
+      [
+        { value: "chrome", label: "Chrome", dataset: { popFolderStyle: "chrome" } },
+        { value: "filled", label: "Filled", dataset: { popFolderStyle: "filled" } },
+        { value: "minimal", label: "Minimal", dataset: { popFolderStyle: "minimal" } },
+      ],
+      currentSettings.folderIconStyle,
+      (value) => void applySettingPatch({ folderIconStyle: value }),
+      undefined,
+      "Folder Style",
+    );
+    drawerSyncFns.push((s) => folderStyleRow.sync(s.folderIconStyle));
+
     const openOptions = async () => {
       try {
         await chrome.runtime.openOptionsPage();
@@ -2381,6 +2423,112 @@ async function initPopup(): Promise<void> {
       }
     };
 
+    const openOptionsSection = async (hash: string) => {
+      try {
+        await sendBg({ type: "OPEN_OPTIONS_SECTION", hash });
+        window.close();
+      } catch {
+        // Ignore transient RPC failure
+      }
+    };
+
+    const savedLooksSection = el("div", {
+      id: "hb-pop-saved-looks",
+      className: "drawer-looks",
+      attrs: { "aria-label": "Saved looks" },
+    });
+
+    const renderSavedLooks = () => {
+      const activeEl = document.activeElement;
+      const focusedLookId =
+        activeEl instanceof HTMLButtonElement && activeEl.classList.contains("pop-look-chip")
+          ? activeEl.dataset.popLookId
+          : undefined;
+
+      clearNode(savedLooksSection);
+
+      const head = el(
+        "div",
+        { className: "drawer-looks-head" },
+        el("span", { className: "drawer-looks-label", text: "Saved Looks" }),
+        customPresets.length > 0
+          ? el("button", {
+              className: "drawer-looks-manage",
+              type: "button",
+              text: "Studio →",
+              title: "Manage saved looks in Settings Studio",
+              on: { click: () => void openOptionsSection("#appearance") },
+            })
+          : null,
+      );
+      savedLooksSection.appendChild(head);
+
+      if (customPresets.length === 0) {
+        savedLooksSection.appendChild(
+          el(
+            "div",
+            { className: "pop-looks-empty" },
+            el("span", { className: "pop-looks-hint", text: "No saved looks yet." }),
+            el("button", {
+              className: "pop-looks-studio-btn",
+              type: "button",
+              text: "Create in Studio →",
+              on: { click: () => void openOptionsSection("#appearance") },
+            }),
+          ),
+        );
+        return;
+      }
+
+      const grid = el("div", {
+        className: "pop-looks-grid",
+        attrs: { role: "group", "aria-label": "Saved looks" },
+      });
+
+      for (const preset of customPresets) {
+        const isActive = matchesCustomPreset(currentSettings, preset);
+        const swatchHex = resolveLookSwatchHex(preset);
+        let swatchDot: HTMLElement | null = null;
+        if (swatchHex) {
+          swatchDot = el("span", {
+            className: "pop-look-chip-dot",
+            attrs: { "aria-hidden": "true" },
+          });
+          swatchDot.style.setProperty("--look-dot", swatchHex);
+        }
+        const chip = el(
+          "button",
+          {
+            className: "pop-look-chip",
+            type: "button",
+            title: `Apply saved look "${preset.name}"`,
+            attrs: { "aria-pressed": String(isActive) },
+            dataset: { popLookId: preset.id },
+            on: {
+              click: () => {
+                void applySettingPatch(preset.patch);
+              },
+            },
+          },
+          swatchDot,
+          el("span", { className: "pop-look-chip-label", text: preset.name }),
+        );
+        grid.appendChild(chip);
+      }
+
+      savedLooksSection.appendChild(grid);
+
+      if (focusedLookId) {
+        const nextChip = savedLooksSection.querySelector<HTMLButtonElement>(
+          `.pop-look-chip[data-pop-look-id="${CSS.escape(focusedLookId)}"]`,
+        );
+        nextChip?.focus();
+      }
+    };
+
+    renderSavedLooks();
+    drawerSyncFns.push(() => renderSavedLooks());
+
     styleDrawer.appendChild(themeStrip);
     styleDrawer.appendChild(themeRow.row);
     styleDrawer.appendChild(layoutRow.row);
@@ -2388,12 +2536,14 @@ async function initPopup(): Promise<void> {
     styleDrawer.appendChild(materialRow.row);
     styleDrawer.appendChild(shadowRow.row);
     styleDrawer.appendChild(depthRow.row);
+    styleDrawer.appendChild(folderStyleRow.row);
+    styleDrawer.appendChild(savedLooksSection);
     styleDrawer.appendChild(
       el("button", {
         className: "drawer-footer-btn",
         type: "button",
-        text: "Theme matcher, sizing & live preview →",
-        on: { click: () => void openOptions() },
+        text: "Theme matcher, sizing & Studio preview →",
+        on: { click: () => void openOptionsSection("#appearance") },
       }),
     );
 
@@ -2962,6 +3112,7 @@ async function initPopup(): Promise<void> {
       } else if (ev.type === "SETTINGS_UPDATED" && ev.settings) {
         const prevRootFolderId = currentSettings.rootFolderId;
         const prevShowFolderBadges = currentSettings.showFolderBadges;
+        const prevFolderIconStyle = currentSettings.folderIconStyle;
         currentSettings = ev.settings;
         syncAppearance(currentSettings);
         for (const fn of drawerSyncFns) fn(currentSettings);
@@ -2970,11 +3121,15 @@ async function initPopup(): Promise<void> {
         } else if (prevRootFolderId !== currentSettings.rootFolderId) {
           void refreshBookmarksView();
         } else if (
-          prevShowFolderBadges !== currentSettings.showFolderBadges &&
+          (prevShowFolderBadges !== currentSettings.showFolderBadges ||
+            prevFolderIconStyle !== currentSettings.folderIconStyle) &&
           !searchInput.value.trim()
         ) {
           renderFolder(true);
         }
+      } else if (ev.type === "CUSTOM_PRESETS_UPDATED" && Array.isArray(ev.presets)) {
+        customPresets = ev.presets;
+        renderSavedLooks();
       }
     };
     chrome.runtime.onMessage.addListener(handleRuntimeMessage);
@@ -2995,6 +3150,7 @@ async function initPopup(): Promise<void> {
           window.clearTimeout(bmSyncPulseTimer);
           bmSyncPulseTimer = null;
         }
+        darkMql.removeEventListener("change", handleColorSchemeChange);
         chrome.permissions?.onAdded?.removeListener(handlePermissionsAdded);
         chrome.permissions?.onRemoved?.removeListener(handlePermissionsRemoved);
         chrome.runtime.onMessage.removeListener(handleRuntimeMessage);

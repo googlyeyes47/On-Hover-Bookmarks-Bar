@@ -20,6 +20,7 @@ import {
   deriveAccentTokens,
   drawMonogramCanvas,
   el,
+  folderIconShapes,
   isActiveElementInShadow,
   resolveEffectiveSurfaceTokens,
   svgIcon,
@@ -40,6 +41,7 @@ import type {
   ExtensionProfile,
   ExtensionProfileMode,
   ExtensionsStatePayload,
+  FolderIconStyle,
   FolderSummary,
   InitStatePayload,
   InstalledExtensionInfo,
@@ -127,19 +129,20 @@ function pointInTriangle(
 }
 
 // Pre-built SVG template cache (cloned with cloneNode(true) — avoids repeated NS DOM creation)
+const FOLDER_ICON_TEMPLATES: Record<FolderIconStyle, SVGSVGElement> = {
+  chrome: svgIcon(folderIconShapes("chrome"), 15),
+  filled: svgIcon(folderIconShapes("filled"), 15),
+  minimal: svgIcon(folderIconShapes("minimal"), 15),
+};
+
+function cloneFolderIcon(style: FolderIconStyle): SVGSVGElement {
+  return (FOLDER_ICON_TEMPLATES[style] ?? FOLDER_ICON_TEMPLATES.chrome).cloneNode(
+    true,
+  ) as SVGSVGElement;
+}
+
 const ICON_TEMPLATES = {
-  folder: svgIcon(
-    [
-      {
-        attrs: {
-          d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
-          fill: "currentColor",
-          "fill-opacity": "0.14",
-        },
-      },
-    ],
-    15,
-  ),
+  folder: svgIcon(folderIconShapes("chrome"), 15),
   search: svgIcon(
     [
       { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
@@ -1871,7 +1874,9 @@ export class HoverBarUI {
     const needsItemRebuild =
       prev.showWorkspaceSwitcher !== settings.showWorkspaceSwitcher ||
       prev.showFolderBadges !== settings.showFolderBadges ||
-      prev.density !== settings.density;
+      prev.density !== settings.density ||
+      prev.showFavicons !== settings.showFavicons ||
+      prev.folderIconStyle !== settings.folderIconStyle;
 
     this.settings = settings;
     if (prev.rootFolderId !== settings.rootFolderId) {
@@ -1930,7 +1935,34 @@ export class HoverBarUI {
         if (prev.quickBookmarkMode !== settings.quickBookmarkMode) {
           this.syncCurrentPageIndicators(window.location.href);
         }
-        if (this.extensionsPanelEl && prev.showExtensionsButton !== settings.showExtensionsButton) {
+        const menuGeometryChanged =
+          prev.barLayout !== settings.barLayout ||
+          prev.floatingOffsetYPx !== settings.floatingOffsetYPx ||
+          prev.barHeightPx !== settings.barHeightPx ||
+          prev.barBorderWidthPx !== settings.barBorderWidthPx ||
+          prev.showHairlineBorder !== settings.showHairlineBorder ||
+          prev.menuItemDensity !== settings.menuItemDensity ||
+          prev.menuMaxWidthPx !== settings.menuMaxWidthPx;
+        if (menuGeometryChanged) {
+          for (const entry of this.openMenus) {
+            if (entry.folderId === "__quick_folder_picker__" && this.quickBookmarkBtn.hidden) {
+              this.positionMenuFromPoint(entry.element);
+            } else {
+              this.positionMenu(entry.element, entry.anchorEl, entry.level > 0);
+            }
+          }
+          if (this.searchMenuEl) {
+            this.positionMenu(this.searchMenuEl, this.searchWrap, false);
+          }
+          if (this.tooltipVisible && this.tooltipAnchorEl) {
+            const fromMenu = this.openMenus.some((m) => m.element.contains(this.tooltipAnchorEl));
+            this.positionTooltip(this.tooltipAnchorEl, fromMenu ? "side" : "bottom");
+          }
+        }
+        if (
+          this.extensionsPanelEl &&
+          (prev.showExtensionsButton !== settings.showExtensionsButton || menuGeometryChanged)
+        ) {
           this.positionExtensionsPanel(this.extensionsPanelEl, this.extensionsAnchorPoint);
         }
         this.scheduleLayout(true);
@@ -2138,6 +2170,8 @@ export class HoverBarUI {
     this.root.dataset.motionStyle = this.settings.motionStyle;
     this.root.dataset.tint = String(this.settings.glassTint);
     this.root.dataset.density = this.settings.density;
+    this.root.dataset.showFavicons = this.settings.showFavicons ? "true" : "false";
+    this.root.dataset.menuDensity = this.settings.menuItemDensity;
     this.root.dataset.align = this.settings.barAlignment;
     this.root.dataset.overflowMode = this.settings.overflowMode;
     this.root.dataset.motion =
@@ -2175,16 +2209,32 @@ export class HoverBarUI {
     const fontSize = this.settings.fontSizePx;
     const lineHeight = fontSize + 4;
     const subFontSize = Math.max(10, fontSize - 2);
+    const fontWeightValue =
+      this.settings.fontWeight === "semibold"
+        ? "600"
+        : this.settings.fontWeight === "medium"
+          ? "500"
+          : "400";
+    const effectiveBorderWidth = this.settings.showHairlineBorder
+      ? this.settings.barBorderWidthPx
+      : 0;
+    const shadowScale = Math.max(0.5, Math.min(1.5, this.settings.shadowIntensityPct / 100));
 
     this.root.style.setProperty("--hb-blur", `${this.settings.glassBlurPx}px`);
     this.root.style.setProperty("--hb-bg-alpha", String(bgAlpha));
     this.root.style.setProperty("--hb-menu-alpha", String(menuAlpha));
     this.root.style.setProperty("--hb-radius", `${this.settings.cornerRadiusPx}px`);
-    this.root.style.setProperty("--hb-border-w", this.settings.showHairlineBorder ? "1px" : "0px");
+    this.root.style.setProperty("--hb-item-radius", `${this.settings.itemRadiusPx}px`);
+    this.root.style.setProperty("--hb-border-width", `${effectiveBorderWidth}px`);
+    this.root.style.setProperty("--hb-border-w", `${effectiveBorderWidth}px`);
+    this.root.style.setProperty("--hb-float-y", `${this.settings.floatingOffsetYPx}px`);
+    this.root.style.setProperty("--hb-shadow-scale", String(shadowScale));
+    this.root.style.setProperty("--hb-menu-max-w", `${this.settings.menuMaxWidthPx}px`);
     this.root.style.setProperty("--hb-height", `${this.settings.barHeightPx}px`);
     this.root.style.setProperty("--hb-bar-max-w-pct", `${this.settings.barMaxWidthPct}%`);
     this.root.style.setProperty("--hb-bar-pad-x", `${this.settings.barPaddingXPx}px`);
     this.root.style.setProperty("--hb-font-size", `${fontSize}px`);
+    this.root.style.setProperty("--hb-font-weight", fontWeightValue);
     this.root.style.setProperty("--hb-line-height", `${lineHeight}px`);
     this.root.style.setProperty("--hb-font-size-sub", `${subFontSize}px`);
     this.root.style.setProperty("--hb-icon-size", `${this.settings.iconSizePx}px`);
@@ -2603,8 +2653,14 @@ export class HoverBarUI {
     const directCount = isFolder ? countDirectChildren(node) : 0;
     const showBadge = isFolder && this.settings.showFolderBadges && directCount > 0;
     const icon = isFolder
-      ? el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder"))
-      : renderFaviconEl(node.faviconData, node.monogram, node.hue);
+      ? el(
+          "span",
+          { className: "hb-item-icon", dataset: { folder: "true" } },
+          cloneFolderIcon(this.settings.folderIconStyle),
+        )
+      : this.settings.showFavicons
+        ? renderFaviconEl(node.faviconData, node.monogram, node.hue)
+        : null;
 
     const attrs: Record<string, string> = {
       draggable: "true",
@@ -2628,6 +2684,9 @@ export class HoverBarUI {
       dataset.cut = "true";
     }
 
+    const labelText =
+      node.title || (!this.settings.showFavicons && !isFolder ? accessibleTitle : "");
+
     return el(
       "button",
       {
@@ -2637,7 +2696,7 @@ export class HoverBarUI {
         attrs,
       },
       icon,
-      el("span", { className: "hb-item-label", text: node.title }),
+      el("span", { className: "hb-item-label", text: labelText }),
       showBadge
         ? el("span", {
             className: "hb-folder-badge",
@@ -4590,8 +4649,14 @@ export class HoverBarUI {
     const directCount = isFolder ? countDirectChildren(node) : 0;
     const showBadge = isFolder && this.settings.showFolderBadges && directCount > 0;
     const icon = isFolder
-      ? el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder"))
-      : renderFaviconEl(node.faviconData, node.monogram, node.hue);
+      ? el(
+          "span",
+          { className: "hb-item-icon", dataset: { folder: "true" } },
+          cloneFolderIcon(this.settings.folderIconStyle),
+        )
+      : this.settings.showFavicons
+        ? renderFaviconEl(node.faviconData, node.monogram, node.hue)
+        : null;
 
     const attrs: Record<string, string> = { role: "menuitem", draggable: "true" };
     if (isFolder) {
@@ -4614,6 +4679,9 @@ export class HoverBarUI {
       dataset.cut = "true";
     }
 
+    const labelText =
+      node.title || (!this.settings.showFavicons && !isFolder ? accessibleTitle : "");
+
     const row = el(
       "button",
       {
@@ -4623,7 +4691,7 @@ export class HoverBarUI {
         attrs,
       },
       icon,
-      el("span", { className: "hb-menu-item-text", text: node.title }),
+      el("span", { className: "hb-menu-item-text", text: labelText }),
       showBadge
         ? el("span", {
             className: "hb-folder-badge",
@@ -4743,7 +4811,11 @@ export class HoverBarUI {
           dataset: { selected: String(active) },
           attrs: { role: "menuitemradio", "aria-checked": String(active) },
         },
-        el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder")),
+        el(
+          "span",
+          { className: "hb-item-icon", dataset: { folder: "true" } },
+          cloneFolderIcon(this.settings.folderIconStyle),
+        ),
         el(
           "span",
           { className: "hb-menu-item-text" },
@@ -4839,7 +4911,11 @@ export class HoverBarUI {
           type: "button",
           attrs: { role: "menuitem" },
         },
-        el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, cloneIcon("folder")),
+        el(
+          "span",
+          { className: "hb-item-icon", dataset: { folder: "true" } },
+          cloneFolderIcon(this.settings.folderIconStyle),
+        ),
         el(
           "span",
           { className: "hb-menu-item-text" },
@@ -4926,12 +5002,22 @@ export class HoverBarUI {
     }
   }
 
+  private getFloatingTopOffsetPx(): number {
+    return this.settings.barLayout === "floating" ? this.settings.floatingOffsetYPx : 0;
+  }
+
+  private getBarBottomStagePx(): number {
+    const barRect = this.bar.getBoundingClientRect();
+    const restingBottom = this.getFloatingTopOffsetPx() + this.bar.offsetHeight;
+    return Math.max(barRect.bottom * this.zoom, restingBottom);
+  }
+
   private positionMenuFromPoint(menu: HTMLElement, anchorPoint?: { x: number; y: number }): void {
     const zoom = this.zoom;
     const stageW = this.stage.clientWidth || window.innerWidth * zoom;
     const stageH = this.stage.clientHeight || window.innerHeight * zoom;
     const barRect = this.bar.getBoundingClientRect();
-    const barBottom = barRect.bottom * zoom;
+    const barBottom = this.getBarBottomStagePx();
     const mW = menu.offsetWidth;
     const mH = menu.offsetHeight;
 
@@ -4959,7 +5045,7 @@ export class HoverBarUI {
     const aRight = aRect.right * zoom;
     const aTop = aRect.top * zoom;
     const aBottom = aRect.bottom * zoom;
-    const barBottom = !side ? this.bar.getBoundingClientRect().bottom * zoom : aBottom;
+    const barBottom = !side ? this.getBarBottomStagePx() : aBottom;
 
     const mW = menu.offsetWidth;
     const mH = menu.offsetHeight;
@@ -6499,7 +6585,9 @@ export class HoverBarUI {
             dataset: rowDataset,
             attrs: { role: "option", "aria-selected": String(selected) },
           },
-          renderFaviconEl(hit.faviconData, hit.monogram, hit.hue),
+          this.settings.showFavicons
+            ? renderFaviconEl(hit.faviconData, hit.monogram, hit.hue)
+            : null,
           el("span", { className: "hb-menu-item-text" }, titleSpan, subSpan),
         );
         row.addEventListener("click", (e) => {
@@ -7106,11 +7194,12 @@ export class HoverBarUI {
     const mode = this.settings.tooltipMode;
     if (mode === "off") return null;
     const preferredPlacement: "bottom" | "side" = fromMenu ? "side" : "bottom";
+    const coldDelayMs = Math.max(150, Math.min(800, this.settings.tooltipDelayMs));
 
     if (node.type === "folder") {
       const title = node.title || "Folder";
       if (mode === "title-only") {
-        return { kind: "folder", title, preferredPlacement, coldDelayMs: 400 };
+        return { kind: "folder", title, preferredPlacement, coldDelayMs };
       }
       const directCount = countDirectChildren(node);
       const urlCount = countFolderUrls(node);
@@ -7129,16 +7218,16 @@ export class HoverBarUI {
             : `${directCount} ${itemWord} · Click to open · Middle-click: open all`;
         }
       }
-      return { kind: "folder", title, sub, preferredPlacement, coldDelayMs: 400 };
+      return { kind: "folder", title, sub, preferredPlacement, coldDelayMs };
     }
 
     const cleanUrl = node.url ? formatTooltipUrl(node.url) : "";
     const title = node.title || cleanUrl || "Untitled";
     if (mode === "title-only") {
-      return { kind: "bookmark", title, preferredPlacement, coldDelayMs: 400 };
+      return { kind: "bookmark", title, preferredPlacement, coldDelayMs };
     }
     const sub = cleanUrl && cleanUrl !== title ? cleanUrl : undefined;
-    return { kind: "bookmark", title, sub, preferredPlacement, coldDelayMs: 400 };
+    return { kind: "bookmark", title, sub, preferredPlacement, coldDelayMs };
   }
 
   private buildExtensionTooltipSpec(ext: InstalledExtensionInfo): TooltipSpec | null {
@@ -7269,7 +7358,7 @@ export class HoverBarUI {
     const gap = 6;
 
     if (preferredPlacement === "bottom") {
-      const barBottom = this.bar.getBoundingClientRect().bottom * zoom;
+      const barBottom = this.getBarBottomStagePx();
       const centerX = (aLeft + aRight) / 2;
       const left = Math.max(
         margin,
@@ -8002,7 +8091,7 @@ export class HoverBarUI {
     const stageW = this.stage.clientWidth || window.innerWidth * zoom;
     const stageH = this.stage.clientHeight || window.innerHeight * zoom;
     const barRect = this.bar.getBoundingClientRect();
-    const barBottom = barRect.bottom * zoom;
+    const barBottom = this.getBarBottomStagePx();
     const useBtn = !this.extensionsBtn.hidden && !anchorPoint;
     const anchorRect = useBtn ? this.extensionsBtn.getBoundingClientRect() : barRect;
 

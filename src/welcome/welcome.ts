@@ -7,56 +7,42 @@ import {
   sanitizeSettings,
 } from "../shared/defaults";
 import {
-  applyAccentTokensToElement,
-  attachTactileTilt,
+  applyStudioThemeToDocument,
   clearNode,
-  deriveAccentTokens,
   el,
+  folderIconShapes,
+  resolveStudioTheme,
+  svgIcon,
 } from "../shared/dom";
 import type {
+  BarLayout,
   BgPushEvent,
   BgRequest,
   BrowserThemePresetId,
-  Depth3DMode,
-  MotionStyle,
+  FolderIconStyle,
+  ResolvedStudioTheme,
   Settings,
   SettingsWithZoom,
   SurfaceTexture,
   ThemeSurfaceMode,
 } from "../shared/types";
 
-interface RadioOption<V extends string> {
-  value: V;
+interface StudioThemeOption {
+  value: ResolvedStudioTheme;
   label: string;
 }
 
-const DEPTH_OPTIONS: ReadonlyArray<RadioOption<Depth3DMode>> = [
-  { value: "flat", label: "Flat" },
-  { value: "subtle", label: "Subtle" },
-  { value: "sculpted", label: "Sculpted" },
-];
+interface BarLayoutOption {
+  value: BarLayout;
+  label: string;
+}
 
-const MOTION_OPTIONS: ReadonlyArray<RadioOption<MotionStyle>> = [
-  { value: "spring", label: "Spring" },
-  { value: "smooth", label: "Smooth" },
-  { value: "crisp", label: "Crisp" },
-  { value: "off", label: "Off" },
-];
+interface FolderStyleOption {
+  value: FolderIconStyle;
+  label: string;
+}
 
-const DEPTH_CHIP_LABELS: Record<Depth3DMode, string> = {
-  flat: "Flat",
-  subtle: "Subtle 3D",
-  sculpted: "Sculpted 3D",
-};
-
-const MOTION_CHIP_LABELS: Record<MotionStyle, string> = {
-  spring: "Spring",
-  smooth: "Smooth",
-  crisp: "Crisp",
-  off: "Motion Off",
-};
-
-type SurfaceQuickId = "auto" | "brushed-chrome" | "brushed-titanium" | "midnight-carbon";
+type SurfaceQuickId = "auto" | "brushed-chrome" | "brushed-titanium" | "warm-sand";
 
 interface SurfaceQuickPatch {
   themeSurfaceMode: ThemeSurfaceMode;
@@ -73,6 +59,35 @@ interface SurfaceQuickOption {
   matches: (settings: Settings) => boolean;
 }
 
+const STUDIO_THEME_OPTIONS: readonly StudioThemeOption[] = [
+  { value: "warm-obsidian", label: "Warm Obsidian" },
+  { value: "warm-paper", label: "Warm Paper" },
+  { value: "architectural-dark", label: "Architectural Dark" },
+  { value: "architectural-light", label: "Architectural Light" },
+];
+
+const BAR_LAYOUT_OPTIONS: readonly BarLayoutOption[] = [
+  { value: "edge", label: "Edge Bar" },
+  { value: "floating", label: "Floating Capsule" },
+];
+
+const FOLDER_STYLE_OPTIONS: readonly FolderStyleOption[] = [
+  { value: "chrome", label: "Chrome" },
+  { value: "filled", label: "Filled" },
+  { value: "minimal", label: "Minimal" },
+];
+
+const BAR_LAYOUT_CHIP_LABELS: Record<BarLayout, string> = {
+  edge: "Edge Bar",
+  floating: "Floating Capsule",
+};
+
+const FOLDER_STYLE_CHIP_LABELS: Record<FolderIconStyle, string> = {
+  chrome: "Chrome Folders",
+  filled: "Filled Folders",
+  minimal: "Minimal Folders",
+};
+
 function surfacePresetTitle(id: BrowserThemePresetId, fallback: string): string {
   const preset = BROWSER_THEME_PRESET_MAP.get(id);
   return preset ? `${preset.name} — ${preset.tagline}` : fallback;
@@ -81,8 +96,8 @@ function surfacePresetTitle(id: BrowserThemePresetId, fallback: string): string 
 const SURFACE_QUICK_OPTIONS: readonly SurfaceQuickOption[] = [
   {
     id: "auto",
-    label: "Auto Light/Dark",
-    title: "Auto Light/Dark — Match your browser light or dark theme automatically",
+    label: "Auto",
+    title: "Auto — Match your browser light or dark theme automatically",
     patch: {
       themeSurfaceMode: "auto",
       surfaceTexture: "smooth",
@@ -121,35 +136,35 @@ const SURFACE_QUICK_OPTIONS: readonly SurfaceQuickOption[] = [
       settings.surfaceTexture === "brushed-metal",
   },
   {
-    id: "midnight-carbon",
-    label: "Midnight Carbon",
-    title: surfacePresetTitle("midnight-ink", "Midnight Carbon — OLED micro-carbon"),
+    id: "warm-sand",
+    label: "Warm Sand",
+    title: surfacePresetTitle("warm-sand", "Warm Sand — Woven sunlit linen"),
     patch: {
       themeSurfaceMode: "preset",
-      themePresetId: "midnight-ink",
-      surfaceTexture: "carbon",
+      themePresetId: "warm-sand",
+      surfaceTexture: "linen",
       matchDropdownTheme: true,
     },
     matches: (settings) =>
       settings.themeSurfaceMode === "preset" &&
-      settings.themePresetId === "midnight-ink" &&
-      settings.surfaceTexture === "carbon",
+      settings.themePresetId === "warm-sand" &&
+      settings.surfaceTexture === "linen",
   },
 ];
 
 const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
-const reducedMotionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 let currentSettings: Settings = DEFAULT_SETTINGS;
 let updateSeq = 0;
 
-const presetButtons = new Map<string, { preset: CuratedVisualPreset; button: HTMLButtonElement }>();
+const studioThemeButtons = new Map<ResolvedStudioTheme, HTMLButtonElement>();
+const barLayoutButtons = new Map<BarLayout, HTMLButtonElement>();
+const folderStyleButtons = new Map<FolderIconStyle, HTMLButtonElement>();
 const surfaceButtons = new Map<
   SurfaceQuickId,
   { option: SurfaceQuickOption; button: HTMLButtonElement }
 >();
-const depthButtons = new Map<Depth3DMode, HTMLButtonElement>();
-const motionButtons = new Map<MotionStyle, HTMLButtonElement>();
+const presetButtons = new Map<string, { preset: CuratedVisualPreset; button: HTMLButtonElement }>();
 
 function hasChromeRuntime(): boolean {
   return typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
@@ -157,9 +172,7 @@ function hasChromeRuntime(): boolean {
 
 function formatCustomStyleName(settings: Settings): string {
   if (settings.visualStyle === "high-contrast") return "Crisp Contrast";
-  const layout = settings.barLayout === "floating" ? "Floating" : "Edge";
-  const style = settings.visualStyle === "glass" ? "Glass" : "Native";
-  return `${layout} ${style}`;
+  return settings.visualStyle === "glass" ? "Frosted Glass" : "Native";
 }
 
 function formatSurfaceThemeLabel(settings: Settings): string | null {
@@ -167,7 +180,7 @@ function formatSurfaceThemeLabel(settings: Settings): string | null {
     return BROWSER_THEME_PRESET_MAP.get(settings.themePresetId)?.name ?? null;
   }
   if (settings.themeSurfaceMode === "custom") {
-    return "Custom Theme";
+    return "Custom Finish";
   }
   return null;
 }
@@ -176,29 +189,15 @@ function formatActiveStyleLabel(settings: Settings): string {
   const matched = CURATED_VISUAL_PRESETS.find((preset) => matchesVisualPreset(settings, preset));
   const styleName = matched ? matched.name : formatCustomStyleName(settings);
   const surfaceName = formatSurfaceThemeLabel(settings);
-  const parts = [styleName];
+  const parts = [styleName, BAR_LAYOUT_CHIP_LABELS[settings.barLayout]];
   if (surfaceName) parts.push(surfaceName);
-  parts.push(DEPTH_CHIP_LABELS[settings.depth3d], MOTION_CHIP_LABELS[settings.motionStyle]);
+  parts.push(FOLDER_STYLE_CHIP_LABELS[settings.folderIconStyle]);
   return parts.join(" · ");
 }
 
 function syncWelcomeAppearance(settings: Settings): void {
-  const isDark =
-    settings.themeMode === "dark"
-      ? true
-      : settings.themeMode === "light"
-        ? false
-        : darkMedia.matches;
-
-  if (settings.themeMode === "auto") {
-    delete document.documentElement.dataset.theme;
-  } else {
-    document.documentElement.dataset.theme = settings.themeMode;
-  }
+  applyStudioThemeToDocument(settings.studioTheme);
   document.documentElement.dataset.motion = settings.motionStyle;
-
-  const tokens = deriveAccentTokens(settings.accentPreset, settings.accentCustomHex, isDark);
-  applyAccentTokensToElement(document.documentElement, tokens, "--");
 }
 
 function syncAllUi(): void {
@@ -209,20 +208,23 @@ function syncAllUi(): void {
     activeChip.textContent = formatActiveStyleLabel(currentSettings);
   }
 
-  let matchedPresetId: string | null = null;
-  for (const [id, entry] of presetButtons.entries()) {
-    if (matchesVisualPreset(currentSettings, entry.preset)) {
-      matchedPresetId = id;
-      break;
-    }
+  const resolvedTheme = resolveStudioTheme(currentSettings.studioTheme, darkMedia.matches);
+  for (const [val, btn] of studioThemeButtons.entries()) {
+    const isChecked = val === resolvedTheme;
+    btn.setAttribute("aria-checked", String(isChecked));
+    btn.tabIndex = isChecked ? 0 : -1;
   }
 
-  let firstPreset = true;
-  for (const [id, entry] of presetButtons.entries()) {
-    const isChecked = id === matchedPresetId;
-    entry.button.setAttribute("aria-checked", String(isChecked));
-    entry.button.tabIndex = matchedPresetId ? (isChecked ? 0 : -1) : firstPreset ? 0 : -1;
-    firstPreset = false;
+  for (const [val, btn] of barLayoutButtons.entries()) {
+    const isChecked = val === currentSettings.barLayout;
+    btn.setAttribute("aria-checked", String(isChecked));
+    btn.tabIndex = isChecked ? 0 : -1;
+  }
+
+  for (const [val, btn] of folderStyleButtons.entries()) {
+    const isChecked = val === currentSettings.folderIconStyle;
+    btn.setAttribute("aria-checked", String(isChecked));
+    btn.tabIndex = isChecked ? 0 : -1;
   }
 
   let matchedSurfaceId: SurfaceQuickId | null = null;
@@ -241,16 +243,20 @@ function syncAllUi(): void {
     firstSurface = false;
   }
 
-  for (const [val, btn] of depthButtons.entries()) {
-    const isChecked = val === currentSettings.depth3d;
-    btn.setAttribute("aria-checked", String(isChecked));
-    btn.tabIndex = isChecked ? 0 : -1;
+  let matchedPresetId: string | null = null;
+  for (const [id, entry] of presetButtons.entries()) {
+    if (matchesVisualPreset(currentSettings, entry.preset)) {
+      matchedPresetId = id;
+      break;
+    }
   }
 
-  for (const [val, btn] of motionButtons.entries()) {
-    const isChecked = val === currentSettings.motionStyle;
-    btn.setAttribute("aria-checked", String(isChecked));
-    btn.tabIndex = isChecked ? 0 : -1;
+  let firstPreset = true;
+  for (const [id, entry] of presetButtons.entries()) {
+    const isChecked = id === matchedPresetId;
+    entry.button.setAttribute("aria-checked", String(isChecked));
+    entry.button.tabIndex = matchedPresetId ? (isChecked ? 0 : -1) : firstPreset ? 0 : -1;
+    firstPreset = false;
   }
 }
 
@@ -308,38 +314,37 @@ function wireRadioGroupKeyboard(
   });
 }
 
-function renderPresetPills(): void {
-  const container = document.getElementById("try-presets");
+function renderStudioThemeSwitcher(): void {
+  const container = document.getElementById("studio-theme-track");
   if (!container) return;
   clearNode(container);
-  presetButtons.clear();
+  studioThemeButtons.clear();
 
   const orderedButtons: HTMLButtonElement[] = [];
 
-  for (const preset of CURATED_VISUAL_PRESETS) {
+  for (const option of STUDIO_THEME_OPTIONS) {
     const swatch = el("span", {
-      className: "try-swatch",
-      dataset: { preset: preset.id },
+      className: "theme-swatch",
+      dataset: { themeSwatch: option.value },
       attrs: { "aria-hidden": "true" },
     });
     const label = el("span", {
-      className: "try-pill-name",
-      text: preset.name,
+      className: "theme-pill-name",
+      text: option.label,
     });
     const button = el(
       "button",
       {
-        className: "try-pill",
+        className: "theme-pill",
         type: "button",
-        title: `${preset.name} — ${preset.tagline}`,
-        dataset: { preset: preset.id },
+        dataset: { welcomeStudioTheme: option.value },
         attrs: {
           role: "radio",
           "aria-checked": "false",
         },
         on: {
           click: () => {
-            void applySettingsPatch(preset.patch);
+            void applySettingsPatch({ studioTheme: option.value });
           },
         },
       },
@@ -347,7 +352,7 @@ function renderPresetPills(): void {
       label,
     );
 
-    presetButtons.set(preset.id, { preset, button });
+    studioThemeButtons.set(option.value, button);
     orderedButtons.push(button);
     container.appendChild(button);
   }
@@ -356,8 +361,94 @@ function renderPresetPills(): void {
     container,
     () => orderedButtons,
     (idx) => {
-      const chosen = CURATED_VISUAL_PRESETS[idx];
-      if (chosen) void applySettingsPatch(chosen.patch);
+      const chosen = STUDIO_THEME_OPTIONS[idx];
+      if (chosen) void applySettingsPatch({ studioTheme: chosen.value });
+    },
+  );
+}
+
+function renderBarLayoutSwitcher(): void {
+  const container = document.getElementById("bar-layout-track");
+  if (!container) return;
+  clearNode(container);
+  barLayoutButtons.clear();
+
+  const orderedButtons: HTMLButtonElement[] = [];
+
+  for (const option of BAR_LAYOUT_OPTIONS) {
+    const button = el("button", {
+      className: "seg-option",
+      type: "button",
+      text: option.label,
+      dataset: { welcomeBarLayout: option.value },
+      attrs: {
+        role: "radio",
+        "aria-checked": "false",
+      },
+      on: {
+        click: () => {
+          void applySettingsPatch({ barLayout: option.value });
+        },
+      },
+    });
+
+    barLayoutButtons.set(option.value, button);
+    orderedButtons.push(button);
+    container.appendChild(button);
+  }
+
+  wireRadioGroupKeyboard(
+    container,
+    () => orderedButtons,
+    (idx) => {
+      const chosen = BAR_LAYOUT_OPTIONS[idx];
+      if (chosen) void applySettingsPatch({ barLayout: chosen.value });
+    },
+  );
+}
+
+function renderFolderStyleSwitcher(): void {
+  const container = document.getElementById("folder-style-track");
+  if (!container) return;
+  clearNode(container);
+  folderStyleButtons.clear();
+
+  const orderedButtons: HTMLButtonElement[] = [];
+
+  for (const option of FOLDER_STYLE_OPTIONS) {
+    const icon = svgIcon(folderIconShapes(option.value), 14, "0 0 24 24", "seg-folder-icon");
+    const label = el("span", { text: option.label });
+    const button = el(
+      "button",
+      {
+        className: "seg-option",
+        type: "button",
+        dataset: { welcomeFolderStyle: option.value },
+        attrs: {
+          role: "radio",
+          "aria-checked": "false",
+        },
+        on: {
+          click: () => {
+            void applySettingsPatch({ folderIconStyle: option.value });
+          },
+        },
+      },
+      icon,
+      label,
+    );
+
+    folderStyleButtons.set(option.value, button);
+    orderedButtons.push(button);
+    container.appendChild(button);
+  }
+
+  wireRadioGroupKeyboard(
+    container,
+    () => orderedButtons,
+    (idx) => {
+      const chosen = FOLDER_STYLE_OPTIONS[idx];
+      if (chosen) void applySettingsPatch({ folderIconStyle: chosen.value });
     },
   );
 }
@@ -416,36 +507,46 @@ function renderSurfaceChips(): void {
   );
 }
 
-function renderSegmentedControl<V extends string>(
-  containerId: string,
-  options: ReadonlyArray<RadioOption<V>>,
-  buttonMap: Map<V, HTMLButtonElement>,
-  onSelect: (value: V) => void,
-): void {
-  const container = document.getElementById(containerId);
+function renderPresetPills(): void {
+  const container = document.getElementById("try-presets");
   if (!container) return;
   clearNode(container);
-  buttonMap.clear();
+  presetButtons.clear();
 
   const orderedButtons: HTMLButtonElement[] = [];
 
-  for (const option of options) {
-    const button = el("button", {
-      className: "seg-option",
-      type: "button",
-      text: option.label,
-      dataset: { value: option.value },
-      attrs: {
-        role: "radio",
-        "aria-checked": "false",
-      },
-      on: {
-        click: () => {
-          onSelect(option.value);
+  for (const preset of CURATED_VISUAL_PRESETS) {
+    const swatch = el("span", {
+      className: "try-swatch",
+      dataset: { preset: preset.id },
+      attrs: { "aria-hidden": "true" },
+    });
+    const label = el("span", {
+      className: "try-pill-name",
+      text: preset.name,
+    });
+    const button = el(
+      "button",
+      {
+        className: "try-pill",
+        type: "button",
+        title: `${preset.name} — ${preset.tagline}`,
+        dataset: { preset: preset.id },
+        attrs: {
+          role: "radio",
+          "aria-checked": "false",
+        },
+        on: {
+          click: () => {
+            void applySettingsPatch(preset.patch);
+          },
         },
       },
-    });
-    buttonMap.set(option.value, button);
+      swatch,
+      label,
+    );
+
+    presetButtons.set(preset.id, { preset, button });
     orderedButtons.push(button);
     container.appendChild(button);
   }
@@ -454,18 +555,10 @@ function renderSegmentedControl<V extends string>(
     container,
     () => orderedButtons,
     (idx) => {
-      const chosen = options[idx];
-      if (chosen) onSelect(chosen.value);
+      const chosen = CURATED_VISUAL_PRESETS[idx];
+      if (chosen) void applySettingsPatch(chosen.patch);
     },
   );
-}
-
-function attachGestureCardTilts(): void {
-  const cards = document.querySelectorAll<HTMLElement>(".gesture-card");
-  const isTiltDisabled = () => reducedMotionMedia.matches || currentSettings.motionStyle === "off";
-  for (const card of cards) {
-    attachTactileTilt(card, 2.6, isTiltDisabled);
-  }
 }
 
 async function loadInitialSettings(): Promise<void> {
@@ -486,7 +579,7 @@ async function loadInitialSettings(): Promise<void> {
 }
 
 darkMedia.addEventListener("change", () => {
-  syncWelcomeAppearance(currentSettings);
+  syncAllUi();
 });
 
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
@@ -509,18 +602,9 @@ function openOptionsPage(): void {
 document.getElementById("open-settings")?.addEventListener("click", openOptionsPage);
 document.getElementById("open-theme-settings")?.addEventListener("click", openOptionsPage);
 
-renderPresetPills();
+renderStudioThemeSwitcher();
+renderBarLayoutSwitcher();
+renderFolderStyleSwitcher();
 renderSurfaceChips();
-renderSegmentedControl<Depth3DMode>("depth-track", DEPTH_OPTIONS, depthButtons, (depth3d) => {
-  void applySettingsPatch({ depth3d });
-});
-renderSegmentedControl<MotionStyle>(
-  "motion-track",
-  MOTION_OPTIONS,
-  motionButtons,
-  (motionStyle) => {
-    void applySettingsPatch({ motionStyle });
-  },
-);
-attachGestureCardTilts();
+renderPresetPills();
 void loadInitialSettings();

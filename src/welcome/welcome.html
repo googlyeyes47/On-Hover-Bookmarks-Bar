@@ -17,7 +17,7 @@
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              stroke-width="2.1"
+              stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
               aria-hidden="true"
@@ -32,112 +32,123 @@
           </p>
         </div>
         <div id="welcome-active-style" class="active-style-chip" aria-live="polite">
-          Chrome Native · Subtle 3D · Spring
+          Chrome Native · Edge Bar · Chrome Folders
         </div>
       </section>
 
       <section class="hero-card" aria-labelledby="welcome-heading">
-        <div class="hero-top">
+        <div class="hero-copy">
           <h1 id="welcome-heading">Welcome to Hover Bar</h1>
           <p class="hero-sub">
             Your real browser bookmarks bar — hidden until you hover the top edge, with zero page
             layout shift.
           </p>
-          <div class="hero-actions">
-            <button id="open-settings" class="btn btn-primary" type="button">
-              Open Studio Settings
-            </button>
-            <a
-              class="btn btn-drag"
-              href="https://developer.chrome.com/docs/extensions"
-              draggable="true"
+        </div>
+        <div class="hero-actions">
+          <button id="open-settings" class="btn btn-primary" type="button">
+            Open Settings Studio
+          </button>
+          <a
+            class="btn btn-drag"
+            href="https://developer.chrome.com/docs/extensions"
+            draggable="true"
+          >
+            <svg
+              class="btn-drag-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
             >
-              <svg
-                class="btn-drag-icon"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="9" cy="6" r="1.2" fill="currentColor"></circle>
-                <circle cx="15" cy="6" r="1.2" fill="currentColor"></circle>
-                <circle cx="9" cy="12" r="1.2" fill="currentColor"></circle>
-                <circle cx="15" cy="12" r="1.2" fill="currentColor"></circle>
-                <circle cx="9" cy="18" r="1.2" fill="currentColor"></circle>
-                <circle cx="15" cy="18" r="1.2" fill="currentColor"></circle>
-              </svg>
-              <span>Drag me to the top edge to bookmark</span>
-            </a>
+              <circle cx="9" cy="6" r="1.2" fill="currentColor"></circle>
+              <circle cx="15" cy="6" r="1.2" fill="currentColor"></circle>
+              <circle cx="9" cy="12" r="1.2" fill="currentColor"></circle>
+              <circle cx="15" cy="12" r="1.2" fill="currentColor"></circle>
+              <circle cx="9" cy="18" r="1.2" fill="currentColor"></circle>
+              <circle cx="15" cy="18" r="1.2" fill="currentColor"></circle>
+            </svg>
+            <span>Drag me to the top edge to bookmark</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="studio-strip" aria-labelledby="try-strip-heading">
+        <div class="studio-strip-head">
+          <h2 id="try-strip-heading">Try Live Customizations</h2>
+          <p class="studio-strip-hint">
+            Adjust the Studio theme, bar layout, folder icons, or finish below — then hover the top
+            edge to feel the live Hover Bar update immediately.
+          </p>
+        </div>
+
+        <div class="control-section">
+          <span id="studio-theme-label" class="control-label">Studio Theme</span>
+          <div
+            id="studio-theme-track"
+            class="studio-theme-grid"
+            role="radiogroup"
+            aria-labelledby="studio-theme-label"
+          ></div>
+        </div>
+
+        <div class="control-section control-row-split">
+          <div class="control-group">
+            <span id="bar-layout-label" class="control-label">Bar Layout</span>
+            <div
+              id="bar-layout-track"
+              class="seg-track"
+              role="radiogroup"
+              aria-labelledby="bar-layout-label"
+            ></div>
+          </div>
+          <div class="control-group">
+            <span id="folder-style-label" class="control-label">Folder Style</span>
+            <div
+              id="folder-style-track"
+              class="seg-track"
+              role="radiogroup"
+              aria-labelledby="folder-style-label"
+            ></div>
           </div>
         </div>
 
-        <section class="try-strip" aria-labelledby="try-strip-heading">
-          <div class="try-strip-head">
-            <h2 id="try-strip-heading">Try a Visual Style Live</h2>
-            <p class="try-strip-hint">
-              Pick a preset, brushed metal finish, or 3D depth below — then hover the top edge to
-              feel it live.
-            </p>
+        <div class="control-section">
+          <div class="control-head-row">
+            <span id="surface-control-label" class="control-label">Surface Finish</span>
+            <button id="open-theme-settings" class="studio-inline-link" type="button">
+              All 10 finishes &amp; eyedropper →
+            </button>
           </div>
+          <div
+            id="surface-track"
+            class="surface-track"
+            role="radiogroup"
+            aria-labelledby="surface-control-label"
+          ></div>
+        </div>
 
+        <div class="control-section">
+          <span id="presets-control-label" class="control-label">Curated Bar Presets</span>
           <div
             id="try-presets"
             class="try-presets"
             role="radiogroup"
-            aria-label="Visual style presets"
+            aria-labelledby="presets-control-label"
           ></div>
-
-          <div class="try-surface">
-            <div class="try-surface-head">
-              <span id="surface-control-label" class="control-label"
-                >Browser Theme &amp; Material</span
-              >
-              <button id="open-theme-settings" class="try-surface-link" type="button">
-                Eyedropper &amp; 10 themes →
-              </button>
-            </div>
-            <div
-              id="surface-track"
-              class="surface-track"
-              role="radiogroup"
-              aria-labelledby="surface-control-label"
-            ></div>
-          </div>
-
-          <div class="try-controls">
-            <div class="control-group">
-              <span id="depth-control-label" class="control-label">3D Depth</span>
-              <div
-                id="depth-track"
-                class="seg-track"
-                role="radiogroup"
-                aria-labelledby="depth-control-label"
-              ></div>
-            </div>
-            <div class="control-group">
-              <span id="motion-control-label" class="control-label">Motion</span>
-              <div
-                id="motion-track"
-                class="seg-track"
-                role="radiogroup"
-                aria-labelledby="motion-control-label"
-              ></div>
-            </div>
-          </div>
-        </section>
+        </div>
       </section>
 
-      <section class="gesture-grid" aria-label="Core gestures and shortcuts">
+      <section class="gesture-grid" aria-label="Core gestures and keyboard shortcuts">
         <article class="gesture-card">
           <div class="gesture-icon-well" aria-hidden="true">
             <svg
-              width="17"
-              height="17"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -154,16 +165,16 @@
           </div>
           <h3>Hover &amp; Pin</h3>
           <p>
-            Double-click empty bar space or the bottom grip strip to <strong>Pin</strong> the bar
-            open — double-click again to auto-hide.
+            Double-click empty bar space or press <kbd>Alt</kbd> + <kbd>Shift</kbd> +
+            <kbd>P</kbd> to <strong>Pin</strong> the bar open — repeat to auto-hide.
           </p>
         </article>
 
         <article class="gesture-card">
           <div class="gesture-icon-well" aria-hidden="true">
             <svg
-              width="17"
-              height="17"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -176,18 +187,18 @@
               <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
             </svg>
           </div>
-          <h3>Fuzzy Search</h3>
+          <h3>Toggle &amp; Fuzzy Search</h3>
           <p>
-            Press <kbd>/</kbd> while the bar is open for instant Rust/WASM fuzzy search across all
-            bookmarks, or <kbd>Alt</kbd> + <kbd>B</kbd> anytime.
+            Press <kbd>Alt</kbd> + <kbd>B</kbd> anytime to toggle Hover Bar, or <kbd>/</kbd> while
+            open for instant Rust/WASM fuzzy search across all bookmarks.
           </p>
         </article>
 
         <article class="gesture-card">
           <div class="gesture-icon-well" aria-hidden="true">
             <svg
-              width="17"
-              height="17"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"

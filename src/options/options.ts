@@ -5,8 +5,11 @@ import {
   CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
   EXTENSION_PROFILE_ICONS,
+  extractVisualStylePatch,
   formatTooltipUrl,
   isBookmarkUpdateNewer,
+  MAX_CUSTOM_PRESET_NAME_LEN,
+  MAX_CUSTOM_PRESETS,
   MAX_EXTENSION_PROFILES,
   MAX_PINNED_BAR_COUNT,
   MAX_PINNED_EXTENSIONS,
@@ -19,6 +22,7 @@ import {
   parseChromeThemeManifest,
   SIZE_PRESETS,
   sanitizeAccentHex,
+  sanitizeCustomPresets,
   sanitizeOptionalHex,
   sanitizeSettings,
 } from "../shared/defaults";
@@ -27,6 +31,7 @@ import {
   appendQueryHighlightedText,
   applyAccentTokensToElement,
   applyMenuAccentTokensToElement,
+  applyStudioThemeToDocument,
   applySurfaceTokensToElement,
   attachTactileTilt,
   clearNode,
@@ -35,6 +40,7 @@ import {
   deriveAccentTokens,
   deriveSurfaceThemeTokens,
   el,
+  folderIconShapes,
   isEyeDropperSupported,
   resolveEffectiveSurfaceTokens,
   sampleScreenHex,
@@ -55,24 +61,30 @@ import type {
   BookmarkNode,
   BrowserThemeColors,
   BrowserThemePresetId,
+  CustomStylePreset,
   ExtensionProfile,
   ExtensionProfileIcon,
   ExtensionProfileMode,
   ExtensionsStatePayload,
+  FolderIconStyle,
   FolderSummary,
+  FontWeightMode,
   ForceSyncBookmarksResult,
   InitStatePayload,
   InstalledExtensionInfo,
+  MenuItemDensity,
   NativeBridgePingResult,
   Settings,
   SettingsWithZoom,
   SiteRuleMode,
+  StudioThemeMode,
   UndoExtensionProfileResult,
 } from "../shared/types";
 import PREVIEW_LAYOUT_CSS from "./preview.shadow.css";
 
 const MAX_IMPORT_BYTES = 256 * 1024;
 const MAX_WORKSPACES = 12;
+const SYNC_STORAGE_BUDGET_BYTES = 8_192;
 
 type TabId = "appearance" | "behavior" | "bookmarks" | "workspaces" | "sites" | "backup";
 type ExtSubTabId = "general" | "pinned" | "profiles" | "bridge";
@@ -87,6 +99,198 @@ const TAB_ORDER: readonly TabId[] = [
   "sites",
   "backup",
 ];
+
+const HASH_TAB_ALIASES: Record<string, TabId> = {
+  folders: "workspaces",
+  advanced: "backup",
+};
+
+interface StudioThemeOption {
+  id: StudioThemeMode;
+  label: string;
+  tagline: string;
+  bg: string;
+  rail: string;
+  surface: string;
+  border: string;
+  muted: string;
+  accent: string;
+}
+
+const STUDIO_THEME_OPTIONS: readonly StudioThemeOption[] = [
+  {
+    id: "warm-obsidian",
+    label: "Warm Obsidian",
+    tagline: "Dark amber studio",
+    bg: "#141210",
+    rail: "#191613",
+    surface: "#1f1b18",
+    border: "#352e27",
+    muted: "#aba093",
+    accent: "#d49b54",
+  },
+  {
+    id: "warm-paper",
+    label: "Warm Paper",
+    tagline: "Editorial linen",
+    bg: "#f7f4ef",
+    rail: "#f0ebe3",
+    surface: "#ffffff",
+    border: "#ddd5c9",
+    muted: "#61584d",
+    accent: "#9e5f1b",
+  },
+  {
+    id: "architectural-dark",
+    label: "Architectural Dark",
+    tagline: "Graphite & cobalt",
+    bg: "#111316",
+    rail: "#16191d",
+    surface: "#1b1f25",
+    border: "#2e3540",
+    muted: "#99a3b2",
+    accent: "#4f8ff7",
+  },
+  {
+    id: "architectural-light",
+    label: "Architectural Light",
+    tagline: "Crisp neutral light",
+    bg: "#f6f7f9",
+    rail: "#eef0f4",
+    surface: "#ffffff",
+    border: "#d6dbe3",
+    muted: "#555f6e",
+    accent: "#1d5fd6",
+  },
+  {
+    id: "auto",
+    label: "Auto",
+    tagline: "Follow OS theme",
+    bg: "#141210",
+    rail: "#f0ebe3",
+    surface: "#ffffff",
+    border: "#685b4e",
+    muted: "#aba093",
+    accent: "#d49b54",
+  },
+];
+
+const FONT_WEIGHT_CSS_VALUES: Record<FontWeightMode, string> = {
+  normal: "400",
+  medium: "500",
+  semibold: "600",
+};
+
+const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
+  appearance: [
+    "studioTheme",
+    "visualStyle",
+    "themeMode",
+    "themeSurfaceMode",
+    "themePresetId",
+    "surfaceTexture",
+    "customBarHex",
+    "customMenuHex",
+    "customTextHex",
+    "matchDropdownTheme",
+    "barLayout",
+    "shadowPreset",
+    "shadowIntensityPct",
+    "depth3d",
+    "accentPreset",
+    "accentCustomHex",
+    "glassBlurPx",
+    "glassOpacityPct",
+    "glassTint",
+    "showHairlineBorder",
+    "barBorderWidthPx",
+    "floatingOffsetYPx",
+    "cornerRadiusPx",
+    "density",
+    "barAlignment",
+    "overflowMode",
+    "barHeightPx",
+    "barMaxWidthPct",
+    "barPaddingXPx",
+    "fontSizePx",
+    "fontWeight",
+    "iconSizePx",
+    "itemPaddingXPx",
+    "itemMaxWidthPx",
+    "itemGapPx",
+    "itemRadiusPx",
+    "showFavicons",
+    "folderIconStyle",
+  ],
+  behavior: [
+    "triggerMode",
+    "showMicroHandle",
+    "dwellMs",
+    "closeDelayMs",
+    "triggerZonePx",
+    "modifierKey",
+    "doubleClickPin",
+    "pinScope",
+    "globalPinned",
+    "suppressInFullscreen",
+    "motionStyle",
+    "animationMs",
+    "tooltipDelayMs",
+  ],
+  bookmarks: [
+    "defaultClickAction",
+    "autoHideOnBackgroundOpen",
+    "bulkOpenWarnThreshold",
+    "tooltipMode",
+    "quickBookmarkMode",
+    "frecencyRanking",
+    "menuItemDensity",
+    "menuMaxWidthPx",
+    "showSearchButton",
+    "showQuickBookmarkButton",
+    "showPinButton",
+    "showSettingsButton",
+    "showFolderBadges",
+    "showWorkspaceSwitcher",
+    "showExtensionsButton",
+    "extensionsExpandOnHover",
+    "extensionsCornerHover",
+    "extensionsViewMode",
+    "extensionsShowDisabled",
+    "extensionsSortMode",
+    "showPinnedExtensionsOnBar",
+    "pinnedBarMaxCount",
+    "extensionClickAction",
+    "nativeBridgeEnabled",
+  ],
+  workspaces: ["rootFolderId", "workspaceFolderIds"],
+  sites: ["siteRules"],
+  backup: [],
+};
+
+function computeScaledPreviewShadow(
+  preset: Settings["shadowPreset"],
+  isDark: boolean,
+  intensityPct: number,
+  isMenu: boolean,
+): string | null {
+  if (preset === "none" || intensityPct === 100) return null;
+  const k = Math.max(0.5, Math.min(1.5, intensityPct / 100));
+  const a = (base: number) => Math.min(0.85, Math.round(base * k * 1000) / 1000);
+  if (preset === "glow") {
+    const spread = Math.round((isMenu ? 22 : 16) * k);
+    return `0 2px ${Math.round(8 * k)}px rgba(0, 0, 0, ${a(isDark ? 0.36 : 0.14)}), 0 0 ${spread}px var(--hb-accent-glow)`;
+  }
+  const baseDark = isDark ? 1 : 0;
+  const mult = preset === "subtle" ? 0.65 : preset === "floating" ? 1.3 : 1.0;
+  const y1 = Math.round((isMenu ? 6 : 4) * mult * k);
+  const b1 = Math.round((isMenu ? 16 : 12) * mult * k);
+  const y2 = Math.round((isMenu ? 14 : 9) * mult * k);
+  const b2 = Math.round((isMenu ? 32 : 22) * mult * k);
+  const alpha1 = a((baseDark ? 0.42 : 0.1) * mult);
+  const alpha2 = a((baseDark ? 0.32 : 0.08) * mult);
+  return `0 1px 2px rgba(0, 0, 0, ${a(baseDark ? 0.36 : 0.06)}), 0 ${y1}px ${b1}px -2px rgba(0, 0, 0, ${alpha1}), 0 ${y2}px ${b2}px -4px rgba(0, 0, 0, ${alpha2})`;
+}
 
 const EXT_SUBTAB_ORDER: readonly ExtSubTabId[] = ["general", "pinned", "profiles", "bridge"];
 
@@ -488,18 +692,62 @@ function createPreviewFavicon(node: BookmarkNode): HTMLElement {
   return wrap;
 }
 
-function makeFolderSvg(size = 15): SVGSVGElement {
+function makeFolderSvg(size = 15, style: FolderIconStyle = "chrome"): SVGSVGElement {
+  return svgIcon(folderIconShapes(style), size);
+}
+
+function makeChevronDownSvg(size = 14): SVGSVGElement {
+  return svgIcon([{ tag: "polyline", attrs: { points: "6 9 12 15 18 9" } }], size);
+}
+
+function makeMotionCurveSvg(style: Settings["motionStyle"]): SVGSVGElement {
+  const path =
+    style === "spring"
+      ? "M 8 30 C 20 30, 26 4, 46 6 C 58 7, 64 10, 76 10"
+      : style === "smooth"
+        ? "M 8 30 C 26 30, 42 10, 76 10"
+        : style === "crisp"
+          ? "M 8 30 C 16 14, 24 10, 76 10"
+          : "M 8 30 L 42 30 L 42 10 L 76 10";
   return svgIcon(
     [
       {
+        tag: "line",
         attrs: {
-          d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
-          fill: "currentColor",
-          "fill-opacity": "0.14",
+          x1: "8",
+          y1: "30",
+          x2: "76",
+          y2: "30",
+          stroke: "currentColor",
+          "stroke-opacity": "0.18",
+          "stroke-width": "1",
+        },
+      },
+      {
+        tag: "line",
+        attrs: {
+          x1: "8",
+          y1: "10",
+          x2: "76",
+          y2: "10",
+          stroke: "currentColor",
+          "stroke-opacity": "0.18",
+          "stroke-width": "1",
+          "stroke-dasharray": "2 3",
+        },
+      },
+      {
+        attrs: {
+          d: path,
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "2.2",
         },
       },
     ],
-    size,
+    84,
+    "0 0 84 36",
+    "motion-curve-svg",
   );
 }
 
@@ -901,6 +1149,7 @@ interface LivePreviewController {
   setExtensionsState: (state: ExtensionsStatePayload | null) => void;
   setItems: (items: BookmarkNode[]) => void;
   flashTooltip: (s: Settings) => void;
+  toggleFolderMenu: () => void;
 }
 
 function createLivePreview(
@@ -1341,7 +1590,10 @@ function createLivePreview(
     }
     const isWarm =
       !previewTooltipEl.hidden || performance.now() - lastTooltipHideAt <= TOOLTIP_WARM_WINDOW_MS;
-    const delay = isWarm ? TOOLTIP_WARM_DELAY_MS : TOOLTIP_COLD_DELAY_MS;
+    const coldDelay = Number.isFinite(cur.tooltipDelayMs)
+      ? cur.tooltipDelayMs
+      : TOOLTIP_COLD_DELAY_MS;
+    const delay = isWarm ? TOOLTIP_WARM_DELAY_MS : coldDelay;
     tooltipShowTimer = window.setTimeout(() => {
       tooltipShowTimer = null;
       activeTooltipTarget = target;
@@ -1618,9 +1870,14 @@ function createLivePreview(
         dropdownMenu.appendChild(el("div", { className: "hb-menu-sep" }));
         continue;
       }
+      const activeFolderStyle = getCurrentSettings().folderIconStyle;
       const iconWrap =
         child.type === "folder"
-          ? el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, makeFolderSvg())
+          ? el(
+              "span",
+              { className: "hb-item-icon", dataset: { folder: "true" } },
+              makeFolderSvg(15, activeFolderStyle),
+            )
           : createPreviewFavicon(child);
 
       let hostSub = "";
@@ -1637,6 +1894,7 @@ function createLivePreview(
         {
           className: "hb-menu-item",
           type: "button",
+          dataset: { kind: child.type === "folder" ? "folder" : "bookmark" },
           attrs: { role: "menuitem" },
           on: { click: () => closePreviewMenu(true) },
         },
@@ -2260,7 +2518,11 @@ function createLivePreview(
             dataset: { kind: "folder", menuOpen: "false" },
             attrs: { "aria-haspopup": "menu", "aria-expanded": "false" },
           },
-          el("span", { className: "hb-item-icon", dataset: { folder: "true" } }, makeFolderSvg()),
+          el(
+            "span",
+            { className: "hb-item-icon", dataset: { folder: "true" } },
+            makeFolderSvg(15, getCurrentSettings().folderIconStyle),
+          ),
           el("span", { className: "hb-item-label", text: node.title || "Folder" }),
           badge,
         );
@@ -2412,10 +2674,10 @@ function createLivePreview(
 
   // Backdrop Switcher radiogroup (4 CSS-only options, zero purple)
   const backdropOpts: ReadonlyArray<readonly [PreviewBackdrop, string]> = [
-    ["light", "Light Page"],
-    ["dark", "Dark Page"],
-    ["mesh", "Soft Mesh"],
-    ["paper", "Warm Paper"],
+    ["light", "Light"],
+    ["dark", "Dark"],
+    ["mesh", "Photo"],
+    ["paper", "Paper"],
   ];
   const backdropBtns = new Map<PreviewBackdrop, HTMLButtonElement>();
   const setBackdrop = (next: PreviewBackdrop) => {
@@ -2657,6 +2919,34 @@ function createLivePreview(
     },
   });
 
+  const telemetryWcagEl = el("span", {
+    className: "telemetry-wcag",
+    text: "AAA 12.6:1",
+  });
+  const telemetrySpecEl = el("span", {
+    className: "telemetry-spec",
+    text: "Edge · 34px · 12px · r8",
+  });
+  const telemetryBudgetValEl = el("span", { text: "0 / 8,192 B" });
+  const telemetryBudgetFillEl = el("div", { className: "telemetry-budget-fill" });
+
+  const stageTelemetry = el(
+    "div",
+    { className: "stage-telemetry", attrs: { "aria-label": "Live preview telemetry" } },
+    el("div", { className: "stage-telemetry-row" }, telemetryWcagEl, telemetrySpecEl),
+    el(
+      "div",
+      { className: "telemetry-budget" },
+      el(
+        "div",
+        { className: "telemetry-budget-head" },
+        el("span", { text: "storage.sync budget" }),
+        telemetryBudgetValEl,
+      ),
+      el("div", { className: "telemetry-budget-track" }, telemetryBudgetFillEl),
+    ),
+  );
+
   const previewCard = el(
     "section",
     {
@@ -2685,12 +2975,15 @@ function createLivePreview(
       ),
     ),
     stageWrap,
+    stageTelemetry,
   );
   syncPreviewMenuOpenAttr = () => {
     const isOpen = openMenuKind !== "none" && !dropdownMenu.hidden;
     previewCard.dataset.menuOpen = isOpen ? "true" : "false";
     previewCard.dataset.menuKind = isOpen ? openMenuKind : "none";
   };
+
+  let lastFolderIconStyle: FolderIconStyle = getCurrentSettings().folderIconStyle;
 
   const update = (s: Settings) => {
     const surfaceTokens = resolveEffectiveSurfaceTokens(s, getBrowserTheme(), getPrefersDark());
@@ -2732,6 +3025,19 @@ function createLivePreview(
     previewRoot.dataset.align = s.barAlignment;
     previewRoot.dataset.overflowMode = s.overflowMode;
     previewRoot.dataset.motion = s.motionStyle === "off" || s.animationMs === 0 ? "off" : "on";
+    previewRoot.dataset.showFavicons = s.showFavicons ? "true" : "false";
+    previewRoot.dataset.menuDensity = s.menuItemDensity;
+
+    if (s.folderIconStyle !== lastFolderIconStyle) {
+      lastFolderIconStyle = s.folderIconStyle;
+      const folderIcons = previewRoot.querySelectorAll<HTMLElement>(
+        '.hb-item-icon[data-folder="true"]',
+      );
+      for (const iconEl of folderIcons) {
+        clearNode(iconEl);
+        iconEl.appendChild(makeFolderSvg(15, s.folderIconStyle));
+      }
+    }
 
     if (canUseHoverPill(s)) {
       itemsTrack.dataset.pillReady = "true";
@@ -2754,29 +3060,64 @@ function createLivePreview(
     previewRoot.dataset.hasHandle = showHandle ? "true" : "false";
     microHandle.hidden = !showHandle;
 
-    // Exact CSS custom property parity with HoverBarUI.applyAppearance()
+    // Exact CSS custom property parity with HoverBarUI.applyAppearance() + v2.0 tokens
     const bgAlpha = Math.max(0.55, Math.min(0.98, s.glassOpacityPct / 100));
     const menuAlpha = Math.min(0.98, Math.round((bgAlpha + 0.07) * 100) / 100);
     const fontSize = s.fontSizePx;
     const lineHeight = fontSize + 4;
     const subFontSize = Math.max(10, fontSize - 2);
+    const effectiveBorderW = s.showHairlineBorder ? s.barBorderWidthPx : 0;
 
     previewRoot.style.setProperty("--hb-blur", `${s.glassBlurPx}px`);
     previewRoot.style.setProperty("--hb-bg-alpha", String(bgAlpha));
     previewRoot.style.setProperty("--hb-menu-alpha", String(menuAlpha));
     previewRoot.style.setProperty("--hb-radius", `${s.cornerRadiusPx}px`);
-    previewRoot.style.setProperty("--hb-border-w", s.showHairlineBorder ? "1px" : "0px");
+    previewRoot.style.setProperty(
+      "--hb-item-radius",
+      `min(${s.itemRadiusPx}px, calc(var(--hb-item-h) * 0.5))`,
+    );
+    previewRoot.style.setProperty("--hb-border-w", `${effectiveBorderW}px`);
+    previewRoot.style.setProperty(
+      "--hb-dock-top",
+      s.barLayout === "floating" ? `${s.floatingOffsetYPx}px` : "0px",
+    );
     previewRoot.style.setProperty("--hb-height", `${s.barHeightPx}px`);
     previewRoot.style.setProperty("--hb-bar-max-w-pct", `${s.barMaxWidthPct}%`);
     previewRoot.style.setProperty("--hb-bar-pad-x", `${s.barPaddingXPx}px`);
     previewRoot.style.setProperty("--hb-font-size", `${fontSize}px`);
+    previewRoot.style.setProperty("--hb-font-weight", FONT_WEIGHT_CSS_VALUES[s.fontWeight]);
     previewRoot.style.setProperty("--hb-line-height", `${lineHeight}px`);
     previewRoot.style.setProperty("--hb-font-size-sub", `${subFontSize}px`);
     previewRoot.style.setProperty("--hb-icon-size", `${s.iconSizePx}px`);
     previewRoot.style.setProperty("--hb-item-pad-x", `${s.itemPaddingXPx}px`);
     previewRoot.style.setProperty("--hb-item-gap", `${s.itemGapPx}px`);
     previewRoot.style.setProperty("--hb-item-max-w-setting", `${s.itemMaxWidthPx}px`);
+    previewRoot.style.setProperty("--hb-menu-max-w", `${s.menuMaxWidthPx}px`);
     previewRoot.style.setProperty("--hb-anim", `${s.animationMs}ms`);
+
+    const customBarShadow = computeScaledPreviewShadow(
+      s.shadowPreset,
+      isDarkBar,
+      s.shadowIntensityPct,
+      false,
+    );
+    const customMenuShadow = computeScaledPreviewShadow(
+      s.shadowPreset,
+      surfaceTokens && s.matchDropdownTheme ? surfaceTokens.menuIsDark : isDarkBar,
+      s.shadowIntensityPct,
+      true,
+    );
+    if (customBarShadow) {
+      previewRoot.style.setProperty("--hb-shadow-bar", customBarShadow);
+    } else {
+      previewRoot.style.removeProperty("--hb-shadow-bar");
+    }
+    if (customMenuShadow) {
+      previewRoot.style.setProperty("--hb-shadow-menu", customMenuShadow);
+    } else {
+      previewRoot.style.removeProperty("--hb-shadow-menu");
+    }
+
     applyAccentTokensToElement(previewRoot, accentTokens, "--hb-");
     if (surfaceTokens && s.matchDropdownTheme) {
       const menuAccentTokens = deriveAccentTokens(
@@ -2870,6 +3211,25 @@ function createLivePreview(
             ? `Custom ${sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)}`
             : SHADOW_LABELS[s.shadowPreset];
     summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${themeTag}`;
+
+    // Stage Telemetry Strip: live WCAG contrast, active geometry summary, storage.sync byte budget
+    const telemetryTokens =
+      surfaceTokens ??
+      deriveSurfaceThemeTokens(isDarkBar ? "#292a2d" : "#ffffff", "", "", isDarkBar);
+    const barCr = s.visualStyle === "high-contrast" ? 21.0 : telemetryTokens.barTextContrast;
+    const wcagGrade = barCr >= 7.0 ? "AAA" : "AA";
+    telemetryWcagEl.textContent = `${wcagGrade} ${barCr.toFixed(1)}:1`;
+    telemetryWcagEl.title = `Bar text contrast ${barCr.toFixed(1)}:1 · Menu text ${telemetryTokens.menuTextContrast.toFixed(1)}:1`;
+
+    telemetrySpecEl.textContent = `${LAYOUT_LABELS[s.barLayout]} · ${s.barHeightPx}px · ${s.fontSizePx}px · r${s.itemRadiusPx}`;
+
+    const syncBytes = JSON.stringify(s).length;
+    const pct = Math.min(
+      100,
+      Math.max(2, Math.round((syncBytes / SYNC_STORAGE_BUDGET_BYTES) * 100)),
+    );
+    telemetryBudgetValEl.textContent = `${syncBytes.toLocaleString()} / 8,192 B`;
+    telemetryBudgetFillEl.style.width = `${pct}%`;
   };
 
   const setExtensionsState = (state: ExtensionsStatePayload | null) => {
@@ -2883,6 +3243,10 @@ function createLivePreview(
 
   const setItems = (nextItems: BookmarkNode[]) => {
     rebuildPreviewItems(nextItems, false);
+  };
+
+  const toggleFolderMenu = () => {
+    menuToggleBtn.click();
   };
 
   const flashTooltip = (s: Settings) => {
@@ -2924,6 +3288,7 @@ function createLivePreview(
     setExtensionsState,
     setItems,
     flashTooltip,
+    toggleFolderMenu,
   };
 }
 
@@ -3005,12 +3370,21 @@ async function initOptions(): Promise<void> {
     }
   };
 
+  let customPresets: CustomStylePreset[] = [];
+  let renderCustomLooksFn = () => {};
+
   try {
     const settingsRes = await sendBg<SettingsWithZoom>({ type: "GET_SETTINGS" });
     settings = sanitizeSettings(settingsRes.settings);
     initState = await sendBg<InitStatePayload>({ type: "GET_INIT_STATE", pageUrl: "" });
     currentBrowserTheme = settingsRes.browserTheme ?? initState.browserTheme ?? null;
     folders = await sendBg<FolderSummary[]>({ type: "GET_ALL_FOLDERS" });
+    try {
+      const rawCustom = await sendBg<CustomStylePreset[]>({ type: "GET_CUSTOM_PRESETS" });
+      customPresets = sanitizeCustomPresets(rawCustom);
+    } catch {
+      customPresets = [];
+    }
   } catch (err) {
     app.appendChild(
       el("div", {
@@ -3024,17 +3398,21 @@ async function initOptions(): Promise<void> {
     return;
   }
 
-  // Sync the Options UI's own accent tokens so the page reflects the user's chosen accent live
-  const syncPageAccent = (s: Settings) => {
-    const tokens = deriveAccentTokens(s.accentPreset, s.accentCustomHex, darkMedia.matches);
-    applyAccentTokensToElement(document.documentElement, tokens, "--");
+  // Apply the user's chosen Hover Bar v2.0 Settings Studio Theme immediately (Warm Obsidian default)
+  const syncStudioTheme = (s: Settings) => {
+    applyStudioThemeToDocument(s.studioTheme);
   };
-  syncPageAccent(settings);
+  syncStudioTheme(settings);
 
   // Zero-teardown sync registries
   const syncControlFns: Array<(s: Settings, force: boolean) => void> = [];
   const searchableRows: SearchableRow[] = [];
   const searchableCards: SearchableCardMeta[] = [];
+  const studioDrawers: Array<{
+    drawerEl: HTMLElement;
+    triggerBtn: HTMLButtonElement;
+    userOpen: boolean;
+  }> = [];
 
   let activeShortcutRecorderBtn: HTMLButtonElement | null = null;
 
@@ -3049,6 +3427,7 @@ async function initOptions(): Promise<void> {
 
   let syncAllControls = (_s: Settings, _force = false) => {};
   let syncSizePresetChips = (_s: Settings) => {};
+  let syncGeometryRulerFn = (_s: Settings) => {};
   let refreshExtensionPermissionState = async () => {};
   let focusExtensionsSection = (_animate = true, _subTab?: ExtSubTabId) => {};
   let syncBookmarkSyncBanner = () => {};
@@ -3103,7 +3482,11 @@ async function initOptions(): Promise<void> {
   };
 
   // Serialize patches so rapid interactions never clobber each other
-  const patch = (partial: Partial<Settings>, toastMsg = "Saved"): Promise<void> => {
+  const patch = (
+    partial: Partial<Settings>,
+    toastMsg = "Saved",
+    toastOpts?: { durationMs?: number; actionLabel?: string; onAction?: () => void },
+  ): Promise<void> => {
     settings = sanitizeSettings({ ...settings, ...partial });
     syncAllControls(settings, false);
 
@@ -3114,7 +3497,7 @@ async function initOptions(): Promise<void> {
         );
         lastLocalSettingsJson = JSON.stringify(settings);
         syncAllControls(settings, false);
-        flash(toastMsg);
+        flash(toastMsg, toastOpts);
       })
       .catch((err) => {
         flash(err instanceof Error ? err.message : "Could not save settings");
@@ -3122,7 +3505,7 @@ async function initOptions(): Promise<void> {
     return patchQueue;
   };
 
-  // Sync UI if settings, bookmarks, or browser theme change externally without tearing down focus/scroll
+  // Sync UI if settings, bookmarks, custom presets, or browser theme change externally
   chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
     if (sender.id !== chrome.runtime.id || !msg || typeof msg !== "object") return;
     const push = msg as BgPushEvent;
@@ -3132,6 +3515,7 @@ async function initOptions(): Promise<void> {
       const prevRootFolderId = settings.rootFolderId;
       if (localWriteInFlight > 0 || nextJson === lastLocalSettingsJson) {
         settings = next;
+        syncStudioTheme(settings);
         return;
       }
       settings = next;
@@ -3139,6 +3523,9 @@ async function initOptions(): Promise<void> {
       if (prevRootFolderId !== next.rootFolderId) {
         void refreshBookmarksState({ ignoreRevisionGuard: true });
       }
+    } else if (push.type === "CUSTOM_PRESETS_UPDATED") {
+      customPresets = sanitizeCustomPresets(push.presets);
+      renderCustomLooksFn();
     } else if (push.type === "BOOKMARKS_UPDATED") {
       if (
         !isBookmarkUpdateNewer(push.revision, push.swEpoch, lastBookmarkRevision, lastBookmarkEpoch)
@@ -3155,7 +3542,7 @@ async function initOptions(): Promise<void> {
   });
 
   darkMedia.addEventListener("change", () => {
-    syncPageAccent(settings);
+    syncStudioTheme(settings);
     preview.update(settings);
     syncAllControls(settings, false);
   });
@@ -3165,15 +3552,18 @@ async function initOptions(): Promise<void> {
   });
 
   // ============================================================================
-  // 1. Sidebar Shell (Brand, Search, 6 Tabs with Live Badges, Playground Footer)
+  // 1. Left Navigation Rail (Brand, Studio Theme Swatches, Search, 3 Groups × 6 Tabs)
   // ============================================================================
   const initialHash = window.location.hash.replace(/^#/, "");
   const initialExtSubTab = parseExtensionsHash(initialHash);
+  const aliasedInitial = HASH_TAB_ALIASES[initialHash];
   let activeTab: TabId = initialExtSubTab
     ? "bookmarks"
     : isTabId(initialHash)
       ? initialHash
-      : "appearance";
+      : aliasedInitial
+        ? aliasedInitial
+        : "appearance";
 
   const wsTabBadge = el("span", {
     className: "tab-badge",
@@ -3184,17 +3574,64 @@ async function initOptions(): Promise<void> {
     text: String(Object.keys(settings.siteRules).length),
   });
 
-  const tabDefinitions: ReadonlyArray<{ id: TabId; label: string; badge?: HTMLElement }> = [
-    { id: "appearance", label: "Appearance & Shadows" },
-    { id: "behavior", label: "Behavior & Triggers" },
+  const tabDefinitions: ReadonlyArray<{
+    id: TabId;
+    label: string;
+    group?: string;
+    badge?: HTMLElement;
+  }> = [
+    { id: "appearance", label: "Appearance", group: "STUDIO" },
+    { id: "behavior", label: "Behavior & Motion", group: "EXPERIENCE" },
     { id: "bookmarks", label: "Bookmarks & Actions" },
-    { id: "workspaces", label: "Workspaces & Folders", badge: wsTabBadge },
+    { id: "workspaces", label: "Folders & Workspaces", group: "WORKSPACE", badge: wsTabBadge },
     { id: "sites", label: "Per-Site Rules", badge: sitesTabBadge },
-    { id: "backup", label: "Backup & Shortcuts" },
+    { id: "backup", label: "Advanced & Backup" },
   ];
 
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   const tabPanels = new Map<TabId, HTMLElement>();
+
+  // Compact Studio Theme Swatch Switcher right in the left navigation rail
+  const railThemeSwatchBtns = new Map<StudioThemeMode, HTMLButtonElement>();
+  const railThemeSwatches = el("div", {
+    className: "studio-theme-swatches",
+    attrs: { role: "group", "aria-label": "Studio theme" },
+  });
+
+  for (const themeOpt of STUDIO_THEME_OPTIONS) {
+    const btn = el("button", {
+      className: "studio-theme-swatch",
+      type: "button",
+      title: `${themeOpt.label} — ${themeOpt.tagline}`,
+      attrs: {
+        "data-studio-theme-choice": themeOpt.id,
+        "aria-label": `Studio theme: ${themeOpt.label}`,
+        "aria-pressed": settings.studioTheme === themeOpt.id ? "true" : "false",
+      },
+      on: {
+        click: () => {
+          void patch({ studioTheme: themeOpt.id }, `Studio theme: ${themeOpt.label}`);
+        },
+      },
+    });
+    btn.style.setProperty("--swatch-bg", themeOpt.bg);
+    btn.style.setProperty("--swatch-accent", themeOpt.accent);
+    railThemeSwatchBtns.set(themeOpt.id, btn);
+    railThemeSwatches.appendChild(btn);
+  }
+
+  syncControlFns.push((s) => {
+    for (const [mode, btn] of railThemeSwatchBtns) {
+      btn.setAttribute("aria-pressed", s.studioTheme === mode ? "true" : "false");
+    }
+  });
+
+  const railThemeBar = el(
+    "div",
+    { className: "studio-theme-bar" },
+    el("span", { className: "studio-theme-bar-label", text: "Studio" }),
+    railThemeSwatches,
+  );
 
   const searchInput = el("input", {
     className: "sidebar-search",
@@ -3314,10 +3751,24 @@ async function initOptions(): Promise<void> {
       focusExtensionsSection(true, extSubTab);
     } else if (isTabId(hash) && hash !== activeTab) {
       setActiveTab(hash, false, true);
+    } else {
+      const aliased = HASH_TAB_ALIASES[hash];
+      if (aliased && aliased !== activeTab) {
+        setActiveTab(aliased, false, true);
+      }
     }
   });
 
   for (const def of tabDefinitions) {
+    if (def.group) {
+      tabList.appendChild(
+        el("div", {
+          className: "rail-group-label",
+          text: def.group,
+          attrs: { role: "presentation" },
+        }),
+      );
+    }
     const selected = def.id === activeTab;
     const btn = el(
       "button",
@@ -3376,6 +3827,9 @@ async function initOptions(): Promise<void> {
     tabList.appendChild(btn);
   }
 
+  const manifestVer = chrome.runtime.getManifest().version;
+  const shortVer = manifestVer.split(".").slice(0, 2).join(".");
+
   const sidebar = el(
     "aside",
     { className: "sidebar", attrs: { "aria-label": "Settings navigation" } },
@@ -3388,22 +3842,24 @@ async function initOptions(): Promise<void> {
         el("h1", { text: "Hover Bar" }),
         el("span", {
           className: "version-chip",
-          text: `v${chrome.runtime.getManifest().version}`,
+          text: `v${shortVer}`,
+          title: `Hover Bar v${manifestVer}`,
         }),
       ),
-      el("p", { className: "brand-sub", text: "OnHover Bookmarks Bar" }),
-      el(
-        "span",
-        { className: "pill" },
-        el("span", { className: "pill-dot", attrs: { "aria-hidden": "true" } }),
-        initState.wasmActive ? "Rust/WASM Background Engine Active" : "TS Fallback Engine Active",
-      ),
+      el("p", { className: "brand-sub", text: "Settings Studio" }),
+      railThemeBar,
     ),
     searchWrap,
     tabList,
     el(
       "div",
       { className: "sidebar-footer" },
+      el(
+        "div",
+        { className: "pill" },
+        el("span", { className: "pill-dot", attrs: { "aria-hidden": "true" } }),
+        initState.wasmActive ? "Rust/WASM Background Engine Active" : "TS Fallback Engine Active",
+      ),
       el("p", {
         className: "sidebar-hint",
         text: "Press Ctrl+Shift+B (Cmd+Shift+B on Mac) to hide Chrome's native bar.",
@@ -3427,10 +3883,125 @@ async function initOptions(): Promise<void> {
   );
 
   // ============================================================================
-  // 2. Reusable Zero-Teardown Control Builders
+  // 2. Reusable Zero-Teardown Studio & Control Builders
   // ============================================================================
   const registerCard = (panelId: TabId, cardEl: HTMLElement, staticKeywords = "") => {
     searchableCards.push({ panelId, cardEl, staticKeywords: staticKeywords.toLowerCase() });
+  };
+
+  const countSectionModifications = (tabId: TabId, s: Settings): number => {
+    const keys = SECTION_RESET_KEYS[tabId];
+    let diff = 0;
+    for (const key of keys) {
+      if (JSON.stringify(s[key]) !== JSON.stringify(DEFAULT_SETTINGS[key])) {
+        diff++;
+      }
+    }
+    return diff;
+  };
+
+  const makeStudioPageHeader = (tabId: TabId, title: string, subtitle: string): HTMLElement => {
+    const keys = SECTION_RESET_KEYS[tabId];
+    const modPill = el("span", {
+      className: "studio-mod-pill",
+      dataset: { modified: "false" },
+      text: "Defaults",
+    });
+    const resetSectionBtn = el("button", {
+      className: "btn btn-sm studio-reset-section-btn",
+      type: "button",
+      text: "Reset Section",
+      on: {
+        click: () => {
+          if (keys.length === 0) return;
+          const prevSnapshot: Partial<Settings> = {};
+          const resetPatch: Partial<Settings> = {};
+          for (const key of keys) {
+            (prevSnapshot as Record<string, unknown>)[key] = settings[key];
+            (resetPatch as Record<string, unknown>)[key] = DEFAULT_SETTINGS[key];
+          }
+          void patch(resetPatch, `Reset ${title} to defaults`, {
+            durationMs: 4500,
+            actionLabel: "Undo",
+            onAction: () => {
+              void patch(prevSnapshot, `Restored ${title} settings`);
+            },
+          });
+        },
+      },
+    }) as HTMLButtonElement;
+
+    const actionsWrap =
+      keys.length > 0
+        ? el("div", { className: "studio-page-actions" }, modPill, resetSectionBtn)
+        : null;
+
+    if (keys.length > 0) {
+      syncControlFns.push((s) => {
+        const count = countSectionModifications(tabId, s);
+        modPill.dataset.modified = count > 0 ? "true" : "false";
+        modPill.textContent = count === 0 ? "All defaults" : `${count} modified`;
+        resetSectionBtn.disabled = count === 0;
+      });
+    }
+
+    return el(
+      "header",
+      { className: "studio-page-header" },
+      el(
+        "div",
+        { className: "studio-page-heading" },
+        el("h2", { className: "studio-page-title", text: title }),
+        el("p", { className: "studio-page-sub", text: subtitle }),
+      ),
+      actionsWrap,
+    );
+  };
+
+  const makeDisclosureDrawer = (
+    title: string,
+    metaText: string,
+    defaultOpen = false,
+  ): { drawerEl: HTMLElement; innerEl: HTMLElement } => {
+    const bodyId = `hb-drawer-${++controlCounter}`;
+    const innerEl = el("div", { className: "studio-drawer-inner" });
+    const drawerEl = el("div", {
+      className: "studio-drawer",
+      dataset: { open: defaultOpen ? "true" : "false" },
+    });
+    const entry = {
+      drawerEl,
+      triggerBtn: el(
+        "button",
+        {
+          className: "studio-drawer-trigger",
+          type: "button",
+          attrs: {
+            "aria-expanded": defaultOpen ? "true" : "false",
+            "aria-controls": bodyId,
+          },
+        },
+        el("span", { text: title }),
+        el(
+          "span",
+          { className: "studio-drawer-meta" },
+          el("span", { text: metaText }),
+          el("span", { className: "studio-drawer-chevron" }, makeChevronDownSvg(14)),
+        ),
+      ) as HTMLButtonElement,
+      userOpen: defaultOpen,
+    };
+
+    entry.triggerBtn.addEventListener("click", () => {
+      entry.userOpen = !entry.userOpen;
+      drawerEl.dataset.open = entry.userOpen ? "true" : "false";
+      entry.triggerBtn.setAttribute("aria-expanded", entry.userOpen ? "true" : "false");
+    });
+
+    drawerEl.appendChild(entry.triggerBtn);
+    drawerEl.appendChild(el("div", { className: "studio-drawer-body", id: bodyId }, innerEl));
+    studioDrawers.push(entry);
+    return { drawerEl, innerEl };
   };
 
   const makeSelectRow = <K extends keyof Settings>(
@@ -3740,6 +4311,7 @@ async function initOptions(): Promise<void> {
       preview.update(draft);
       syncPresetCards(draft);
       syncSizePresetChips(draft);
+      syncGeometryRulerFn(draft);
     });
 
     // Commit persisted setting on `change`
@@ -3803,6 +4375,13 @@ async function initOptions(): Promise<void> {
     attrs: { role: "tabpanel", "aria-labelledby": "tab-appearance" },
   });
   tabPanels.set("appearance", appearancePanel);
+  appearancePanel.appendChild(
+    makeStudioPageHeader(
+      "appearance",
+      "Appearance",
+      "Curate surface materials, saved looks, typography, and tactile geometry.",
+    ),
+  );
 
   // 3A. 6 Curated 1-Click Tactile Visual Presets (3x2 Desktop Grid)
   const presetCardBtns = new Map<string, HTMLButtonElement>();
@@ -3897,24 +4476,341 @@ async function initOptions(): Promise<void> {
     presetGrid.appendChild(btn);
   }
 
+  // 3A-1. Saved Custom Looks Shelf (GET_CUSTOM_PRESETS / SAVE_CUSTOM_PRESET / DELETE_CUSTOM_PRESET)
+  const customLookNameInput = el("input", {
+    id: "hb-custom-look-name",
+    type: "text",
+    attrs: {
+      maxlength: String(MAX_CUSTOM_PRESET_NAME_LEN),
+      placeholder: "Name your current look…",
+      "aria-label": "Custom look name",
+      autocomplete: "off",
+    },
+  }) as HTMLInputElement;
+
+  const customLooksCountEl = el("span", {
+    className: "card-sub",
+    text: `0 / ${MAX_CUSTOM_PRESETS} saved`,
+  });
+
+  const customLooksListEl = el("div", {
+    className: "custom-looks-list",
+    id: "hb-custom-looks-list",
+  });
+
+  let customLookBusy = false;
+  const saveCustomLookBtn = el("button", {
+    className: "btn btn-primary btn-sm",
+    id: "hb-save-custom-look-btn",
+    type: "button",
+    text: "Save Current Look",
+  }) as HTMLButtonElement;
+
+  const resolveLookPreviewDots = (lookPatch: Partial<Settings>): [string, string] => {
+    let surfaceHex = "#d2d6dc";
+    if (lookPatch.themeSurfaceMode === "preset" && lookPatch.themePresetId) {
+      surfaceHex = BROWSER_THEME_PRESET_MAP.get(lookPatch.themePresetId)?.barHex ?? surfaceHex;
+    } else if (lookPatch.themeSurfaceMode === "custom" && lookPatch.customBarHex) {
+      surfaceHex = sanitizeAccentHex(lookPatch.customBarHex, surfaceHex);
+    } else if (lookPatch.themeMode === "dark") {
+      surfaceHex = "#292a2d";
+    } else if (lookPatch.themeMode === "light") {
+      surfaceHex = "#f1f3f4";
+    }
+    const accentOpt = ACCENT_PRESET_OPTIONS.find((opt) => opt.id === lookPatch.accentPreset);
+    const accentHex =
+      lookPatch.accentPreset === "custom"
+        ? sanitizeAccentHex(lookPatch.accentCustomHex, "#1a73e8")
+        : (accentOpt?.swatchHex ?? "#1a73e8");
+    return [surfaceHex, accentHex];
+  };
+
+  const renderCustomLooks = () => {
+    clearNode(customLooksListEl);
+    customLooksCountEl.textContent = `${customPresets.length} / ${MAX_CUSTOM_PRESETS} saved`;
+    if (customPresets.length === 0) {
+      customLooksListEl.appendChild(
+        el("span", {
+          className: "row-desc",
+          text: "No saved custom looks yet. Tune any style below and save a reusable snapshot.",
+        }),
+      );
+      return;
+    }
+
+    for (const look of customPresets) {
+      const [surfaceHex, accentHex] = resolveLookPreviewDots(look.patch);
+      const surfaceDot = el("span", { className: "custom-look-dot" });
+      surfaceDot.style.setProperty("--look-dot", surfaceHex);
+      const accentDot = el("span", { className: "custom-look-dot" });
+      accentDot.style.setProperty("--look-dot", accentHex);
+
+      const applyBtn = el(
+        "button",
+        {
+          className: "custom-look-apply",
+          type: "button",
+          title: `Apply "${look.name}"`,
+          on: {
+            click: () => {
+              void patch(look.patch, `Applied "${look.name}"`);
+            },
+          },
+        },
+        el(
+          "span",
+          { className: "custom-look-dots", attrs: { "aria-hidden": "true" } },
+          surfaceDot,
+          accentDot,
+        ),
+        el("span", { text: look.name }),
+      );
+
+      const deleteBtn = el(
+        "button",
+        {
+          className: "custom-look-delete",
+          type: "button",
+          title: `Delete "${look.name}"`,
+          attrs: { "aria-label": `Delete saved look ${look.name}` },
+          on: {
+            click: async () => {
+              try {
+                const updated = await sendBg<CustomStylePreset[]>({
+                  type: "DELETE_CUSTOM_PRESET",
+                  id: look.id,
+                });
+                customPresets = sanitizeCustomPresets(updated);
+                renderCustomLooks();
+                flash(`Deleted "${look.name}"`);
+              } catch (err) {
+                flash(err instanceof Error ? err.message : "Could not delete saved look");
+              }
+            },
+          },
+        },
+        makeCloseSvg(11),
+      );
+
+      customLooksListEl.appendChild(
+        el(
+          "div",
+          {
+            className: "custom-look-chip",
+            attrs: { "data-custom-look-id": look.id },
+          },
+          applyBtn,
+          deleteBtn,
+        ),
+      );
+    }
+  };
+  renderCustomLooksFn = renderCustomLooks;
+
+  const handleSaveCustomLook = async () => {
+    if (customLookBusy) return;
+    const trimmed = customLookNameInput.value.trim().slice(0, MAX_CUSTOM_PRESET_NAME_LEN);
+    if (!trimmed) {
+      flash("Enter a name for your custom look");
+      customLookNameInput.focus();
+      return;
+    }
+    customLookBusy = true;
+    saveCustomLookBtn.disabled = true;
+    try {
+      const updated = await sendBg<CustomStylePreset[]>({
+        type: "SAVE_CUSTOM_PRESET",
+        preset: {
+          name: trimmed,
+          patch: extractVisualStylePatch(settings),
+        },
+      });
+      customPresets = sanitizeCustomPresets(updated);
+      customLookNameInput.value = "";
+      renderCustomLooks();
+      flash(`Saved look "${trimmed}"`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Could not save custom look");
+    } finally {
+      customLookBusy = false;
+      saveCustomLookBtn.disabled = false;
+    }
+  };
+
+  saveCustomLookBtn.addEventListener("click", () => {
+    void handleSaveCustomLook();
+  });
+  customLookNameInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      void handleSaveCustomLook();
+    }
+  });
+  renderCustomLooks();
+
+  const customLooksShelf = el(
+    "div",
+    { className: "custom-looks-shelf" },
+    el(
+      "div",
+      { className: "custom-looks-head" },
+      el("span", { className: "custom-looks-title", text: "Saved Custom Looks" }),
+      customLooksCountEl,
+    ),
+    el("div", { className: "custom-looks-save-bar" }, customLookNameInput, saveCustomLookBtn),
+    customLooksListEl,
+  );
+
   const presetsCard = el(
     "section",
     { className: "card" },
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Curated Visual Presets" }),
-      el("span", { className: "card-sub", text: "One-click polished looks" }),
+      el("h2", { text: "Curated Visual Presets & Saved Looks" }),
+      el("span", { className: "card-sub", text: "One-click looks + personal snapshots" }),
     ),
     presetGrid,
+    customLooksShelf,
   );
   registerCard(
     "appearance",
     presetsCard,
-    `curated presets ${CURATED_VISUAL_PRESETS.map((p) => `${p.name} ${p.tagline} ${DEPTH_STAGE_LABELS[p.patch.depth3d]} ${MOTION_STAGE_LABELS[p.patch.motionStyle]}`).join(" ")}`,
+    `curated presets saved custom looks snapshot ${CURATED_VISUAL_PRESETS.map((p) => `${p.name} ${p.tagline} ${DEPTH_STAGE_LABELS[p.patch.depth3d]} ${MOTION_STAGE_LABELS[p.patch.motionStyle]}`).join(" ")}`,
   );
   syncControlFns.push((s) => syncPresetCards(s));
   appearancePanel.appendChild(presetsCard);
+
+  // 3A-1b. Settings Studio Theme Visual Card Picker (5 Editorial Themes)
+  const studioThemeLabelId = `hb-studio-theme-${++controlCounter}`;
+  const studioThemeLabel = el("span", {
+    id: studioThemeLabelId,
+    className: "row-label",
+    text: "Settings Studio Theme",
+  });
+  const studioThemeDesc = el("span", {
+    className: "row-desc",
+    text: "Choose the visual atmosphere of this Settings Studio (independent of the Hover Bar theme).",
+  });
+  const studioThemeGrid = el("div", {
+    className: "studio-theme-grid",
+    attrs: { role: "radiogroup", "aria-labelledby": studioThemeLabelId },
+  });
+  const studioThemeCardBtns = new Map<StudioThemeMode, HTMLButtonElement>();
+
+  for (let i = 0; i < STUDIO_THEME_OPTIONS.length; i++) {
+    const opt = STUDIO_THEME_OPTIONS[i];
+    if (!opt) continue;
+    const mini = el(
+      "div",
+      { className: "studio-theme-mini", attrs: { "aria-hidden": "true" } },
+      el(
+        "div",
+        { className: "studio-theme-mini-rail" },
+        el("span", { className: "studio-theme-mini-line studio-theme-mini-line-accent" }),
+        el("span", { className: "studio-theme-mini-line" }),
+        el("span", { className: "studio-theme-mini-line" }),
+      ),
+      el(
+        "div",
+        { className: "studio-theme-mini-canvas" },
+        el("span", { className: "studio-theme-mini-card" }),
+        el("span", { className: "studio-theme-mini-card" }),
+      ),
+    );
+    mini.style.setProperty("--mini-bg", opt.bg);
+    mini.style.setProperty("--mini-rail", opt.rail);
+    mini.style.setProperty("--mini-surface", opt.surface);
+    mini.style.setProperty("--mini-border", opt.border);
+    mini.style.setProperty("--mini-muted", opt.muted);
+    mini.style.setProperty("--mini-accent", opt.accent);
+
+    const cardBtn = el(
+      "button",
+      {
+        className: "studio-theme-card",
+        type: "button",
+        attrs: {
+          role: "radio",
+          "data-studio-theme-card": opt.id,
+          "aria-checked": settings.studioTheme === opt.id ? "true" : "false",
+          tabindex: settings.studioTheme === opt.id ? "0" : "-1",
+        },
+        on: {
+          click: () => {
+            void patch({ studioTheme: opt.id }, `Studio theme: ${opt.label}`);
+          },
+        },
+      },
+      mini,
+      el("span", { className: "studio-theme-card-name", text: opt.label }),
+      el("span", { className: "studio-theme-card-tag", text: opt.tagline }),
+    );
+    cardBtn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % STUDIO_THEME_OPTIONS.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + STUDIO_THEME_OPTIONS.length) % STUDIO_THEME_OPTIONS.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = STUDIO_THEME_OPTIONS.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = STUDIO_THEME_OPTIONS[nextIdx];
+        if (nextOpt) {
+          void patch({ studioTheme: nextOpt.id }, `Studio theme: ${nextOpt.label}`);
+          studioThemeCardBtns.get(nextOpt.id)?.focus();
+        }
+      }
+    });
+    studioThemeCardBtns.set(opt.id, cardBtn);
+    studioThemeGrid.appendChild(cardBtn);
+  }
+
+  const studioThemeCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Studio Atmosphere" }),
+      el("span", { className: "card-sub", text: "5 curated editor themes" }),
+    ),
+  );
+  const studioThemeRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, studioThemeLabel, studioThemeDesc),
+    studioThemeGrid,
+  );
+  studioThemeCard.appendChild(studioThemeRow);
+  registerCard(
+    "appearance",
+    studioThemeCard,
+    "studio theme warm obsidian warm paper architectural dark light auto atmosphere",
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: studioThemeCard,
+    rowEl: studioThemeRow,
+    labelEl: studioThemeLabel,
+    originalLabel: "Settings Studio Theme",
+    descEl: studioThemeDesc,
+    originalDesc:
+      "Choose the visual atmosphere of this Settings Studio (independent of the Hover Bar theme).",
+    keywords: "studio theme warm obsidian paper architectural dark light auto palette",
+  });
+  syncControlFns.push((s) => {
+    for (const [mode, btn] of studioThemeCardBtns) {
+      const active = s.studioTheme === mode;
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+      btn.tabIndex = active ? 0 : -1;
+    }
+  });
+  appearancePanel.appendChild(studioThemeCard);
 
   // 3A-2. Match Browser Theme & Surface Material Card (v1.4 Studio)
   const themeMatchCard = el(
@@ -4822,7 +5718,6 @@ async function initOptions(): Promise<void> {
       btn.setAttribute("aria-checked", "false");
     }
     const draft: Settings = { ...settings, accentPreset: "custom", accentCustomHex: hex };
-    syncPageAccent(draft);
     preview.update(draft);
     updateContrastBadge("custom", hex, draft);
   });
@@ -4853,7 +5748,6 @@ async function initOptions(): Promise<void> {
     if (valid) {
       colorInput.value = valid;
       const draft: Settings = { ...settings, accentPreset: "custom", accentCustomHex: valid };
-      syncPageAccent(draft);
       preview.update(draft);
       updateContrastBadge("custom", valid, draft);
     }
@@ -4960,17 +5854,147 @@ async function initOptions(): Promise<void> {
       { keywords: "frosted glass tint sheen accent", isDimmed: notGlass },
     ),
   );
-  accentGlassCard.appendChild(
-    makeToggleRow(
+  // Border Thickness (0px / 1px / 2px) cleanly synchronized with showHairlineBorder
+  const borderWidthLabelId = `hb-border-width-${++controlCounter}`;
+  const borderWidthLabel = el("span", {
+    id: borderWidthLabelId,
+    className: "row-label",
+    text: "Border Thickness",
+  });
+  const borderWidthDesc = el("span", {
+    className: "row-desc",
+    text: "Control the hairline edge stroke around the bar and dropdown menus.",
+  });
+  const borderWidthTrack = el("div", {
+    className: "seg-track",
+    attrs: { role: "radiogroup", "aria-labelledby": borderWidthLabelId },
+  });
+  const borderWidthOpts: ReadonlyArray<readonly [number, string]> = [
+    [0, "None (0px)"],
+    [1, "Hairline (1px)"],
+    [2, "Bold (2px)"],
+  ];
+  const borderWidthBtns = new Map<number, HTMLButtonElement>();
+  const applyBorderWidth = (w: number) => {
+    void patch(
+      { barBorderWidthPx: w, showHairlineBorder: w > 0 },
+      w === 0 ? "Bar border hidden" : `Border thickness set to ${w}px`,
+    );
+  };
+  for (let i = 0; i < borderWidthOpts.length; i++) {
+    const opt = borderWidthOpts[i];
+    if (!opt) continue;
+    const [val, text] = opt;
+    const btn = el("button", {
+      className: "seg-option",
+      type: "button",
+      text,
+      attrs: {
+        role: "radio",
+        "aria-checked":
+          (settings.showHairlineBorder ? settings.barBorderWidthPx : 0) === val ? "true" : "false",
+        tabindex:
+          (settings.showHairlineBorder ? settings.barBorderWidthPx : 0) === val ? "0" : "-1",
+      },
+      on: { click: () => applyBorderWidth(val) },
+    });
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % borderWidthOpts.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + borderWidthOpts.length) % borderWidthOpts.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = borderWidthOpts.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = borderWidthOpts[nextIdx];
+        if (nextOpt) {
+          applyBorderWidth(nextOpt[0]);
+          borderWidthBtns.get(nextOpt[0])?.focus();
+        }
+      }
+    });
+    borderWidthBtns.set(val, btn);
+    borderWidthTrack.appendChild(btn);
+  }
+  const borderWidthRow = el(
+    "div",
+    { className: "row" },
+    el("div", { className: "row-info" }, borderWidthLabel, borderWidthDesc),
+    borderWidthTrack,
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: accentGlassCard,
+    rowEl: borderWidthRow,
+    labelEl: borderWidthLabel,
+    originalLabel: "Border Thickness",
+    descEl: borderWidthDesc,
+    originalDesc: "Control the hairline edge stroke around the bar and dropdown menus.",
+    keywords: "border width thickness hairline stroke 0px 1px 2px bold none outline",
+  });
+  syncControlFns.push((s) => {
+    const effW = s.showHairlineBorder ? s.barBorderWidthPx : 0;
+    for (const [val, btn] of borderWidthBtns) {
+      const checked = effW === val;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+  });
+  accentGlassCard.appendChild(borderWidthRow);
+
+  const depthFineDrawer = makeDisclosureDrawer(
+    "Fine-Tune Float Offset, Shadows & Corners",
+    "Offset · Intensity · Radius · Hairline",
+    false,
+  );
+  depthFineDrawer.innerEl.appendChild(
+    makeRangeRow(
       "appearance",
       accentGlassCard,
-      "Show Hairline Border",
-      "Draw a crisp 1px edge border around the bar for clean separation.",
-      "showHairlineBorder",
-      { keywords: "hairline border outline edge" },
+      "Floating Top Offset",
+      "Vertical gap between the browser edge and the bar in Floating Pill layout.",
+      "floatingOffsetYPx",
+      4,
+      24,
+      1,
+      "px",
+      {
+        keywords: "floating offset top margin gap y distance dock pill",
+        isDimmed: (s) => s.barLayout !== "floating",
+        dynamicDesc: (s) =>
+          s.barLayout !== "floating"
+            ? "Switch Bar Layout to Floating Pill to adjust top offset."
+            : "Vertical gap between the browser edge and the bar in Floating Pill layout.",
+      },
     ),
   );
-  accentGlassCard.appendChild(
+  depthFineDrawer.innerEl.appendChild(
+    makeRangeRow(
+      "appearance",
+      accentGlassCard,
+      "Shadow Intensity",
+      "Scale elevation shadow softness or depth from 50% (whisper) to 150% (dramatic).",
+      "shadowIntensityPct",
+      50,
+      150,
+      5,
+      "%",
+      {
+        keywords: "shadow intensity strength opacity depth elevation drop shadow",
+        isDimmed: (s) => s.shadowPreset === "none",
+        dynamicDesc: (s) =>
+          s.shadowPreset === "none"
+            ? "Select a Drop Shadow Preset above to tune shadow intensity."
+            : "Scale elevation shadow softness or depth from 50% (whisper) to 150% (dramatic).",
+      },
+    ),
+  );
+  depthFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       accentGlassCard,
@@ -4984,6 +6008,26 @@ async function initOptions(): Promise<void> {
       { keywords: "rounded corners border radius pill" },
     ),
   );
+  depthFineDrawer.innerEl.appendChild(
+    makeToggleRow(
+      "appearance",
+      accentGlassCard,
+      "Show Hairline Border",
+      "Draw a crisp edge border around the bar for clean separation.",
+      "showHairlineBorder",
+      {
+        keywords: "hairline border outline edge",
+        onBeforeChange: (nextChecked) => {
+          void patch({
+            showHairlineBorder: nextChecked,
+            barBorderWidthPx: nextChecked ? Math.max(1, settings.barBorderWidthPx) : 0,
+          });
+          return true;
+        },
+      },
+    ),
+  );
+  accentGlassCard.appendChild(depthFineDrawer.drawerEl);
   appearancePanel.appendChild(accentGlassCard);
 
   // 3D. Bookmark Bar & Item Sizing Card (v1.4 Complete Sizing & Spacing Studio)
@@ -5096,6 +6140,240 @@ async function initOptions(): Promise<void> {
   syncControlFns.push((s) => syncSizePresetChips(s));
   sizingCard.appendChild(sizePresetsRow);
 
+  // Live Visual Geometry Ruler (real-time proportion diagram)
+  const rulerHeightGuide = el("div", {
+    className: "geometry-ruler-height-guide",
+    text: `${settings.barHeightPx}px`,
+  });
+  const rulerBarMock = el(
+    "div",
+    { className: "geometry-ruler-bar", attrs: { "aria-hidden": "true" } },
+    el(
+      "span",
+      { className: "geometry-ruler-pill" },
+      el("span", { className: "geometry-ruler-icon" }),
+      el("span", { text: "GitHub" }),
+    ),
+    el(
+      "span",
+      { className: "geometry-ruler-pill" },
+      el("span", { className: "geometry-ruler-icon" }),
+      el("span", { text: "Design" }),
+    ),
+  );
+  const rulerSpecH = el("span", {
+    className: "geometry-spec-v",
+    text: `${settings.barHeightPx}px`,
+  });
+  const rulerSpecR = el("span", {
+    className: "geometry-spec-v",
+    text: `${settings.itemRadiusPx}px`,
+  });
+  const rulerSpecFi = el("span", {
+    className: "geometry-spec-v",
+    text: `${settings.fontSizePx} / ${settings.iconSizePx}px`,
+  });
+  const rulerSpecGap = el("span", {
+    className: "geometry-spec-v",
+    text: `${settings.itemGapPx}px`,
+  });
+  const geometryRuler = el(
+    "div",
+    { className: "geometry-ruler", attrs: { "aria-label": "Live bar geometry proportions" } },
+    el(
+      "div",
+      { className: "geometry-ruler-head" },
+      el("span", { className: "geometry-ruler-title", text: "Live Geometry Proportions" }),
+    ),
+    el("div", { className: "geometry-ruler-canvas" }, rulerHeightGuide, rulerBarMock),
+    el(
+      "div",
+      { className: "geometry-ruler-specs" },
+      el(
+        "div",
+        { className: "geometry-spec-cell" },
+        el("span", { className: "geometry-spec-k", text: "Bar Height" }),
+        rulerSpecH,
+      ),
+      el(
+        "div",
+        { className: "geometry-spec-cell" },
+        el("span", { className: "geometry-spec-k", text: "Pill Radius" }),
+        rulerSpecR,
+      ),
+      el(
+        "div",
+        { className: "geometry-spec-cell" },
+        el("span", { className: "geometry-spec-k", text: "Font / Icon" }),
+        rulerSpecFi,
+      ),
+      el(
+        "div",
+        { className: "geometry-spec-cell" },
+        el("span", { className: "geometry-spec-k", text: "Item Gap" }),
+        rulerSpecGap,
+      ),
+    ),
+  );
+  syncGeometryRulerFn = (s: Settings) => {
+    const h = Math.max(24, Math.min(56, s.barHeightPx));
+    geometryRuler.style.setProperty("--ruler-bar-h", `${h}px`);
+    geometryRuler.style.setProperty("--ruler-item-r", `${s.itemRadiusPx}px`);
+    geometryRuler.style.setProperty("--ruler-font", `${s.fontSizePx}px`);
+    geometryRuler.style.setProperty("--ruler-weight", FONT_WEIGHT_CSS_VALUES[s.fontWeight]);
+    geometryRuler.style.setProperty("--ruler-icon", `${Math.min(20, s.iconSizePx)}px`);
+    geometryRuler.style.setProperty("--ruler-gap", `${s.itemGapPx}px`);
+    geometryRuler.style.setProperty(
+      "--ruler-border-w",
+      `${s.showHairlineBorder ? s.barBorderWidthPx : 0}px`,
+    );
+    rulerHeightGuide.textContent = `${h}px`;
+    rulerSpecH.textContent = `${h}px`;
+    rulerSpecR.textContent = `${s.itemRadiusPx}px`;
+    rulerSpecFi.textContent = `${s.fontSizePx} / ${s.iconSizePx}px`;
+    rulerSpecGap.textContent = `${s.itemGapPx}px`;
+  };
+  syncControlFns.push((s) => syncGeometryRulerFn(s));
+  sizingCard.appendChild(geometryRuler);
+
+  // Typography & Items Group (v2.0)
+  sizingCard.appendChild(el("div", { className: "group-label", text: "Typography & Items" }));
+  sizingCard.appendChild(
+    makeSegmentedRow(
+      "appearance",
+      sizingCard,
+      "Font Weight",
+      "Adjust label ink weight for bookmark titles and dropdown items.",
+      "fontWeight",
+      [
+        ["normal", "Regular"],
+        ["medium", "Medium"],
+        ["semibold", "Semibold"],
+      ],
+      { keywords: "font weight typography regular medium semibold bold text" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Item Pill Radius",
+      "Corner roundness of individual bookmark and folder hover pills.",
+      "itemRadiusPx",
+      2,
+      14,
+      1,
+      "px",
+      { keywords: "item pill radius corner roundness bookmark hover button" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      sizingCard,
+      "Show Website Favicons",
+      "Display site icons beside bookmarks (disable for an ultra-minimal text-only strip).",
+      "showFavicons",
+      { keywords: "favicons icons show hide minimal text only bookmarks" },
+    ),
+  );
+
+  // Folder Icon Style Visual Selector Cards (chrome / filled / minimal)
+  const folderStyleLabelId = `hb-folder-style-${++controlCounter}`;
+  const folderStyleLabel = el("span", {
+    id: folderStyleLabelId,
+    className: "row-label",
+    text: "Folder Icon Style",
+  });
+  const folderStyleDesc = el("span", {
+    className: "row-desc",
+    text: "Pick the vector silhouette used for bookmark folders across the bar and menus.",
+  });
+  const folderStyleGrid = el("div", {
+    className: "folder-style-grid",
+    attrs: { role: "radiogroup", "aria-labelledby": folderStyleLabelId },
+  });
+  const folderStyleOpts: ReadonlyArray<{ id: FolderIconStyle; name: string; tag: string }> = [
+    { id: "chrome", name: "Chrome", tag: "Soft tinted outline" },
+    { id: "filled", name: "Filled", tag: "Solid crisp glyph" },
+    { id: "minimal", name: "Minimal", tag: "Hairline wireframe" },
+  ];
+  const folderStyleBtns = new Map<FolderIconStyle, HTMLButtonElement>();
+  for (let i = 0; i < folderStyleOpts.length; i++) {
+    const opt = folderStyleOpts[i];
+    if (!opt) continue;
+    const btn = el(
+      "button",
+      {
+        className: "folder-style-card",
+        type: "button",
+        attrs: {
+          role: "radio",
+          "aria-checked": settings.folderIconStyle === opt.id ? "true" : "false",
+          tabindex: settings.folderIconStyle === opt.id ? "0" : "-1",
+        },
+        on: {
+          click: () => {
+            void patch({ folderIconStyle: opt.id }, `Folder icon style: ${opt.name}`);
+          },
+        },
+      },
+      el("span", { className: "folder-style-glyph" }, makeFolderSvg(17, opt.id)),
+      el(
+        "span",
+        { className: "folder-style-info" },
+        el("span", { className: "folder-style-name", text: opt.name }),
+        el("span", { className: "folder-style-tag", text: opt.tag }),
+      ),
+    );
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % folderStyleOpts.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + folderStyleOpts.length) % folderStyleOpts.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = folderStyleOpts.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = folderStyleOpts[nextIdx];
+        if (nextOpt) {
+          void patch({ folderIconStyle: nextOpt.id }, `Folder icon style: ${nextOpt.name}`);
+          folderStyleBtns.get(nextOpt.id)?.focus();
+        }
+      }
+    });
+    folderStyleBtns.set(opt.id, btn);
+    folderStyleGrid.appendChild(btn);
+  }
+  const folderStyleRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, folderStyleLabel, folderStyleDesc),
+    folderStyleGrid,
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: sizingCard,
+    rowEl: folderStyleRow,
+    labelEl: folderStyleLabel,
+    originalLabel: "Folder Icon Style",
+    descEl: folderStyleDesc,
+    originalDesc: "Pick the vector silhouette used for bookmark folders across the bar and menus.",
+    keywords: "folder icon style chrome filled minimal vector svg outline solid",
+  });
+  syncControlFns.push((s) => {
+    for (const [id, btn] of folderStyleBtns) {
+      const checked = s.folderIconStyle === id;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+  });
+  sizingCard.appendChild(folderStyleRow);
+
   // Group 1: Layout & Density
   sizingCard.appendChild(el("div", { className: "group-label", text: "Layout & Density" }));
   sizingCard.appendChild(
@@ -5144,9 +6422,13 @@ async function initOptions(): Promise<void> {
     ),
   );
 
-  // Group 2: Bar Size
-  sizingCard.appendChild(el("div", { className: "group-label", text: "Bar Size" }));
-  sizingCard.appendChild(
+  // Fine-Tuning Drawer: Granular Bar & Bookmark Dimensions
+  const sizingFineDrawer = makeDisclosureDrawer(
+    "Fine-Tune Bar & Bookmark Dimensions",
+    "Height · Width · Font · Icon · Padding · Gap",
+    false,
+  );
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5160,7 +6442,7 @@ async function initOptions(): Promise<void> {
       { keywords: "bar height thickness vertical size" },
     ),
   );
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5174,7 +6456,7 @@ async function initOptions(): Promise<void> {
       { keywords: "bar width max width percentage inset narrow" },
     ),
   );
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5188,10 +6470,7 @@ async function initOptions(): Promise<void> {
       { keywords: "bar padding edge margin horizontal spacing" },
     ),
   );
-
-  // Group 3: Bookmark Size
-  sizingCard.appendChild(el("div", { className: "group-label", text: "Bookmark Size" }));
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5205,7 +6484,7 @@ async function initOptions(): Promise<void> {
       { keywords: "font text typography label size" },
     ),
   );
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5219,7 +6498,7 @@ async function initOptions(): Promise<void> {
       { keywords: "favicon icon size dimensions" },
     ),
   );
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5233,7 +6512,7 @@ async function initOptions(): Promise<void> {
       { keywords: "bookmark item padding horizontal cushion touch target" },
     ),
   );
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5254,10 +6533,7 @@ async function initOptions(): Promise<void> {
       },
     ),
   );
-
-  // Group 4: Spacing & Motion
-  sizingCard.appendChild(el("div", { className: "group-label", text: "Spacing & Motion" }));
-  sizingCard.appendChild(
+  sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
       "appearance",
       sizingCard,
@@ -5271,38 +6547,142 @@ async function initOptions(): Promise<void> {
       { keywords: "spacing gap between bookmarks items distance separation" },
     ),
   );
-  sizingCard.appendChild(
-    makeSegmentedRow(
-      "appearance",
-      sizingCard,
-      "Motion Feel",
-      "Choose the reveal curve physics — selecting a style previews it live.",
-      "motionStyle",
-      [
-        ["spring", "Spring"],
-        ["smooth", "Smooth"],
-        ["crisp", "Crisp"],
-        ["off", "Off"],
-      ],
-      {
-        keywords: "motion feel curve spring smooth crisp off physics animation easing",
-        isDimmed: () => reducedMotionMedia.matches,
-        dynamicDesc: () =>
-          reducedMotionMedia.matches
-            ? "System Reduce Motion is active — motion curves are disabled automatically."
-            : "Choose the reveal curve physics — selecting a style previews it live.",
-        onSelect: (val) => {
-          if (val !== "off") {
-            preview.replayReveal(settings);
-          }
-        },
-      },
+  sizingCard.appendChild(sizingFineDrawer.drawerEl);
+  appearancePanel.appendChild(sizingCard);
+
+  // ============================================================================
+  // 4. Tab Panel 2: Behavior & Motion
+  // ============================================================================
+  const behaviorPanel = el("section", {
+    className: "tab-panel",
+    id: "panel-behavior",
+    attrs: { role: "tabpanel", "aria-labelledby": "tab-behavior" },
+  });
+  tabPanels.set("behavior", behaviorPanel);
+  behaviorPanel.appendChild(
+    makeStudioPageHeader(
+      "behavior",
+      "Behavior & Motion",
+      "Tune reveal intent, motion physics curves, pinning, and hover timing.",
     ),
   );
-  sizingCard.appendChild(
+
+  // 4A. Motion Physics & Curve Selector Card (Inline SVG Bezier Curves)
+  const motionCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Motion Physics & Timing" }),
+      el("span", { className: "card-sub", text: "Reveal curves, slide speed & tooltip dwell" }),
+    ),
+  );
+  registerCard("behavior", motionCard);
+
+  const motionLabelId = `hb-motion-style-${++controlCounter}`;
+  const motionLabel = el("span", {
+    id: motionLabelId,
+    className: "row-label",
+    text: "Motion Style",
+  });
+  const motionDesc = el("span", {
+    className: "row-desc",
+    text: "Choose the reveal curve physics — selecting a curve replays the bar live.",
+  });
+  const motionCurveGrid = el("div", {
+    className: "motion-curve-grid",
+    attrs: { role: "radiogroup", "aria-labelledby": motionLabelId },
+  });
+  const motionCurveOpts: ReadonlyArray<{
+    id: Settings["motionStyle"];
+    name: string;
+    tag: string;
+  }> = [
+    { id: "spring", name: "Spring", tag: "Elastic settle" },
+    { id: "smooth", name: "Smooth", tag: "Calm deceleration" },
+    { id: "crisp", name: "Crisp", tag: "Fast snap" },
+    { id: "off", name: "Off", tag: "Instant cut" },
+  ];
+  const motionCurveBtns = new Map<Settings["motionStyle"], HTMLButtonElement>();
+  const selectMotionStyle = (style: Settings["motionStyle"]) => {
+    void patch({ motionStyle: style }, `Motion set to ${MOTION_STAGE_LABELS[style]}`);
+    if (style !== "off") {
+      preview.replayReveal({ ...settings, motionStyle: style });
+    }
+  };
+  for (let i = 0; i < motionCurveOpts.length; i++) {
+    const opt = motionCurveOpts[i];
+    if (!opt) continue;
+    const btn = el(
+      "button",
+      {
+        className: "motion-curve-card",
+        type: "button",
+        attrs: {
+          role: "radio",
+          "aria-checked": settings.motionStyle === opt.id ? "true" : "false",
+          tabindex: settings.motionStyle === opt.id ? "0" : "-1",
+        },
+        on: { click: () => selectMotionStyle(opt.id) },
+      },
+      makeMotionCurveSvg(opt.id),
+      el("span", { className: "motion-curve-name", text: opt.name }),
+      el("span", { className: "motion-curve-tag", text: opt.tag }),
+    );
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % motionCurveOpts.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + motionCurveOpts.length) % motionCurveOpts.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = motionCurveOpts.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const nextOpt = motionCurveOpts[nextIdx];
+        if (nextOpt) {
+          selectMotionStyle(nextOpt.id);
+          motionCurveBtns.get(nextOpt.id)?.focus();
+        }
+      }
+    });
+    motionCurveBtns.set(opt.id, btn);
+    motionCurveGrid.appendChild(btn);
+  }
+  const motionRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, motionLabel, motionDesc),
+    motionCurveGrid,
+  );
+  searchableRows.push({
+    panelId: "behavior",
+    cardEl: motionCard,
+    rowEl: motionRow,
+    labelEl: motionLabel,
+    originalLabel: "Motion Style",
+    descEl: motionDesc,
+    originalDesc: "Choose the reveal curve physics — selecting a curve replays the bar live.",
+    keywords: "motion style feel curve bezier spring smooth crisp off physics animation easing",
+  });
+  syncControlFns.push((s) => {
+    motionRow.dataset.dimmed = reducedMotionMedia.matches ? "true" : "false";
+    for (const [id, btn] of motionCurveBtns) {
+      const checked = s.motionStyle === id;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+  });
+  motionCard.appendChild(motionRow);
+
+  motionCard.appendChild(
     makeRangeRow(
-      "appearance",
-      sizingCard,
+      "behavior",
+      motionCard,
       "Slide Animation Speed",
       "Set to 0ms for instant motion-free reveal.",
       "animationMs",
@@ -5311,28 +6691,39 @@ async function initOptions(): Promise<void> {
       15,
       "ms",
       {
-        keywords: "animation speed slide motion transition",
+        keywords: "animation speed slide motion transition duration",
         isDimmed: (s) => reducedMotionMedia.matches || s.motionStyle === "off",
         dynamicDesc: (s) =>
           reducedMotionMedia.matches
             ? "System Reduce Motion is active — animations are disabled automatically."
             : s.motionStyle === "off"
-              ? "Disabled while Motion Feel is set to Off."
+              ? "Disabled while Motion Style is set to Off."
               : "Set to 0ms for instant motion-free reveal.",
       },
     ),
   );
-  appearancePanel.appendChild(sizingCard);
-
-  // ============================================================================
-  // 4. Tab Panel 2: Behavior & Triggers
-  // ============================================================================
-  const behaviorPanel = el("section", {
-    className: "tab-panel",
-    id: "panel-behavior",
-    attrs: { role: "tabpanel", "aria-labelledby": "tab-behavior" },
-  });
-  tabPanels.set("behavior", behaviorPanel);
+  motionCard.appendChild(
+    makeRangeRow(
+      "behavior",
+      motionCard,
+      "Tooltip Hover Delay",
+      "Wait time before bookmark title and URL tooltips appear on hover.",
+      "tooltipDelayMs",
+      150,
+      800,
+      25,
+      "ms",
+      {
+        keywords: "tooltip hover delay timing dwell popup",
+        isDimmed: (s) => s.tooltipMode === "off",
+        dynamicDesc: (s) =>
+          s.tooltipMode === "off"
+            ? "Disabled while Bookmark Tooltips are set to Off."
+            : "Wait time before bookmark title and URL tooltips appear on hover.",
+      },
+    ),
+  );
+  behaviorPanel.appendChild(motionCard);
 
   const triggerCard = el(
     "section",
@@ -5489,6 +6880,13 @@ async function initOptions(): Promise<void> {
     attrs: { role: "tabpanel", "aria-labelledby": "tab-bookmarks" },
   });
   tabPanels.set("bookmarks", bookmarksPanel);
+  bookmarksPanel.appendChild(
+    makeStudioPageHeader(
+      "bookmarks",
+      "Bookmarks & Actions",
+      "Configure click actions, dropdown menus, bar utility icons, and installed extensions.",
+    ),
+  );
 
   const clicksCard = el(
     "section",
@@ -5592,6 +6990,55 @@ async function initOptions(): Promise<void> {
   );
   bookmarksPanel.appendChild(clicksCard);
 
+  // 5B. Dropdown Menu Tuning Card (v2.0: menuItemDensity + menuMaxWidthPx)
+  const dropdownTuningCard = el(
+    "section",
+    { className: "card" },
+    el(
+      "div",
+      { className: "card-head" },
+      el("h2", { text: "Folder Dropdown Menus" }),
+      el("button", {
+        className: "btn btn-sm",
+        type: "button",
+        text: "Toggle Preview Menu",
+        on: { click: () => preview.toggleFolderMenu() },
+      }),
+    ),
+  );
+  registerCard("bookmarks", dropdownTuningCard);
+
+  dropdownTuningCard.appendChild(
+    makeSegmentedRow(
+      "bookmarks",
+      dropdownTuningCard,
+      "Dropdown Row Density",
+      "Adjust vertical breathing room inside folder and overflow dropdown menus.",
+      "menuItemDensity",
+      [
+        ["compact", "Compact"],
+        ["standard", "Standard"],
+        ["comfortable", "Comfortable"],
+      ] as ReadonlyArray<readonly [MenuItemDensity, string]>,
+      { keywords: "dropdown menu item density compact standard comfortable row height padding" },
+    ),
+  );
+  dropdownTuningCard.appendChild(
+    makeRangeRow(
+      "bookmarks",
+      dropdownTuningCard,
+      "Dropdown Max Width",
+      "Maximum width of open folder dropdown menus before long bookmark titles truncate.",
+      "menuMaxWidthPx",
+      220,
+      420,
+      10,
+      "px",
+      { keywords: "dropdown menu max width folder popup width px" },
+    ),
+  );
+  bookmarksPanel.appendChild(dropdownTuningCard);
+
   const rightIconsStatusEl = el("span", {
     className: "row-desc",
     attrs: { "aria-live": "polite" },
@@ -5635,6 +7082,102 @@ async function initOptions(): Promise<void> {
     },
   }) as HTMLButtonElement;
 
+  // Interactive WYSIWYG Bar Icon Toggle Strip (click any icon on the mock bar to toggle live)
+  type BarIconSettingKey =
+    | "showExtensionsButton"
+    | "showSearchButton"
+    | "showQuickBookmarkButton"
+    | "showPinButton"
+    | "showSettingsButton";
+  const wysiwygIconDefs: ReadonlyArray<{
+    key: BarIconSettingKey;
+    label: string;
+    makeIcon: () => SVGSVGElement;
+  }> = [
+    { key: "showExtensionsButton", label: "Ext", makeIcon: () => makePuzzleSvg(13) },
+    { key: "showSearchButton", label: "Search", makeIcon: () => makeSearchSvg(13) },
+    { key: "showQuickBookmarkButton", label: "Quick-Add", makeIcon: () => makePlusSvg(13) },
+    { key: "showPinButton", label: "Pin", makeIcon: () => makePinOutlineSvg(13) },
+    { key: "showSettingsButton", label: "Settings", makeIcon: () => makeSettingsSvg(13) },
+  ];
+  const wysiwygBtnMap = new Map<
+    BarIconSettingKey,
+    { btn: HTMLButtonElement; stateEl: HTMLElement }
+  >();
+  const wysiwygTogglesWrap = el("div", {
+    className: "wysiwyg-bar-toggles",
+    attrs: { role: "group", "aria-label": "Interactive bar icon toggles" },
+  });
+  for (const def of wysiwygIconDefs) {
+    const active = Boolean(settings[def.key]);
+    const stateEl = el("span", {
+      className: "wysiwyg-state-tag",
+      text: active ? "ON" : "OFF",
+    });
+    const btn = el(
+      "button",
+      {
+        className: "wysiwyg-icon-toggle",
+        type: "button",
+        title: `Toggle ${def.label} icon on Hover Bar`,
+        attrs: { "aria-pressed": active ? "true" : "false" },
+        on: {
+          click: () => {
+            const nextVal = !settings[def.key];
+            void patch(
+              { [def.key]: nextVal } as Partial<Settings>,
+              nextVal
+                ? `Showing ${def.label} icon on bar`
+                : `Moved ${def.label} to bar right-click menu`,
+            );
+          },
+        },
+      },
+      def.makeIcon(),
+      el("span", { text: def.label }),
+      stateEl,
+    ) as HTMLButtonElement;
+    wysiwygBtnMap.set(def.key, { btn, stateEl });
+    wysiwygTogglesWrap.appendChild(btn);
+  }
+  syncControlFns.push((s) => {
+    for (const [key, entry] of wysiwygBtnMap) {
+      const on = Boolean(s[key]);
+      entry.btn.setAttribute("aria-pressed", on ? "true" : "false");
+      entry.stateEl.textContent = on ? "ON" : "OFF";
+    }
+  });
+
+  const wysiwygBarStrip = el(
+    "div",
+    { className: "wysiwyg-bar-strip" },
+    el(
+      "div",
+      { className: "wysiwyg-bar-mock" },
+      el(
+        "div",
+        { className: "wysiwyg-bar-items", attrs: { "aria-hidden": "true" } },
+        el(
+          "span",
+          { className: "wysiwyg-mock-bm" },
+          el("span", { className: "wysiwyg-mock-dot" }),
+          "GitHub",
+        ),
+        el(
+          "span",
+          { className: "wysiwyg-mock-bm" },
+          el("span", { className: "wysiwyg-mock-dot" }),
+          "Work",
+        ),
+      ),
+      wysiwygTogglesWrap,
+    ),
+    el("span", {
+      className: "row-desc",
+      text: "Click any utility button above to toggle it on the bar. Hidden actions remain one right-click away on the bar context menu.",
+    }),
+  );
+
   const rightIconsCard = el(
     "section",
     { className: "card" },
@@ -5647,6 +7190,7 @@ async function initOptions(): Promise<void> {
         text: "Hidden icons automatically move into the bar's right-click menu",
       }),
     ),
+    wysiwygBarStrip,
     el(
       "div",
       { className: "right-icons-toolbar" },
@@ -8287,6 +9831,13 @@ async function initOptions(): Promise<void> {
     attrs: { role: "tabpanel", "aria-labelledby": "tab-workspaces" },
   });
   tabPanels.set("workspaces", workspacesPanel);
+  workspacesPanel.appendChild(
+    makeStudioPageHeader(
+      "workspaces",
+      "Folders & Workspaces",
+      "Manage Chrome Bookmarks Bar live sync, custom root folders, and workspace switchers.",
+    ),
+  );
 
   const rootFolderCard = el(
     "section",
@@ -8645,6 +10196,13 @@ async function initOptions(): Promise<void> {
     attrs: { role: "tabpanel", "aria-labelledby": "tab-sites" },
   });
   tabPanels.set("sites", sitesPanel);
+  sitesPanel.appendChild(
+    makeStudioPageHeader(
+      "sites",
+      "Per-Site Rules",
+      "Pin, require a modifier key, or disable Hover Bar on specific domains.",
+    ),
+  );
 
   const rulesList = el("div", { className: "rules-list" });
   const renderSiteRulesList = () => {
@@ -8808,6 +10366,13 @@ async function initOptions(): Promise<void> {
     attrs: { role: "tabpanel", "aria-labelledby": "tab-backup" },
   });
   tabPanels.set("backup", backupPanel);
+  backupPanel.appendChild(
+    makeStudioPageHeader(
+      "backup",
+      "Advanced & Backup",
+      "Inspect browser shortcuts, export or import JSON backups, and reset defaults.",
+    ),
+  );
 
   const shortcutsTable = el("div", { className: "shortcuts-table" });
   const renderShortcutChips = (shortcut: string): HTMLElement => {
@@ -9093,6 +10658,10 @@ async function initOptions(): Promise<void> {
       for (const meta of searchableCards) {
         meta.cardEl.hidden = false;
       }
+      for (const drawer of studioDrawers) {
+        drawer.drawerEl.dataset.open = drawer.userOpen ? "true" : "false";
+        drawer.triggerBtn.setAttribute("aria-expanded", drawer.userOpen ? "true" : "false");
+      }
       for (const [id, panel] of tabPanels) {
         delete panel.dataset.searchVisible;
         panel.hidden = id !== activeTab;
@@ -9129,6 +10698,12 @@ async function initOptions(): Promise<void> {
         visiblePanels.add(row.panelId);
         if (row.extSubPanel) {
           visibleExtSubPanels.add(row.extSubPanel);
+        }
+        const parentDrawer = row.rowEl.closest<HTMLElement>(".studio-drawer");
+        if (parentDrawer) {
+          parentDrawer.dataset.open = "true";
+          const trig = parentDrawer.querySelector<HTMLButtonElement>(".studio-drawer-trigger");
+          trig?.setAttribute("aria-expanded", "true");
         }
         matchCount++;
       } else {
@@ -9231,12 +10806,17 @@ async function initOptions(): Promise<void> {
   });
 
   // ============================================================================
-  // 10. Assemble Main Column & Initial Sync
+  // 10. Assemble 3-Zone Editorial Studio Shell & Initial Sync
   // ============================================================================
+  const previewDock = el(
+    "aside",
+    { className: "preview-dock", attrs: { "aria-label": "Live preview stage" } },
+    preview.cardEl,
+  );
+
   const mainCol = el(
     "main",
     { className: "main-col" },
-    preview.cardEl,
     filterBanner,
     filterEmptyEl,
     appearancePanel,
@@ -9256,12 +10836,13 @@ async function initOptions(): Promise<void> {
   clearNode(app);
   app.appendChild(sidebar);
   app.appendChild(mainCol);
+  app.appendChild(previewDock);
 
   syncAllControls = (s: Settings, force = false) => {
     document.documentElement.dataset.motionStyle = s.motionStyle;
     document.documentElement.dataset.motion =
       reducedMotionMedia.matches || s.motionStyle === "off" ? "off" : "on";
-    syncPageAccent(s);
+    syncStudioTheme(s);
     preview.update(s);
     for (const fn of syncControlFns) {
       fn(s, force);
