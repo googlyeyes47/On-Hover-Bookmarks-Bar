@@ -3079,10 +3079,12 @@ function createLivePreview(
     } else if (effectiveBorderStyle === "accent") {
       previewRoot.style.setProperty("--hb-bar-border-color", accentTokens.accent);
     } else if (effectiveBorderStyle === "custom") {
-      previewRoot.style.setProperty(
-        "--hb-bar-border-color",
-        sanitizeAccentHex(s.barBorderCustomHex, "#6b7280"),
-      );
+      const customHex = sanitizeOptionalHex(s.barBorderCustomHex);
+      if (customHex) {
+        previewRoot.style.setProperty("--hb-bar-border-color", customHex);
+      } else {
+        previewRoot.style.removeProperty("--hb-bar-border-color");
+      }
     } else {
       previewRoot.style.removeProperty("--hb-bar-border-color");
     }
@@ -6135,6 +6137,10 @@ async function initOptions(): Promise<void> {
   borderHexInput.value = initialBorderHex;
 
   let borderEyeDropperCtrl: AbortController | null = null;
+  window.addEventListener("pagehide", () => {
+    borderEyeDropperCtrl?.abort();
+    borderEyeDropperCtrl = null;
+  });
   const borderEyeDropperBtn = el(
     "button",
     {

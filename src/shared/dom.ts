@@ -241,20 +241,54 @@ export function applyStudioThemeToDocument(
   rootEl.style.colorScheme = isDark ? "dark" : "light";
 
   if (mode === "browser" && browserTokens) {
-    rootEl.style.setProperty("--bg", browserTokens.wellBg);
-    rootEl.style.setProperty("--rail", browserTokens.barBg);
-    rootEl.style.setProperty("--bg-subtle", browserTokens.barBg);
-    rootEl.style.setProperty("--bg-well", browserTokens.wellBg);
-    rootEl.style.setProperty("--card", browserTokens.menuBg);
-    rootEl.style.setProperty("--card-elevated", browserTokens.barBg);
-    rootEl.style.setProperty("--surface", browserTokens.menuBg);
-    rootEl.style.setProperty("--surface-2", browserTokens.barBg);
+    const unifyToMenuPolarity =
+      browserTokens.isDark !== browserTokens.menuIsDark || browserTokens.inDeadZone;
+    const pageBgHex = unifyToMenuPolarity ? browserTokens.menuInputBg : browserTokens.wellBg;
+    const pageRailHex = unifyToMenuPolarity ? browserTokens.menuBg : browserTokens.barBg;
+    const pageCardHex = browserTokens.menuBg;
+
+    const bgLum = relativeLuminance(...parseHexRgb(pageBgHex));
+    const railLum = relativeLuminance(...parseHexRgb(pageRailHex));
+    const cardLum = relativeLuminance(...parseHexRgb(pageCardHex));
+    const worstPageLum = browserTokens.menuIsDark
+      ? Math.max(bgLum, railLum, cardLum)
+      : Math.min(bgLum, railLum, cardLum);
+    const [mh, ms] = rgbToHsl(...browserTokens.menuRgbTuple);
+    const pagePrimaryInk = solveInkOnSurface(
+      worstPageLum,
+      browserTokens.menuIsDark,
+      mh,
+      ms,
+      11.5,
+      browserTokens.menuText,
+      4.5,
+      worstPageLum,
+    ).hex;
+    const pageMutedInk = solveInkOnSurface(
+      worstPageLum,
+      browserTokens.menuIsDark,
+      mh,
+      ms,
+      5.2,
+      browserTokens.menuTextMuted,
+      4.6,
+      worstPageLum,
+    ).hex;
+
+    rootEl.style.setProperty("--bg", pageBgHex);
+    rootEl.style.setProperty("--rail", pageRailHex);
+    rootEl.style.setProperty("--bg-subtle", pageRailHex);
+    rootEl.style.setProperty("--bg-well", pageBgHex);
+    rootEl.style.setProperty("--card", pageCardHex);
+    rootEl.style.setProperty("--card-elevated", pageRailHex);
+    rootEl.style.setProperty("--surface", pageCardHex);
+    rootEl.style.setProperty("--surface-2", pageRailHex);
     rootEl.style.setProperty("--border", browserTokens.menuBorder);
     rootEl.style.setProperty("--border-strong", browserTokens.chipBorder);
     rootEl.style.setProperty("--control-border", browserTokens.chipBorder);
-    rootEl.style.setProperty("--text", browserTokens.menuText);
-    rootEl.style.setProperty("--ink", browserTokens.menuText);
-    rootEl.style.setProperty("--muted", browserTokens.menuTextMuted);
+    rootEl.style.setProperty("--text", pagePrimaryInk);
+    rootEl.style.setProperty("--ink", pagePrimaryInk);
+    rootEl.style.setProperty("--muted", pageMutedInk);
     if (context?.settings) {
       const accent = deriveAccentTokens(
         context.settings.accentPreset,
@@ -263,6 +297,13 @@ export function applyStudioThemeToDocument(
         browserTokens.menuRgbTuple,
       );
       applyAccentTokensToElement(rootEl, accent, "--");
+    } else {
+      rootEl.style.removeProperty("--accent");
+      rootEl.style.removeProperty("--accent-hover");
+      rootEl.style.removeProperty("--accent-text");
+      rootEl.style.removeProperty("--accent-fg");
+      rootEl.style.removeProperty("--accent-soft");
+      rootEl.style.removeProperty("--accent-glow");
     }
   } else {
     for (const prop of BROWSER_STUDIO_OVERRIDE_PROPS) {

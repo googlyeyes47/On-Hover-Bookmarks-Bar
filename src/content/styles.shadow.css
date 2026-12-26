@@ -1235,8 +1235,8 @@
   transition: none;
 }
 
-.hb-root[data-style="high-contrast"] .hb-bar {
-  border-bottom: max(1.5px, var(--hb-border-w)) solid var(--hb-border);
+.hb-root[data-style="high-contrast"]:not([data-bar-border="none"]) .hb-bar {
+  border-bottom: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
 /* Centered Inset Edge Bar when barMaxWidthPct < 100% */
@@ -1257,14 +1257,17 @@
   );
 }
 
-.hb-root[data-style="high-contrast"][data-layout="floating"] .hb-bar {
-  border: max(1.5px, var(--hb-border-w)) solid var(--hb-border);
+.hb-root[data-style="high-contrast"][data-layout="floating"]:not([data-bar-border="none"]) .hb-bar {
+  border: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
-.hb-root[data-style="high-contrast"][data-layout="edge"][data-bar-inset="true"] .hb-bar {
-  border-left: max(1.5px, var(--hb-border-w)) solid var(--hb-border);
-  border-right: max(1.5px, var(--hb-border-w)) solid var(--hb-border);
-  border-bottom: max(1.5px, var(--hb-border-w)) solid var(--hb-border);
+.hb-root[data-style="high-contrast"][data-layout="edge"][data-bar-inset="true"]:not(
+    [data-bar-border="none"]
+  )
+  .hb-bar {
+  border-left: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
+  border-right: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
+  border-bottom: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
 /* Subtle Bottom Drag / Double-Click Grip Strip */
@@ -1948,7 +1951,7 @@
 }
 
 .hb-root[data-style="high-contrast"] .hb-tooltip {
-  border: max(1.5px, var(--hb-border-w)) solid var(--hb-menu-border);
+  border: min(2px, max(1.5px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-style="glass"][data-tint="true"] .hb-tooltip {
@@ -2417,7 +2420,7 @@
 }
 
 .hb-root[data-style="high-contrast"] .hb-menu {
-  border: max(1.5px, var(--hb-border-w)) solid var(--hb-menu-border);
+  border: min(2px, max(1.5px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-menu-dead-zone="true"] .hb-menu {
