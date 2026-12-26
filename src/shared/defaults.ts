@@ -2,6 +2,7 @@ import { isSafeExtensionShortcut } from "./shortcuts";
 import type {
   AccentPreset,
   BarAlignment,
+  BarBorderStyle,
   BarLayout,
   BrowserThemePresetId,
   CustomStylePreset,
@@ -109,13 +110,15 @@ export const DEFAULT_SETTINGS: Settings = {
   itemGapPx: 2,
   animationMs: 150,
 
-  // v2.0 Settings Studio Theme & Fine-Grained Visual/Menu Customizations
+  // v2.0 Settings Theme & Fine-Grained Visual/Menu Customizations
   studioTheme: "warm-obsidian",
   fontWeight: "normal",
   itemRadiusPx: 8,
   showFavicons: true,
   folderIconStyle: "chrome",
+  barBorderStyle: "subtle",
   barBorderWidthPx: 1,
+  barBorderCustomHex: "",
   floatingOffsetYPx: 8,
   shadowIntensityPct: 100,
   tooltipDelayMs: 400,
@@ -179,6 +182,7 @@ export interface CuratedVisualPreset {
     | "glassOpacityPct"
     | "glassTint"
     | "showHairlineBorder"
+    | "barBorderStyle"
     | "barBorderWidthPx"
     | "fontSizePx"
     | "iconSizePx"
@@ -210,6 +214,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 86,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
       barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
@@ -221,7 +226,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
   },
   {
     id: "tactile-studio",
-    name: "Tactile 3D Studio",
+    name: "Tactile 3D Dock",
     tagline: "Sculpted ceramic dock",
     patch: {
       barLayout: "floating",
@@ -239,6 +244,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 92,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
       barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
@@ -268,6 +274,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 84,
       glassTint: true,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
       barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
@@ -297,6 +304,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 86,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
       barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 18,
@@ -326,6 +334,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 98,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
       barBorderWidthPx: 1,
       fontSizePx: 13,
       iconSizePx: 16,
@@ -355,6 +364,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 90,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
       barBorderWidthPx: 1,
       fontSizePx: 11,
       iconSizePx: 14,
@@ -624,10 +634,12 @@ const STUDIO_THEMES = new Set<StudioThemeMode>([
   "warm-paper",
   "architectural-dark",
   "architectural-light",
+  "browser",
   "auto",
 ]);
 const FONT_WEIGHT_MODES = new Set<FontWeightMode>(["normal", "medium", "semibold"]);
 const FOLDER_ICON_STYLES = new Set<FolderIconStyle>(["chrome", "filled", "minimal"]);
+const BAR_BORDER_STYLES = new Set<BarBorderStyle>(["none", "subtle", "accent", "custom"]);
 const MENU_ITEM_DENSITIES = new Set<MenuItemDensity>(["compact", "standard", "comfortable"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const CHROME_EXT_ID_RE = /^[a-p]{32}$/;
@@ -1156,9 +1168,20 @@ export function sanitizeSettings(raw: unknown): Settings {
       FOLDER_ICON_STYLES.has(input.folderIconStyle as FolderIconStyle)
         ? (input.folderIconStyle as FolderIconStyle)
         : DEFAULT_SETTINGS.folderIconStyle,
+    barBorderStyle:
+      Object.hasOwn(input, "barBorderStyle") &&
+      typeof input.barBorderStyle === "string" &&
+      BAR_BORDER_STYLES.has(input.barBorderStyle as BarBorderStyle)
+        ? (input.barBorderStyle as BarBorderStyle)
+        : Object.hasOwn(input, "showHairlineBorder") && input.showHairlineBorder === false
+          ? "none"
+          : DEFAULT_SETTINGS.barBorderStyle,
     barBorderWidthPx: Object.hasOwn(input, "barBorderWidthPx")
-      ? clampInt(input.barBorderWidthPx, 0, 2, DEFAULT_SETTINGS.barBorderWidthPx)
+      ? clampInt(input.barBorderWidthPx, 0, 4, DEFAULT_SETTINGS.barBorderWidthPx)
       : DEFAULT_SETTINGS.barBorderWidthPx,
+    barBorderCustomHex: Object.hasOwn(input, "barBorderCustomHex")
+      ? sanitizeOptionalHex(input.barBorderCustomHex)
+      : DEFAULT_SETTINGS.barBorderCustomHex,
     floatingOffsetYPx: Object.hasOwn(input, "floatingOffsetYPx")
       ? clampInt(input.floatingOffsetYPx, 4, 24, DEFAULT_SETTINGS.floatingOffsetYPx)
       : DEFAULT_SETTINGS.floatingOffsetYPx,
@@ -1640,7 +1663,9 @@ export const CUSTOM_PRESET_VISUAL_KEYS = [
   "itemRadiusPx",
   "showFavicons",
   "folderIconStyle",
+  "barBorderStyle",
   "barBorderWidthPx",
+  "barBorderCustomHex",
   "floatingOffsetYPx",
   "shadowIntensityPct",
   "tooltipDelayMs",

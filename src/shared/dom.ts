@@ -147,37 +147,129 @@ export function folderIconShapes(style: FolderIconStyle): SvgPathSpec[] {
   ];
 }
 
+export interface StudioThemeContext {
+  settings?: Settings;
+  browserTheme?: BrowserThemeColors | null;
+}
+
+const BROWSER_STUDIO_OVERRIDE_PROPS = [
+  "--bg",
+  "--rail",
+  "--bg-subtle",
+  "--bg-well",
+  "--card",
+  "--card-elevated",
+  "--surface",
+  "--surface-2",
+  "--border",
+  "--border-strong",
+  "--control-border",
+  "--text",
+  "--ink",
+  "--muted",
+  "--accent",
+  "--accent-hover",
+  "--accent-text",
+  "--accent-fg",
+  "--accent-soft",
+  "--accent-glow",
+] as const;
+
 /**
  * Resolves a configurable `StudioThemeMode` to a concrete palette key.
- * Default `"warm-obsidian"` is honored directly; `"auto"` tracks OS dark/light preference
- * across the warm family (`warm-obsidian` / `warm-paper`).
+ * - `"auto"` (Match OS Theme): tracks OS dark/light (`warm-obsidian` / `warm-paper`).
+ * - `"browser"` (Match Browser Theme): tracks browser theme dark/light polarity
+ *   (`architectural-dark` / `architectural-light`), paired with live browser surface tokens when available.
  */
 export function resolveStudioTheme(
   mode: StudioThemeMode,
   prefersDark: boolean,
+  browserIsDark?: boolean | null,
 ): ResolvedStudioTheme {
   if (mode === "auto") {
     return prefersDark ? "warm-obsidian" : "warm-paper";
+  }
+  if (mode === "browser") {
+    const dark = typeof browserIsDark === "boolean" ? browserIsDark : prefersDark;
+    return dark ? "architectural-dark" : "architectural-light";
   }
   return mode;
 }
 
 /**
- * Applies the resolved Studio Theme attribute (`data-studio-theme`) and native `color-scheme`
+ * Applies the resolved Settings theme (`data-studio-theme`) and native `color-scheme`
  * onto an extension page document (`options.html`, `popup.html`, `welcome.html`).
+ * When `mode === "browser"`, harmonizes page surfaces with live `browser.theme` or the
+ * user's matched Chrome Theme Swatch / EyeDropper color (with WCAG 2.1 AA guarantees).
  */
 export function applyStudioThemeToDocument(
   mode: StudioThemeMode,
   doc: Document = document,
+  context?: StudioThemeContext,
 ): ResolvedStudioTheme {
   const prefersDark =
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-color-scheme: dark)").matches
       : true;
-  const resolved = resolveStudioTheme(mode, prefersDark);
+
+  let browserTokens: SurfaceThemeTokens | null = null;
+  if (mode === "browser") {
+    if (context?.settings) {
+      browserTokens = resolveEffectiveSurfaceTokens(
+        context.settings,
+        context.browserTheme,
+        prefersDark,
+      );
+    } else {
+      const liveToolbar = context?.browserTheme?.toolbar ?? context?.browserTheme?.frame;
+      if (liveToolbar) {
+        browserTokens = deriveSurfaceThemeTokens(
+          liveToolbar,
+          context?.browserTheme?.popup ?? "",
+          context?.browserTheme?.bookmarkText ?? "",
+          prefersDark,
+        );
+      }
+    }
+  }
+
+  const resolved = resolveStudioTheme(mode, prefersDark, browserTokens?.menuIsDark ?? null);
   const isDark = resolved === "warm-obsidian" || resolved === "architectural-dark";
-  doc.documentElement.dataset.studioTheme = resolved;
-  doc.documentElement.style.colorScheme = isDark ? "dark" : "light";
+  const rootEl = doc.documentElement;
+  rootEl.dataset.studioTheme = resolved;
+  rootEl.dataset.studioThemeMode = mode;
+  rootEl.style.colorScheme = isDark ? "dark" : "light";
+
+  if (mode === "browser" && browserTokens) {
+    rootEl.style.setProperty("--bg", browserTokens.wellBg);
+    rootEl.style.setProperty("--rail", browserTokens.barBg);
+    rootEl.style.setProperty("--bg-subtle", browserTokens.barBg);
+    rootEl.style.setProperty("--bg-well", browserTokens.wellBg);
+    rootEl.style.setProperty("--card", browserTokens.menuBg);
+    rootEl.style.setProperty("--card-elevated", browserTokens.barBg);
+    rootEl.style.setProperty("--surface", browserTokens.menuBg);
+    rootEl.style.setProperty("--surface-2", browserTokens.barBg);
+    rootEl.style.setProperty("--border", browserTokens.menuBorder);
+    rootEl.style.setProperty("--border-strong", browserTokens.chipBorder);
+    rootEl.style.setProperty("--control-border", browserTokens.chipBorder);
+    rootEl.style.setProperty("--text", browserTokens.menuText);
+    rootEl.style.setProperty("--ink", browserTokens.menuText);
+    rootEl.style.setProperty("--muted", browserTokens.menuTextMuted);
+    if (context?.settings) {
+      const accent = deriveAccentTokens(
+        context.settings.accentPreset,
+        context.settings.accentCustomHex,
+        browserTokens.menuIsDark,
+        browserTokens.menuRgbTuple,
+      );
+      applyAccentTokensToElement(rootEl, accent, "--");
+    }
+  } else {
+    for (const prop of BROWSER_STUDIO_OVERRIDE_PROPS) {
+      rootEl.style.removeProperty(prop);
+    }
+  }
+
   return resolved;
 }
 

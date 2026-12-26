@@ -37,14 +37,20 @@ export type ExtensionsViewMode = "list" | "grid";
 export type ExtensionsSortMode = "enabled-first" | "az";
 export type HighlightRange = readonly [start: number, end: number];
 
-// v2.0 Settings Studio Theme & Extensive Bar/Menu Customization Types
+// v2.0 Settings Theme & Extensive Bar/Menu Customization Types
 export type StudioThemeMode =
-  "warm-obsidian" | "warm-paper" | "architectural-dark" | "architectural-light" | "auto";
+  | "warm-obsidian"
+  | "warm-paper"
+  | "architectural-dark"
+  | "architectural-light"
+  | "browser"
+  | "auto";
 export type ResolvedStudioTheme =
   "warm-obsidian" | "warm-paper" | "architectural-dark" | "architectural-light";
 export type FontWeightMode = "normal" | "medium" | "semibold";
 export type FolderIconStyle = "chrome" | "filled" | "minimal";
 export type MenuItemDensity = "compact" | "standard" | "comfortable";
+export type BarBorderStyle = "none" | "subtle" | "accent" | "custom";
 
 export interface CustomStylePreset {
   id: string;
@@ -137,13 +143,15 @@ export interface Settings {
   itemGapPx: number;
   animationMs: number;
 
-  // v2.0 Settings Studio Theme & Fine-Grained Visual/Menu Customizations
+  // v2.0 Settings Theme & Fine-Grained Visual/Menu Customizations
   studioTheme: StudioThemeMode;
   fontWeight: FontWeightMode;
   itemRadiusPx: number;
   showFavicons: boolean;
   folderIconStyle: FolderIconStyle;
+  barBorderStyle: BarBorderStyle;
   barBorderWidthPx: number;
+  barBorderCustomHex: string;
   floatingOffsetYPx: number;
   shadowIntensityPct: number;
   tooltipDelayMs: number;
