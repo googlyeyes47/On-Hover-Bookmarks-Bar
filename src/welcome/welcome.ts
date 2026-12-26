@@ -11,25 +11,26 @@ import {
   clearNode,
   el,
   folderIconShapes,
-  resolveStudioTheme,
   svgIcon,
 } from "../shared/dom";
 import type {
   BarLayout,
   BgPushEvent,
   BgRequest,
+  BrowserThemeColors,
   BrowserThemePresetId,
   FolderIconStyle,
-  ResolvedStudioTheme,
   Settings,
   SettingsWithZoom,
+  StudioThemeMode,
   SurfaceTexture,
   ThemeSurfaceMode,
 } from "../shared/types";
 
 interface StudioThemeOption {
-  value: ResolvedStudioTheme;
+  value: StudioThemeMode;
   label: string;
+  title: string;
 }
 
 interface BarLayoutOption {
@@ -60,10 +61,36 @@ interface SurfaceQuickOption {
 }
 
 const STUDIO_THEME_OPTIONS: readonly StudioThemeOption[] = [
-  { value: "warm-obsidian", label: "Warm Obsidian" },
-  { value: "warm-paper", label: "Warm Paper" },
-  { value: "architectural-dark", label: "Architectural Dark" },
-  { value: "architectural-light", label: "Architectural Light" },
+  {
+    value: "warm-obsidian",
+    label: "Warm Obsidian",
+    title: "Warm Obsidian — Deep warm dark surfaces with amber accents",
+  },
+  {
+    value: "warm-paper",
+    label: "Warm Paper",
+    title: "Warm Paper — Editorial warm light surfaces with bronze accents",
+  },
+  {
+    value: "architectural-dark",
+    label: "Architectural Dark",
+    title: "Architectural Dark — Precision graphite dark surfaces with cobalt accents",
+  },
+  {
+    value: "architectural-light",
+    label: "Architectural Light",
+    title: "Architectural Light — Crisp neutral light surfaces with cobalt accents",
+  },
+  {
+    value: "browser",
+    label: "Match Browser",
+    title: "Match Browser — Harmonize Settings surfaces with your active browser theme",
+  },
+  {
+    value: "auto",
+    label: "Match OS",
+    title: "Match OS — Automatically follow your operating system dark or light appearance",
+  },
 ];
 
 const BAR_LAYOUT_OPTIONS: readonly BarLayoutOption[] = [
@@ -155,9 +182,10 @@ const SURFACE_QUICK_OPTIONS: readonly SurfaceQuickOption[] = [
 const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
 
 let currentSettings: Settings = DEFAULT_SETTINGS;
+let currentBrowserTheme: BrowserThemeColors | null = null;
 let updateSeq = 0;
 
-const studioThemeButtons = new Map<ResolvedStudioTheme, HTMLButtonElement>();
+const studioThemeButtons = new Map<StudioThemeMode, HTMLButtonElement>();
 const barLayoutButtons = new Map<BarLayout, HTMLButtonElement>();
 const folderStyleButtons = new Map<FolderIconStyle, HTMLButtonElement>();
 const surfaceButtons = new Map<
@@ -196,7 +224,10 @@ function formatActiveStyleLabel(settings: Settings): string {
 }
 
 function syncWelcomeAppearance(settings: Settings): void {
-  applyStudioThemeToDocument(settings.studioTheme);
+  applyStudioThemeToDocument(settings.studioTheme, document, {
+    settings,
+    browserTheme: currentBrowserTheme,
+  });
   document.documentElement.dataset.motion = settings.motionStyle;
 }
 
@@ -208,11 +239,16 @@ function syncAllUi(): void {
     activeChip.textContent = formatActiveStyleLabel(currentSettings);
   }
 
-  const resolvedTheme = resolveStudioTheme(currentSettings.studioTheme, darkMedia.matches);
+  let matchedTheme = false;
   for (const [val, btn] of studioThemeButtons.entries()) {
-    const isChecked = val === resolvedTheme;
+    const isChecked = val === currentSettings.studioTheme;
+    if (isChecked) matchedTheme = true;
     btn.setAttribute("aria-checked", String(isChecked));
     btn.tabIndex = isChecked ? 0 : -1;
+  }
+  if (!matchedTheme) {
+    const firstBtn = studioThemeButtons.values().next().value;
+    if (firstBtn) firstBtn.tabIndex = 0;
   }
 
   for (const [val, btn] of barLayoutButtons.entries()) {
@@ -337,6 +373,7 @@ function renderStudioThemeSwitcher(): void {
       {
         className: "theme-pill",
         type: "button",
+        title: option.title,
         dataset: { welcomeStudioTheme: option.value },
         attrs: {
           role: "radio",
@@ -571,6 +608,7 @@ async function loadInitialSettings(): Promise<void> {
       | { ok: false; error: string };
     if (res?.ok && res.data?.settings) {
       currentSettings = sanitizeSettings(res.data.settings);
+      currentBrowserTheme = res.data.browserTheme ?? null;
       syncAllUi();
     }
   } catch {
@@ -588,6 +626,9 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     const push = msg as BgPushEvent;
     if (push.type === "SETTINGS_UPDATED") {
       currentSettings = sanitizeSettings(push.settings);
+      syncAllUi();
+    } else if (push.type === "BROWSER_THEME_UPDATED") {
+      currentBrowserTheme = push.theme ?? null;
       syncAllUi();
     }
   });

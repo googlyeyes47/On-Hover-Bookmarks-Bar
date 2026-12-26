@@ -1,5 +1,5 @@
 /* ============================================================================
-   Hover Bar v2.0 Welcome Playground — Editorial Studio Theme System
+   Hover Bar v2.0 Welcome Playground — Editorial Settings Theme System
    Default :root is Warm Obsidian to guarantee zero light flash on initial paint.
    ============================================================================ */
 :root,
@@ -121,6 +121,10 @@
   --swatch-glass-pill: rgba(255, 255, 255, 0.78);
   --swatch-glass-border: rgba(255, 255, 255, 0.92);
   --swatch-hc-border: #15181e;
+}
+
+:root[data-studio-theme-mode="browser"] {
+  --surface-hover: color-mix(in srgb, var(--surface-2) 88%, var(--ink) 12%);
 }
 
 *,
@@ -423,10 +427,10 @@ h1 {
   outline-offset: 2px;
 }
 
-/* Studio Theme 4-Column Switcher */
+/* Settings Theme 6-Option Switcher (3x2 desktop, 2x3 mobile) */
 .studio-theme-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
 }
 
@@ -535,6 +539,38 @@ h1 {
 
 .theme-swatch[data-theme-swatch="architectural-light"]::after {
   background: #1d5fd6;
+}
+
+.theme-swatch[data-theme-swatch="browser"] {
+  background: linear-gradient(180deg, #343a44 0%, #343a44 38%, #e7ebf0 38%, #e7ebf0 100%);
+  border-color: #6b7687;
+}
+
+.theme-swatch[data-theme-swatch="browser"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: #eef0f4;
+  opacity: 0.9;
+}
+
+.theme-swatch[data-theme-swatch="browser"]::after {
+  background: var(--accent);
+  border: 1px solid var(--surface);
+}
+
+.theme-swatch[data-theme-swatch="auto"] {
+  background: linear-gradient(135deg, #141210 0%, #141210 50%, #f7f4ef 50%, #f7f4ef 100%);
+  border-color: var(--border-strong);
+}
+
+.theme-swatch[data-theme-swatch="auto"]::after {
+  background: var(--accent);
+  border: 1px solid var(--surface);
 }
 
 /* Segmented Controls (Bar Layout & Folder Style) */

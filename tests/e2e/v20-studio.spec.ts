@@ -112,7 +112,29 @@ function startStrictCspServer(): Promise<{ server: Server; baseUrl: string }> {
   });
 }
 
-test("v2.0 Test 1: options.html defaults to warm-obsidian, switches to architectural-light, persists across reload, and switches back cleanly", async () => {
+async function ensureLocatorVisibleAcrossTabs(page: Page, selector: string): Promise<void> {
+  const target = page.locator(selector).first();
+  if (await target.isVisible()) return;
+  const tabs = page.locator('.tab-list[role="tablist"] [role="tab"]');
+  const tabCount = await tabs.count();
+  for (let i = 0; i < tabCount; i++) {
+    await tabs.nth(i).click();
+    if (await target.isVisible()) return;
+  }
+}
+
+async function setRangeSliderValue(page: Page, selector: string, value: number): Promise<void> {
+  const slider = page.locator(selector);
+  await expect(slider).toBeVisible();
+  await slider.evaluate((node, val) => {
+    const input = node as HTMLInputElement;
+    input.value = String(val);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+}
+
+test("v2.0 Test 1: options.html title is Hover Bar — Settings (no Settings Studio), supports all 6 studio themes including browser & auto with reload persistence", async () => {
   const harness = await launchExtension();
   try {
     const optionsPage = await harness.context.newPage();
@@ -122,43 +144,127 @@ test("v2.0 Test 1: options.html defaults to warm-obsidian, switches to architect
       waitUntil: "networkidle",
     });
 
-    // Verify Settings Studio structural contract hooks
+    // Verify page title and that visible headings/subtitles do NOT say "Settings Studio"
+    await expect(optionsPage).toHaveTitle("Hover Bar — Settings");
+    const visibleHeadingTexts = await optionsPage.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll(
+          "h1, h2, h3, h4, [role='heading'], header, .brand-sub, .header-sub, .page-sub, .subtitle, [class*='subtitle'], [class*='tagline']",
+        ),
+      );
+      return nodes
+        .filter((node) => {
+          const style = window.getComputedStyle(node);
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            node.getClientRects().length > 0
+          );
+        })
+        .map((node) => (node.textContent ?? "").trim())
+        .filter((text) => text.length > 0);
+    });
+    expect(visibleHeadingTexts.length).toBeGreaterThan(0);
+    for (const text of visibleHeadingTexts) {
+      expect(text).not.toMatch(/settings studio/i);
+    }
+
+    // Verify Settings page structural contract hooks
     await expect(optionsPage.locator('.tab-list[role="tablist"]')).toBeVisible();
     await expect(optionsPage.locator('.tab-list[role="tablist"] [role="tab"]')).toHaveCount(6);
     await expect(optionsPage.locator(".preview-shadow-host")).toBeAttached();
     await expect(optionsPage.locator(".sidebar-search")).toBeVisible();
 
-    // Default Studio Theme is warm-obsidian
+    // All 6 studio theme choices must be exposed
+    const expectedThemeChoices = [
+      "warm-obsidian",
+      "warm-paper",
+      "architectural-dark",
+      "architectural-light",
+      "browser",
+      "auto",
+    ] as const;
+    for (const choice of expectedThemeChoices) {
+      await expect(optionsPage.locator(`[data-studio-theme-choice="${choice}"]`)).toBeVisible();
+    }
+
+    // Default Settings Theme is warm-obsidian
     await expect(optionsPage.locator("html")).toHaveAttribute("data-studio-theme", "warm-obsidian");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme-mode",
+      "warm-obsidian",
+    );
     expect((await getSettingsFromExtPage(optionsPage)).studioTheme).toBe("warm-obsidian");
 
-    // Switch to architectural-light via contract button
-    const lightBtn = optionsPage.locator('[data-studio-theme-choice="architectural-light"]');
-    await expect(lightBtn).toBeVisible();
-    await lightBtn.click();
-
+    // Switch to architectural-light via contract button and verify persistence across reload
+    await optionsPage.locator('[data-studio-theme-choice="architectural-light"]').click();
     await expect(optionsPage.locator("html")).toHaveAttribute(
       "data-studio-theme",
+      "architectural-light",
+    );
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme-mode",
       "architectural-light",
     );
     await expect
       .poll(async () => (await getSettingsFromExtPage(optionsPage)).studioTheme)
       .toBe("architectural-light");
 
-    // Reload options.html and verify architectural-light persisted
     await optionsPage.reload({ waitUntil: "networkidle" });
     await expect(optionsPage.locator("html")).toHaveAttribute(
       "data-studio-theme",
       "architectural-light",
     );
-    expect((await getSettingsFromExtPage(optionsPage)).studioTheme).toBe("architectural-light");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme-mode",
+      "architectural-light",
+    );
+
+    // Switch to Match Browser ("browser") and verify persistence + data-studio-theme-mode across reload
+    await optionsPage.locator('[data-studio-theme-choice="browser"]').click();
+    await expect(optionsPage.locator("html")).toHaveAttribute("data-studio-theme-mode", "browser");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme",
+      /^architectural-(dark|light)$/,
+    );
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).studioTheme)
+      .toBe("browser");
+
+    await optionsPage.reload({ waitUntil: "networkidle" });
+    await expect(optionsPage.locator("html")).toHaveAttribute("data-studio-theme-mode", "browser");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme",
+      /^architectural-(dark|light)$/,
+    );
+    expect((await getSettingsFromExtPage(optionsPage)).studioTheme).toBe("browser");
+
+    // Switch to Match OS ("auto") and verify persistence + data-studio-theme-mode across reload
+    await optionsPage.locator('[data-studio-theme-choice="auto"]').click();
+    await expect(optionsPage.locator("html")).toHaveAttribute("data-studio-theme-mode", "auto");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme",
+      /^warm-(obsidian|paper)$/,
+    );
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).studioTheme)
+      .toBe("auto");
+
+    await optionsPage.reload({ waitUntil: "networkidle" });
+    await expect(optionsPage.locator("html")).toHaveAttribute("data-studio-theme-mode", "auto");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme",
+      /^warm-(obsidian|paper)$/,
+    );
+    expect((await getSettingsFromExtPage(optionsPage)).studioTheme).toBe("auto");
 
     // Switch back to warm-obsidian cleanly
-    const obsidianBtn = optionsPage.locator('[data-studio-theme-choice="warm-obsidian"]');
-    await expect(obsidianBtn).toBeVisible();
-    await obsidianBtn.click();
-
+    await optionsPage.locator('[data-studio-theme-choice="warm-obsidian"]').click();
     await expect(optionsPage.locator("html")).toHaveAttribute("data-studio-theme", "warm-obsidian");
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme-mode",
+      "warm-obsidian",
+    );
     await expect
       .poll(async () => (await getSettingsFromExtPage(optionsPage)).studioTheme)
       .toBe("warm-obsidian");
@@ -452,7 +558,7 @@ test("v2.0 Test 3: v2.0 visual customizations render live content-script Hover B
   }
 });
 
-test("v2.0 Test 4: welcome.html matches active studio theme, has 0 errors, and persists studio theme & folder style updates via GET_SETTINGS", async () => {
+test("v2.0 Test 4: welcome.html supports all 6 studio themes (including browser & auto) and persists theme & folder style updates via GET_SETTINGS", async () => {
   const harness = await launchExtension();
   try {
     const welcomePage = await harness.context.newPage();
@@ -464,28 +570,66 @@ test("v2.0 Test 4: welcome.html matches active studio theme, has 0 errors, and p
 
     // Matches default warm-obsidian studio theme
     await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme", "warm-obsidian");
+    await expect(welcomePage.locator("html")).toHaveAttribute(
+      "data-studio-theme-mode",
+      "warm-obsidian",
+    );
     expect((await getSettingsFromExtPage(welcomePage)).studioTheme).toBe("warm-obsidian");
 
-    // Pick a concrete non-default studio theme choice exposed by welcome.html
-    const themeChoice = welcomePage
-      .locator(
-        '[data-welcome-studio-theme]:not([data-welcome-studio-theme="warm-obsidian"]):not([data-welcome-studio-theme="auto"])',
-      )
-      .first();
-    await expect(themeChoice).toBeVisible();
-    const chosenTheme = await themeChoice.getAttribute("data-welcome-studio-theme");
-    expect(["warm-paper", "architectural-dark", "architectural-light"]).toContain(chosenTheme);
+    // Verify all 6 welcome studio theme choices including browser & auto are present
+    const welcomeModes = [
+      "warm-obsidian",
+      "warm-paper",
+      "architectural-dark",
+      "architectural-light",
+      "browser",
+      "auto",
+    ] as const;
+    for (const mode of welcomeModes) {
+      await expect(welcomePage.locator(`[data-welcome-studio-theme="${mode}"]`)).toBeVisible();
+    }
 
-    await themeChoice.click();
+    // Select Match Browser ("browser") and verify persistence across reload
+    await welcomePage.locator('[data-welcome-studio-theme="browser"]').click();
+    await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme-mode", "browser");
     await expect(welcomePage.locator("html")).toHaveAttribute(
       "data-studio-theme",
-      chosenTheme ?? "",
+      /^architectural-(dark|light)$/,
     );
     await expect
       .poll(async () => (await getSettingsFromExtPage(welcomePage)).studioTheme)
-      .toBe(chosenTheme);
+      .toBe("browser");
 
-    // Pick a non-default folder icon style exposed by welcome.html
+    await welcomePage.reload({ waitUntil: "networkidle" });
+    await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme-mode", "browser");
+    expect((await getSettingsFromExtPage(welcomePage)).studioTheme).toBe("browser");
+
+    // Select Match OS ("auto") and verify persistence across reload
+    await welcomePage.locator('[data-welcome-studio-theme="auto"]').click();
+    await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme-mode", "auto");
+    await expect(welcomePage.locator("html")).toHaveAttribute(
+      "data-studio-theme",
+      /^warm-(obsidian|paper)$/,
+    );
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(welcomePage)).studioTheme)
+      .toBe("auto");
+
+    await welcomePage.reload({ waitUntil: "networkidle" });
+    await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme-mode", "auto");
+    expect((await getSettingsFromExtPage(welcomePage)).studioTheme).toBe("auto");
+
+    // Pick a concrete non-default studio theme choice + non-default folder icon style
+    await welcomePage.locator('[data-welcome-studio-theme="warm-paper"]').click();
+    await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme", "warm-paper");
+    await expect(welcomePage.locator("html")).toHaveAttribute(
+      "data-studio-theme-mode",
+      "warm-paper",
+    );
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(welcomePage)).studioTheme)
+      .toBe("warm-paper");
+
     const folderChoice = welcomePage
       .locator('[data-welcome-folder-style]:not([data-welcome-folder-style="chrome"])')
       .first();
@@ -498,19 +642,185 @@ test("v2.0 Test 4: welcome.html matches active studio theme, has 0 errors, and p
       .poll(async () => (await getSettingsFromExtPage(welcomePage)).folderIconStyle)
       .toBe(chosenFolderStyle);
 
-    // Reload welcome.html and confirm studio theme remains applied from persisted settings
+    // Reload welcome.html and confirm studio theme & folder style remain persisted
     await welcomePage.reload({ waitUntil: "networkidle" });
+    await expect(welcomePage.locator("html")).toHaveAttribute("data-studio-theme", "warm-paper");
     await expect(welcomePage.locator("html")).toHaveAttribute(
-      "data-studio-theme",
-      chosenTheme ?? "",
+      "data-studio-theme-mode",
+      "warm-paper",
     );
     const finalSettings = await getSettingsFromExtPage(welcomePage);
-    expect(finalSettings.studioTheme).toBe(chosenTheme);
+    expect(finalSettings.studioTheme).toBe("warm-paper");
     expect(finalSettings.folderIconStyle).toBe(chosenFolderStyle);
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   } finally {
     await harness.cleanup();
+  }
+});
+
+test("v2.0 Test 5: Bar Border Style (none/subtle/accent/custom) and Border Thickness (0-4px) persist via GET_SETTINGS and render cleanly on strict-CSP page", async () => {
+  const { server, baseUrl } = await startStrictCspServer();
+  const harness = await launchExtension();
+  try {
+    // Seed bookmarks so the live bar renders items + folder cleanly
+    await harness.sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Border Test Bookmark",
+        url: "https://example.com/",
+      });
+      const folder = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Border Folder",
+      });
+      await chrome.bookmarks.create({
+        parentId: folder.id,
+        title: "Nested Item",
+        url: "https://example.org/",
+      });
+    });
+
+    const optionsPage = await harness.context.newPage();
+    const optionsLog = trackPageErrors(optionsPage);
+    await optionsPage.goto(`chrome-extension://${harness.extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    // Locate Bar Border Style controls across tabs
+    await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-bar-border-style="subtle"]');
+    const borderStyles = ["none", "subtle", "accent", "custom"] as const;
+    for (const style of borderStyles) {
+      await expect(optionsPage.locator(`[data-bar-border-style="${style}"]`)).toBeVisible();
+    }
+
+    // Exercise every Bar Border Style choice and verify persistence via GET_SETTINGS
+    for (const style of borderStyles) {
+      await optionsPage.locator(`[data-bar-border-style="${style}"]`).click();
+      await expect
+        .poll(async () => (await getSettingsFromExtPage(optionsPage)).barBorderStyle)
+        .toBe(style);
+    }
+
+    // Select "accent" border style and exercise Border Thickness slider across 0..4px
+    await optionsPage.locator('[data-bar-border-style="accent"]').click();
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).barBorderStyle)
+      .toBe("accent");
+
+    await ensureLocatorVisibleAcrossTabs(optionsPage, "#hb-border-thickness-slider");
+    const slider = optionsPage.locator("#hb-border-thickness-slider");
+    await expect(slider).toBeVisible();
+    await expect(slider).toHaveAttribute("min", "0");
+    await expect(slider).toHaveAttribute("max", "4");
+
+    await setRangeSliderValue(optionsPage, "#hb-border-thickness-slider", 0);
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).barBorderWidthPx)
+      .toBe(0);
+
+    await setRangeSliderValue(optionsPage, "#hb-border-thickness-slider", 4);
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).barBorderWidthPx)
+      .toBe(4);
+
+    await setRangeSliderValue(optionsPage, "#hb-border-thickness-slider", 3);
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).barBorderWidthPx)
+      .toBe(3);
+
+    // Reload options.html and confirm border style & thickness persisted
+    await optionsPage.reload({ waitUntil: "networkidle" });
+    const persisted = await getSettingsFromExtPage(optionsPage);
+    expect(persisted.barBorderStyle).toBe("accent");
+    expect(persisted.barBorderWidthPx).toBe(3);
+    await optionsPage.close();
+
+    // Open strict-CSP page and verify the customized Hover Bar renders cleanly with 0 errors and 0 CSP violations
+    const page = await harness.context.newPage();
+    const { pageErrors, consoleErrors } = trackPageErrors(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __cspViolations: string[] };
+      w.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => {
+        w.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+    });
+
+    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(200);
+
+    await page.mouse.move(300, 2);
+    await expect(page.locator("hoverbar-root")).toHaveCount(1, { timeout: 5_000 });
+    await page.waitForTimeout(220);
+
+    const isShadowClosed = await page.evaluate(() => {
+      const host = document.querySelector("hoverbar-root");
+      return Boolean(host) && host?.shadowRoot === null;
+    });
+    expect(isShadowClosed).toBe(true);
+
+    const cdp = await harness.context.newCDPSession(page);
+    const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+    type CdpNode = {
+      nodeName?: string;
+      backendNodeId?: number;
+      children?: CdpNode[];
+      shadowRoots?: CdpNode[];
+    };
+    let shadowBackendId = 0;
+    const walk = (n: CdpNode) => {
+      if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+        shadowBackendId = n.shadowRoots[0].backendNodeId;
+        return;
+      }
+      for (const c of n.children ?? []) walk(c);
+      for (const sr of n.shadowRoots ?? []) walk(sr);
+    };
+    walk(doc.root as CdpNode);
+    expect(shadowBackendId).toBeGreaterThan(0);
+
+    const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: shadowBackendId });
+    const evalRes = await cdp.send("Runtime.callFunctionOn", {
+      objectId: resolved.object.objectId,
+      returnByValue: true,
+      functionDeclaration: `function() {
+        const bar = this.querySelector(".hb-bar");
+        const rect = bar ? bar.getBoundingClientRect() : null;
+        return {
+          barOpen: bar?.dataset.open === "true",
+          barWidth: rect ? Math.round(rect.width) : 0,
+          barHeight: rect ? Math.round(rect.height) : 0,
+          itemCount: this.querySelectorAll(".hb-items .hb-item").length,
+        };
+      }`,
+    });
+    const barState = evalRes.result.value as {
+      barOpen: boolean;
+      barWidth: number;
+      barHeight: number;
+      itemCount: number;
+    };
+    expect(barState.barOpen).toBe(true);
+    expect(barState.barWidth).toBeGreaterThan(100);
+    expect(barState.barHeight).toBeGreaterThan(20);
+    expect(barState.itemCount).toBeGreaterThanOrEqual(2);
+
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(optionsLog.pageErrors).toEqual([]);
+    expect(optionsLog.consoleErrors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+    server.close();
   }
 });

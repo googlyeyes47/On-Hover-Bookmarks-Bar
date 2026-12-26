@@ -56,6 +56,7 @@ import {
 import type {
   AccentPreset,
   ApplyExtensionProfileResult,
+  BarBorderStyle,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
@@ -121,7 +122,7 @@ const STUDIO_THEME_OPTIONS: readonly StudioThemeOption[] = [
   {
     id: "warm-obsidian",
     label: "Warm Obsidian",
-    tagline: "Dark amber studio",
+    tagline: "Warm dark obsidian",
     bg: "#141210",
     rail: "#191613",
     surface: "#1f1b18",
@@ -163,9 +164,20 @@ const STUDIO_THEME_OPTIONS: readonly StudioThemeOption[] = [
     accent: "#1d5fd6",
   },
   {
+    id: "browser",
+    label: "Match Browser",
+    tagline: "Matches browser theme",
+    bg: "#232830",
+    rail: "#d2d6dc",
+    surface: "#ffffff",
+    border: "#5d6878",
+    muted: "#9aa5b4",
+    accent: "#4f8ff7",
+  },
+  {
     id: "auto",
-    label: "Auto",
-    tagline: "Follow OS theme",
+    label: "Match OS",
+    tagline: "Matches OS Light / Dark",
     bg: "#141210",
     rail: "#f0ebe3",
     surface: "#ffffff",
@@ -203,7 +215,9 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "glassOpacityPct",
     "glassTint",
     "showHairlineBorder",
+    "barBorderStyle",
     "barBorderWidthPx",
+    "barBorderCustomHex",
     "floatingOffsetYPx",
     "cornerRadiusPx",
     "density",
@@ -1183,7 +1197,7 @@ function createLivePreview(
       el("span", { className: "preview-win-dot" }),
       el("span", { className: "preview-win-dot" }),
     ),
-    el("div", { className: "preview-omnibox", text: "hoverbar.app/studio" }),
+    el("div", { className: "preview-omnibox", text: "hoverbar.app" }),
     stageTagEl,
   );
 
@@ -1256,6 +1270,7 @@ function createLivePreview(
       depth: "subtle",
       motionStyle: "spring",
       motion: "on",
+      barBorder: "subtle",
     },
   });
 
@@ -3042,8 +3057,13 @@ function createLivePreview(
     const fontSize = s.fontSizePx;
     const lineHeight = fontSize + 4;
     const subFontSize = Math.max(10, fontSize - 2);
-    const effectiveBorderW = s.showHairlineBorder ? s.barBorderWidthPx : 0;
+    const effectiveBorderStyle: BarBorderStyle =
+      s.barBorderStyle === "none" || !s.showHairlineBorder || s.barBorderWidthPx === 0
+        ? "none"
+        : s.barBorderStyle;
+    const effectiveBorderW = effectiveBorderStyle === "none" ? 0 : s.barBorderWidthPx;
 
+    previewRoot.dataset.barBorder = effectiveBorderStyle;
     previewRoot.style.setProperty("--hb-blur", `${s.glassBlurPx}px`);
     previewRoot.style.setProperty("--hb-bg-alpha", String(bgAlpha));
     previewRoot.style.setProperty("--hb-menu-alpha", String(menuAlpha));
@@ -3052,7 +3072,20 @@ function createLivePreview(
       "--hb-item-radius",
       `min(${s.itemRadiusPx}px, calc(var(--hb-item-h) * 0.5))`,
     );
+    previewRoot.style.setProperty("--hb-border-width", `${effectiveBorderW}px`);
     previewRoot.style.setProperty("--hb-border-w", `${effectiveBorderW}px`);
+    if (effectiveBorderStyle === "none") {
+      previewRoot.style.setProperty("--hb-bar-border-color", "transparent");
+    } else if (effectiveBorderStyle === "accent") {
+      previewRoot.style.setProperty("--hb-bar-border-color", accentTokens.accent);
+    } else if (effectiveBorderStyle === "custom") {
+      previewRoot.style.setProperty(
+        "--hb-bar-border-color",
+        sanitizeAccentHex(s.barBorderCustomHex, "#6b7280"),
+      );
+    } else {
+      previewRoot.style.removeProperty("--hb-bar-border-color");
+    }
     previewRoot.style.setProperty(
       "--hb-dock-top",
       s.barLayout === "floating" ? `${s.floatingOffsetYPx}px` : "0px",
@@ -3355,9 +3388,12 @@ async function initOptions(): Promise<void> {
     return;
   }
 
-  // Apply the user's chosen Hover Bar v2.0 Settings Studio Theme immediately (Warm Obsidian default)
+  // Apply the user's chosen Hover Bar v2.0 Settings Theme immediately (Warm Obsidian default)
   const syncStudioTheme = (s: Settings) => {
-    applyStudioThemeToDocument(s.studioTheme);
+    applyStudioThemeToDocument(s.studioTheme, document, {
+      settings: s,
+      browserTheme: currentBrowserTheme,
+    });
   };
   syncStudioTheme(settings);
 
@@ -3497,6 +3533,7 @@ async function initOptions(): Promise<void> {
       scheduleBookmarksRefresh();
     } else if (push.type === "BROWSER_THEME_UPDATED") {
       currentBrowserTheme = push.theme ?? null;
+      syncStudioTheme(settings);
       syncAllControls(settings, false);
     } else if (push.type === "EXTENSIONS_UPDATED") {
       void refreshExtensionPermissionState();
@@ -3542,7 +3579,7 @@ async function initOptions(): Promise<void> {
     group?: string;
     badge?: HTMLElement;
   }> = [
-    { id: "appearance", label: "Appearance", group: "STUDIO" },
+    { id: "appearance", label: "Appearance", group: "APPEARANCE" },
     { id: "behavior", label: "Behavior & Motion", group: "EXPERIENCE" },
     { id: "bookmarks", label: "Bookmarks & Actions" },
     { id: "workspaces", label: "Workspaces", group: "WORKSPACE", badge: wsTabBadge },
@@ -3553,11 +3590,11 @@ async function initOptions(): Promise<void> {
   const tabButtons = new Map<TabId, HTMLButtonElement>();
   const tabPanels = new Map<TabId, HTMLElement>();
 
-  // Compact Studio Theme Swatch Switcher right in the left navigation rail
+  // Compact Settings Theme Swatch Switcher right in the left navigation rail
   const railThemeSwatchBtns = new Map<StudioThemeMode, HTMLButtonElement>();
   const railThemeSwatches = el("div", {
     className: "studio-theme-swatches",
-    attrs: { role: "group", "aria-label": "Studio theme" },
+    attrs: { role: "group", "aria-label": "Settings theme" },
   });
 
   for (const themeOpt of STUDIO_THEME_OPTIONS) {
@@ -3567,12 +3604,12 @@ async function initOptions(): Promise<void> {
       title: `${themeOpt.label} — ${themeOpt.tagline}`,
       attrs: {
         "data-studio-theme-choice": themeOpt.id,
-        "aria-label": `Studio theme: ${themeOpt.label}`,
+        "aria-label": `Settings theme: ${themeOpt.label}`,
         "aria-pressed": settings.studioTheme === themeOpt.id ? "true" : "false",
       },
       on: {
         click: () => {
-          void patch({ studioTheme: themeOpt.id }, `Studio theme: ${themeOpt.label}`);
+          void patch({ studioTheme: themeOpt.id }, `Settings theme: ${themeOpt.label}`);
         },
       },
     });
@@ -3591,7 +3628,7 @@ async function initOptions(): Promise<void> {
   const railThemeBar = el(
     "div",
     { className: "studio-theme-bar" },
-    el("span", { className: "studio-theme-bar-label", text: "Studio" }),
+    el("span", { className: "studio-theme-bar-label", text: "Theme" }),
     railThemeSwatches,
   );
 
@@ -3808,7 +3845,7 @@ async function initOptions(): Promise<void> {
           title: `Hover Bar v${manifestVer}`,
         }),
       ),
-      el("p", { className: "brand-sub", text: "Settings Studio" }),
+      el("p", { className: "brand-sub", text: "Settings" }),
       railThemeBar,
     ),
     searchWrap,
@@ -4655,16 +4692,16 @@ async function initOptions(): Promise<void> {
   syncControlFns.push((s) => syncPresetCards(s));
   appearancePanel.appendChild(presetsCard);
 
-  // 3A-1b. Settings Studio Theme Visual Card Picker (5 Editorial Themes)
+  // 3A-1b. Settings Theme Visual Card Picker (6 Themes)
   const studioThemeLabelId = `hb-studio-theme-${++controlCounter}`;
   const studioThemeLabel = el("span", {
     id: studioThemeLabelId,
     className: "row-label",
-    text: "Settings Studio Theme",
+    text: "Settings Appearance",
   });
   const studioThemeDesc = el("span", {
     className: "row-desc",
-    text: "Choose the visual atmosphere of this Settings Studio (independent of the Hover Bar theme).",
+    text: "Choose the theme for Settings, Popup, and Welcome (independent of the Hover Bar theme).",
   });
   const studioThemeGrid = el("div", {
     className: "studio-theme-grid",
@@ -4712,7 +4749,7 @@ async function initOptions(): Promise<void> {
         },
         on: {
           click: () => {
-            void patch({ studioTheme: opt.id }, `Studio theme: ${opt.label}`);
+            void patch({ studioTheme: opt.id }, `Settings theme: ${opt.label}`);
           },
         },
       },
@@ -4735,7 +4772,7 @@ async function initOptions(): Promise<void> {
         ev.preventDefault();
         const nextOpt = STUDIO_THEME_OPTIONS[nextIdx];
         if (nextOpt) {
-          void patch({ studioTheme: nextOpt.id }, `Studio theme: ${nextOpt.label}`);
+          void patch({ studioTheme: nextOpt.id }, `Settings theme: ${nextOpt.label}`);
           studioThemeCardBtns.get(nextOpt.id)?.focus();
         }
       }
@@ -4750,8 +4787,8 @@ async function initOptions(): Promise<void> {
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Studio Atmosphere" }),
-      el("span", { className: "card-sub", text: "5 curated editor themes" }),
+      el("h2", { text: "Settings Theme" }),
+      el("span", { className: "card-sub", text: "6 themes · Browser & OS sync" }),
     ),
   );
   const studioThemeRow = el(
@@ -4764,18 +4801,19 @@ async function initOptions(): Promise<void> {
   registerCard(
     "appearance",
     studioThemeCard,
-    "studio theme warm obsidian warm paper architectural dark light auto atmosphere",
+    "settings theme appearance warm obsidian warm paper architectural dark light browser match os auto popup welcome",
   );
   searchableRows.push({
     panelId: "appearance",
     cardEl: studioThemeCard,
     rowEl: studioThemeRow,
     labelEl: studioThemeLabel,
-    originalLabel: "Settings Studio Theme",
+    originalLabel: "Settings Appearance",
     descEl: studioThemeDesc,
     originalDesc:
-      "Choose the visual atmosphere of this Settings Studio (independent of the Hover Bar theme).",
-    keywords: "studio theme warm obsidian paper architectural dark light auto palette",
+      "Choose the theme for Settings, Popup, and Welcome (independent of the Hover Bar theme).",
+    keywords:
+      "settings theme appearance warm obsidian paper architectural dark light browser match os auto palette popup welcome",
   });
   syncControlFns.push((s) => {
     for (const [mode, btn] of studioThemeCardBtns) {
@@ -4786,7 +4824,7 @@ async function initOptions(): Promise<void> {
   });
   appearancePanel.appendChild(studioThemeCard);
 
-  // 3A-2. Match Browser Theme & Surface Material Card (v1.4 Studio)
+  // 3A-2. Match Browser Theme & Surface Material Card
   const themeMatchCard = el(
     "section",
     { className: "card" },
@@ -4805,21 +4843,21 @@ async function initOptions(): Promise<void> {
       "appearance",
       themeMatchCard,
       "Browser Theme Matching",
-      "Blend the bar with your browser via auto Light/Dark, a curated theme swatch, or custom/eyedropper color.",
+      "Blend the bar with your browser via Match Browser / OS, a curated theme swatch, or custom/eyedropper color.",
       "themeSurfaceMode",
       [
-        ["auto", "Auto Light/Dark"],
+        ["auto", "Match Browser / OS"],
         ["preset", "Theme Swatch"],
         ["custom", "Custom / Eyedropper"],
       ],
       {
         keywords:
-          "browser theme matching auto light dark swatch preset custom eyedropper toolbar color",
+          "browser theme matching match os auto light dark swatch preset custom eyedropper toolbar color",
         isDimmed: (s) => s.visualStyle === "high-contrast",
         dynamicDesc: (s) =>
           s.visualStyle === "high-contrast"
             ? "Overridden while High-Contrast visual style is active."
-            : "Blend the bar with your browser via auto Light/Dark, a curated theme swatch, or custom/eyedropper color.",
+            : "Blend the bar with your browser via Match Browser / OS, a curated theme swatch, or custom/eyedropper color.",
       },
     ),
   );
@@ -5519,17 +5557,17 @@ async function initOptions(): Promise<void> {
       "Follow system Light/Dark preference or lock to a specific theme.",
       "themeMode",
       [
-        ["auto", "Auto"],
+        ["auto", "Match OS Theme"],
         ["light", "Light"],
         ["dark", "Dark"],
       ],
       {
-        keywords: "color scheme dark mode light mode follow system",
+        keywords: "color scheme dark mode light mode follow system match os theme auto",
         isDimmed: (s) => s.themeSurfaceMode !== "auto",
         dynamicDesc: (s) =>
           s.themeSurfaceMode !== "auto"
             ? "Polarity is driven automatically by your selected Browser Theme swatch or custom color."
-            : "Follow system Light/Dark preference or lock to a specific theme.",
+            : "Follow OS Light/Dark preference or lock to a specific theme.",
       },
     ),
   );
@@ -5828,35 +5866,65 @@ async function initOptions(): Promise<void> {
       { keywords: "frosted glass tint sheen accent", isDimmed: notGlass },
     ),
   );
-  // Border Thickness (0px / 1px / 2px) cleanly synchronized with showHairlineBorder
-  const borderWidthLabelId = `hb-border-width-${++controlCounter}`;
-  const borderWidthLabel = el("span", {
-    id: borderWidthLabelId,
+  // Dedicated Bar Border group (Style, Thickness 0–4px, Custom Color + EyeDropper)
+  accentGlassCard.appendChild(el("div", { className: "group-label", text: "Bar Border" }));
+
+  const borderStyleLabelId = `hb-bar-border-style-${++controlCounter}`;
+  const borderStyleLabel = el("span", {
+    id: borderStyleLabelId,
     className: "row-label",
-    text: "Border Thickness",
+    text: "Bar Border Style",
   });
-  const borderWidthDesc = el("span", {
+  const borderStyleDesc = el("span", {
     className: "row-desc",
-    text: "Control the hairline edge stroke around the bar and dropdown menus.",
+    text: "Choose a neutral hairline, accent edge, custom color, or no border around the Hover Bar.",
   });
-  const borderWidthTrack = el("div", {
+  const borderStyleTrack = el("div", {
     className: "seg-track",
-    attrs: { role: "radiogroup", "aria-labelledby": borderWidthLabelId },
+    attrs: { role: "radiogroup", "aria-labelledby": borderStyleLabelId },
   });
-  const borderWidthOpts: ReadonlyArray<readonly [number, string]> = [
-    [0, "None (0px)"],
-    [1, "Hairline (1px)"],
-    [2, "Bold (2px)"],
+  const borderStyleOpts: ReadonlyArray<readonly [BarBorderStyle, string]> = [
+    ["none", "None"],
+    ["subtle", "Subtle"],
+    ["accent", "Accent"],
+    ["custom", "Custom"],
   ];
-  const borderWidthBtns = new Map<number, HTMLButtonElement>();
-  const applyBorderWidth = (w: number) => {
+  const borderStyleBtns = new Map<BarBorderStyle, HTMLButtonElement>();
+  const getEffectiveBorderStyle = (s: Settings): BarBorderStyle =>
+    s.barBorderStyle === "none" || !s.showHairlineBorder || s.barBorderWidthPx === 0
+      ? "none"
+      : s.barBorderStyle;
+
+  const applyBorderStyle = (style: BarBorderStyle) => {
+    if (style === "none") {
+      void patch(
+        { barBorderStyle: "none", barBorderWidthPx: 0, showHairlineBorder: false },
+        "Bar border hidden",
+      );
+      return;
+    }
+    const nextWidth = Math.max(1, settings.barBorderWidthPx);
+    if (style === "custom") {
+      void patch(
+        {
+          barBorderStyle: "custom",
+          showHairlineBorder: true,
+          barBorderWidthPx: nextWidth,
+          barBorderCustomHex: settings.barBorderCustomHex || "#6b7280",
+        },
+        "Bar border: Custom",
+      );
+      return;
+    }
     void patch(
-      { barBorderWidthPx: w, showHairlineBorder: w > 0 },
-      w === 0 ? "Bar border hidden" : `Border thickness set to ${w}px`,
+      { barBorderStyle: style, showHairlineBorder: true, barBorderWidthPx: nextWidth },
+      style === "accent" ? "Bar border: Accent" : "Bar border: Subtle",
     );
   };
-  for (let i = 0; i < borderWidthOpts.length; i++) {
-    const opt = borderWidthOpts[i];
+
+  const initialBorderStyle = getEffectiveBorderStyle(settings);
+  for (let i = 0; i < borderStyleOpts.length; i++) {
+    const opt = borderStyleOpts[i];
     if (!opt) continue;
     const [val, text] = opt;
     const btn = el("button", {
@@ -5865,65 +5933,384 @@ async function initOptions(): Promise<void> {
       text,
       attrs: {
         role: "radio",
-        "aria-checked":
-          (settings.showHairlineBorder ? settings.barBorderWidthPx : 0) === val ? "true" : "false",
-        tabindex:
-          (settings.showHairlineBorder ? settings.barBorderWidthPx : 0) === val ? "0" : "-1",
+        "data-bar-border-style": val,
+        "aria-checked": initialBorderStyle === val ? "true" : "false",
+        tabindex: initialBorderStyle === val ? "0" : "-1",
       },
-      on: { click: () => applyBorderWidth(val) },
+      on: { click: () => applyBorderStyle(val) },
     });
     btn.addEventListener("keydown", (ev) => {
       let nextIdx = -1;
       if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
-        nextIdx = (i + 1) % borderWidthOpts.length;
+        nextIdx = (i + 1) % borderStyleOpts.length;
       } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
-        nextIdx = (i - 1 + borderWidthOpts.length) % borderWidthOpts.length;
+        nextIdx = (i - 1 + borderStyleOpts.length) % borderStyleOpts.length;
       } else if (ev.key === "Home") {
         nextIdx = 0;
       } else if (ev.key === "End") {
-        nextIdx = borderWidthOpts.length - 1;
+        nextIdx = borderStyleOpts.length - 1;
       }
       if (nextIdx >= 0) {
         ev.preventDefault();
-        const nextOpt = borderWidthOpts[nextIdx];
+        const nextOpt = borderStyleOpts[nextIdx];
         if (nextOpt) {
-          applyBorderWidth(nextOpt[0]);
-          borderWidthBtns.get(nextOpt[0])?.focus();
+          applyBorderStyle(nextOpt[0]);
+          borderStyleBtns.get(nextOpt[0])?.focus();
         }
       }
     });
-    borderWidthBtns.set(val, btn);
-    borderWidthTrack.appendChild(btn);
+    borderStyleBtns.set(val, btn);
+    borderStyleTrack.appendChild(btn);
   }
-  const borderWidthRow = el(
+  const borderStyleRow = el(
     "div",
     { className: "row" },
-    el("div", { className: "row-info" }, borderWidthLabel, borderWidthDesc),
-    borderWidthTrack,
+    el("div", { className: "row-info" }, borderStyleLabel, borderStyleDesc),
+    borderStyleTrack,
   );
   searchableRows.push({
     panelId: "appearance",
     cardEl: accentGlassCard,
-    rowEl: borderWidthRow,
-    labelEl: borderWidthLabel,
-    originalLabel: "Border Thickness",
-    descEl: borderWidthDesc,
-    originalDesc: "Control the hairline edge stroke around the bar and dropdown menus.",
-    keywords: "border width thickness hairline stroke 0px 1px 2px bold none outline",
+    rowEl: borderStyleRow,
+    labelEl: borderStyleLabel,
+    originalLabel: "Bar Border Style",
+    descEl: borderStyleDesc,
+    originalDesc:
+      "Choose a neutral hairline, accent edge, custom color, or no border around the Hover Bar.",
+    keywords: "bar border style none subtle hairline accent custom color outline stroke edge",
   });
   syncControlFns.push((s) => {
-    const effW = s.showHairlineBorder ? s.barBorderWidthPx : 0;
-    for (const [val, btn] of borderWidthBtns) {
-      const checked = effW === val;
+    const effStyle = getEffectiveBorderStyle(s);
+    for (const [val, btn] of borderStyleBtns) {
+      const checked = effStyle === val;
       btn.setAttribute("aria-checked", checked ? "true" : "false");
       btn.tabIndex = checked ? 0 : -1;
     }
   });
-  accentGlassCard.appendChild(borderWidthRow);
+  accentGlassCard.appendChild(borderStyleRow);
+
+  // Border Thickness range slider (0–4px, step 1) synchronized cleanly with barBorderStyle & showHairlineBorder
+  let lastNonNoneBorderStyle: Exclude<BarBorderStyle, "none"> =
+    initialBorderStyle !== "none" ? initialBorderStyle : "subtle";
+  syncControlFns.push((s) => {
+    const eff = getEffectiveBorderStyle(s);
+    if (eff !== "none") {
+      lastNonNoneBorderStyle = eff;
+    }
+  });
+  const initialBorderWidth = initialBorderStyle === "none" ? 0 : settings.barBorderWidthPx;
+  const borderThicknessInput = el("input", {
+    id: "hb-border-thickness-slider",
+    type: "range",
+    attrs: {
+      min: "0",
+      max: "4",
+      step: "1",
+      "aria-valuetext": `${initialBorderWidth}px`,
+    },
+  }) as HTMLInputElement;
+  borderThicknessInput.value = String(initialBorderWidth);
+  const borderThicknessValEl = el("span", {
+    className: "range-val",
+    text: `${initialBorderWidth}px`,
+  });
+
+  const buildBorderThicknessDraft = (v: number): Settings => {
+    if (v === 0) {
+      return {
+        ...settings,
+        barBorderWidthPx: 0,
+        barBorderStyle: "none",
+        showHairlineBorder: false,
+      };
+    }
+    if (settings.barBorderStyle === "none" || !settings.showHairlineBorder) {
+      return {
+        ...settings,
+        barBorderWidthPx: v,
+        barBorderStyle: lastNonNoneBorderStyle,
+        showHairlineBorder: true,
+      };
+    }
+    return { ...settings, barBorderWidthPx: v, showHairlineBorder: true };
+  };
+
+  borderThicknessInput.addEventListener("input", () => {
+    const v = Math.max(0, Math.min(4, Math.round(Number(borderThicknessInput.value))));
+    const formatted = `${v}px`;
+    borderThicknessValEl.textContent = formatted;
+    borderThicknessInput.setAttribute("aria-valuetext", formatted);
+    const draft = buildBorderThicknessDraft(v);
+    preview.update(draft);
+    syncPresetCards(draft);
+    syncGeometryRulerFn(draft);
+  });
+
+  borderThicknessInput.addEventListener("change", () => {
+    const v = Math.max(0, Math.min(4, Math.round(Number(borderThicknessInput.value))));
+    if (v === 0) {
+      void patch(
+        { barBorderWidthPx: 0, barBorderStyle: "none", showHairlineBorder: false },
+        "Bar border hidden",
+      );
+    } else if (settings.barBorderStyle === "none" || !settings.showHairlineBorder) {
+      void patch(
+        { barBorderWidthPx: v, barBorderStyle: lastNonNoneBorderStyle, showHairlineBorder: true },
+        `Border thickness set to ${v}px`,
+      );
+    } else {
+      void patch(
+        { barBorderWidthPx: v, showHairlineBorder: true },
+        `Border thickness set to ${v}px`,
+      );
+    }
+  });
+
+  const borderThicknessLabel = el("label", {
+    className: "row-label",
+    text: "Border Thickness",
+    attrs: { for: "hb-border-thickness-slider" },
+  });
+  const borderThicknessDesc = el("span", {
+    className: "row-desc",
+    text: "Set edge stroke width from 0px (hidden) up to 4px.",
+  });
+  const borderThicknessRow = el(
+    "div",
+    { className: "row" },
+    el("div", { className: "row-info" }, borderThicknessLabel, borderThicknessDesc),
+    el("div", { className: "range-wrap" }, borderThicknessInput, borderThicknessValEl),
+  );
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: accentGlassCard,
+    rowEl: borderThicknessRow,
+    labelEl: borderThicknessLabel,
+    originalLabel: "Border Thickness",
+    descEl: borderThicknessDesc,
+    originalDesc: "Set edge stroke width from 0px (hidden) up to 4px.",
+    keywords: "border thickness width hairline stroke 0px 1px 2px 3px 4px bold none outline",
+  });
+  syncControlFns.push((s, force) => {
+    const effW = getEffectiveBorderStyle(s) === "none" ? 0 : s.barBorderWidthPx;
+    if (force || document.activeElement !== borderThicknessInput) {
+      borderThicknessInput.value = String(effW);
+    }
+    const formatted = `${effW}px`;
+    borderThicknessValEl.textContent = formatted;
+    borderThicknessInput.setAttribute("aria-valuetext", formatted);
+  });
+  accentGlassCard.appendChild(borderThicknessRow);
+
+  // Custom Border Color row (undimmed when barBorderStyle === "custom")
+  const defaultBorderCustomHex = "#6b7280";
+  const initialBorderHex = sanitizeAccentHex(settings.barBorderCustomHex, defaultBorderCustomHex);
+  const borderColorInput = el("input", {
+    type: "color",
+    attrs: { "aria-label": "Custom border color picker" },
+  }) as HTMLInputElement;
+  borderColorInput.value = initialBorderHex;
+
+  const borderColorWell = el(
+    "label",
+    {
+      className: "color-well",
+      title: "Choose custom bar border color",
+      dataset: { active: initialBorderStyle === "custom" ? "true" : "false" },
+    },
+    borderColorInput,
+  );
+
+  const borderHexInput = el("input", {
+    className: "hex-input",
+    type: "text",
+    attrs: {
+      maxlength: "7",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: defaultBorderCustomHex,
+      "aria-label": "Custom border hex code",
+    },
+  }) as HTMLInputElement;
+  borderHexInput.value = initialBorderHex;
+
+  let borderEyeDropperCtrl: AbortController | null = null;
+  const borderEyeDropperBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      title: isEyeDropperSupported()
+        ? "Sample any border color from your screen"
+        : "Choose a custom border color",
+    },
+    svgIcon(
+      [
+        {
+          attrs: {
+            d: "M19.5 4.5a2.12 2.12 0 0 0-3 0l-2.6 2.6-1.4-1.4-1.4 1.4 1.4 1.4-7.2 7.2a2 2 0 0 0-.5.9l-.8 3.4 3.4-.8a2 2 0 0 0 .9-.5l7.2-7.2 1.4 1.4 1.4-1.4-1.4-1.4 2.6-2.6a2.12 2.12 0 0 0 0-3z",
+          },
+        },
+      ],
+      13,
+    ),
+    "Eyedropper",
+  );
+
+  const commitCustomBorderHex = (hex: string, toast = "Custom border color saved") => {
+    void patch(
+      {
+        barBorderStyle: "custom",
+        showHairlineBorder: true,
+        barBorderWidthPx: Math.max(1, settings.barBorderWidthPx),
+        barBorderCustomHex: hex,
+      },
+      toast,
+    );
+  };
+
+  borderColorInput.addEventListener("input", () => {
+    const hex = sanitizeAccentHex(borderColorInput.value, defaultBorderCustomHex);
+    borderHexInput.value = hex;
+    borderColorWell.dataset.active = "true";
+    const draft: Settings = {
+      ...settings,
+      barBorderStyle: "custom",
+      showHairlineBorder: true,
+      barBorderWidthPx: Math.max(1, settings.barBorderWidthPx),
+      barBorderCustomHex: hex,
+    };
+    preview.update(draft);
+  });
+  borderColorInput.addEventListener("change", () => {
+    const hex = sanitizeAccentHex(borderColorInput.value, defaultBorderCustomHex);
+    commitCustomBorderHex(hex);
+  });
+
+  const commitBorderHexInput = () => {
+    const raw = borderHexInput.value.trim();
+    const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+    const valid = sanitizeAccentHex(withHash, "");
+    if (!valid) {
+      borderHexInput.value = sanitizeAccentHex(settings.barBorderCustomHex, defaultBorderCustomHex);
+      flash("Enter a valid hex color (e.g., #6b7280)");
+      return;
+    }
+    borderHexInput.value = valid;
+    borderColorInput.value = valid;
+    commitCustomBorderHex(valid);
+  };
+  borderHexInput.addEventListener("input", () => {
+    const raw = borderHexInput.value.trim();
+    const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+    const valid = sanitizeAccentHex(withHash, "");
+    if (valid) {
+      borderColorInput.value = valid;
+      const draft: Settings = {
+        ...settings,
+        barBorderStyle: "custom",
+        showHairlineBorder: true,
+        barBorderWidthPx: Math.max(1, settings.barBorderWidthPx),
+        barBorderCustomHex: valid,
+      };
+      preview.update(draft);
+    }
+  });
+  borderHexInput.addEventListener("change", commitBorderHexInput);
+  borderHexInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      commitBorderHexInput();
+    }
+  });
+
+  borderEyeDropperBtn.addEventListener("click", () => {
+    if (!isEyeDropperSupported()) {
+      borderColorInput.click();
+      return;
+    }
+    if (borderEyeDropperCtrl) return;
+    const controller = new AbortController();
+    borderEyeDropperCtrl = controller;
+    borderEyeDropperBtn.disabled = true;
+    borderEyeDropperBtn.setAttribute("aria-busy", "true");
+    const samplePromise = sampleScreenHex(controller.signal);
+    void samplePromise
+      .then((res) => {
+        if (res.status === "ok") {
+          commitCustomBorderHex(res.hex, `Sampled border color ${res.hex}`);
+        } else if (res.status === "error" || res.status === "unsupported") {
+          flash("Color picker unavailable");
+        }
+      })
+      .finally(() => {
+        if (borderEyeDropperCtrl === controller) {
+          borderEyeDropperCtrl = null;
+        }
+        borderEyeDropperBtn.disabled = false;
+        borderEyeDropperBtn.removeAttribute("aria-busy");
+      });
+  });
+
+  const borderColorLabel = el("span", { className: "row-label", text: "Custom Border Color" });
+  const borderColorDesc = el("span", {
+    className: "row-desc",
+    text:
+      initialBorderStyle === "custom"
+        ? "Pick any hex color or sample from screen for the bar border."
+        : "Select Custom border style above or pick a color to customize the bar edge.",
+  });
+  const borderColorRow = el(
+    "div",
+    {
+      className: "row",
+      dataset: { dimmed: initialBorderStyle === "custom" ? "false" : "true" },
+    },
+    el("div", { className: "row-info" }, borderColorLabel, borderColorDesc),
+    el(
+      "div",
+      { className: "custom-accent-wrap" },
+      borderColorWell,
+      borderHexInput,
+      borderEyeDropperBtn,
+    ),
+  );
+  const borderColorSearchEntry: SearchableRow = {
+    panelId: "appearance",
+    cardEl: accentGlassCard,
+    rowEl: borderColorRow,
+    labelEl: borderColorLabel,
+    originalLabel: "Custom Border Color",
+    descEl: borderColorDesc,
+    originalDesc: borderColorDesc.textContent ?? "",
+    keywords: "custom border color hex picker eyedropper stroke outline",
+  };
+  searchableRows.push(borderColorSearchEntry);
+
+  syncControlFns.push((s, force) => {
+    const isCustom = getEffectiveBorderStyle(s) === "custom";
+    const cleanHex = sanitizeAccentHex(s.barBorderCustomHex, defaultBorderCustomHex);
+    borderColorRow.dataset.dimmed = isCustom ? "false" : "true";
+    borderColorWell.dataset.active = isCustom ? "true" : "false";
+    if (force || document.activeElement !== borderColorInput) {
+      borderColorInput.value = cleanHex;
+    }
+    if (force || document.activeElement !== borderHexInput) {
+      borderHexInput.value = cleanHex;
+    }
+    const nextDesc = isCustom
+      ? "Pick any hex color or sample from screen for the bar border."
+      : "Select Custom border style above or pick a color to customize the bar edge.";
+    borderColorSearchEntry.originalDesc = nextDesc;
+    if (!searchInput.value.trim()) {
+      borderColorDesc.textContent = nextDesc;
+    }
+  });
+  accentGlassCard.appendChild(borderColorRow);
 
   const depthFineDrawer = makeDisclosureDrawer(
     "Fine-Tune Float Offset, Shadows & Corners",
-    "Offset · Intensity · Radius · Hairline",
+    "Offset · Intensity · Radius",
     false,
   );
   depthFineDrawer.innerEl.appendChild(
@@ -5980,25 +6367,6 @@ async function initOptions(): Promise<void> {
       1,
       "px",
       { keywords: "rounded corners border radius pill" },
-    ),
-  );
-  depthFineDrawer.innerEl.appendChild(
-    makeToggleRow(
-      "appearance",
-      accentGlassCard,
-      "Show Hairline Border",
-      "Draw a crisp edge border around the bar for clean separation.",
-      "showHairlineBorder",
-      {
-        keywords: "hairline border outline edge",
-        onBeforeChange: (nextChecked) => {
-          void patch({
-            showHairlineBorder: nextChecked,
-            barBorderWidthPx: nextChecked ? Math.max(1, settings.barBorderWidthPx) : 0,
-          });
-          return true;
-        },
-      },
     ),
   );
   accentGlassCard.appendChild(depthFineDrawer.drawerEl);
@@ -6199,7 +6567,7 @@ async function initOptions(): Promise<void> {
     geometryRuler.style.setProperty("--ruler-gap", `${s.itemGapPx}px`);
     geometryRuler.style.setProperty(
       "--ruler-border-w",
-      `${s.showHairlineBorder ? s.barBorderWidthPx : 0}px`,
+      `${s.barBorderStyle === "none" || !s.showHairlineBorder ? 0 : s.barBorderWidthPx}px`,
     );
     rulerHeightGuide.textContent = `${h}px`;
     rulerSpecH.textContent = `${h}px`;
@@ -7525,7 +7893,7 @@ async function initOptions(): Promise<void> {
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Hover-Expanding Extensions Studio" }),
+      el("h2", { text: "Hover-Expanding Extensions" }),
       el("span", {
         className: "card-sub",
         text: "Bar pills, shortcuts, profiles & optional native launch bridge",

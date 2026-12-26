@@ -7,6 +7,7 @@ import {
   isSafeHttpUrl,
   MAX_OPEN_ALL_TABS,
   resolveClickDisposition,
+  sanitizeOptionalHex,
 } from "../shared/defaults";
 import {
   appendHighlightedText,
@@ -1939,7 +1940,9 @@ export class HoverBarUI {
           prev.barLayout !== settings.barLayout ||
           prev.floatingOffsetYPx !== settings.floatingOffsetYPx ||
           prev.barHeightPx !== settings.barHeightPx ||
+          prev.barBorderStyle !== settings.barBorderStyle ||
           prev.barBorderWidthPx !== settings.barBorderWidthPx ||
+          prev.barBorderCustomHex !== settings.barBorderCustomHex ||
           prev.showHairlineBorder !== settings.showHairlineBorder ||
           prev.menuItemDensity !== settings.menuItemDensity ||
           prev.menuMaxWidthPx !== settings.menuMaxWidthPx;
@@ -2215,10 +2218,14 @@ export class HoverBarUI {
         : this.settings.fontWeight === "medium"
           ? "500"
           : "400";
-    const effectiveBorderWidth = this.settings.showHairlineBorder
-      ? this.settings.barBorderWidthPx
-      : 0;
+    const effectiveBorderWidth =
+      !this.settings.showHairlineBorder || this.settings.barBorderStyle === "none"
+        ? 0
+        : Math.max(0, Math.min(4, this.settings.barBorderWidthPx));
     const shadowScale = Math.max(0.5, Math.min(1.5, this.settings.shadowIntensityPct / 100));
+
+    this.root.dataset.barBorder =
+      effectiveBorderWidth === 0 ? "none" : this.settings.barBorderStyle;
 
     this.root.style.setProperty("--hb-blur", `${this.settings.glassBlurPx}px`);
     this.root.style.setProperty("--hb-bg-alpha", String(bgAlpha));
@@ -2227,6 +2234,16 @@ export class HoverBarUI {
     this.root.style.setProperty("--hb-item-radius", `${this.settings.itemRadiusPx}px`);
     this.root.style.setProperty("--hb-border-width", `${effectiveBorderWidth}px`);
     this.root.style.setProperty("--hb-border-w", `${effectiveBorderWidth}px`);
+    const customBorderHex = sanitizeOptionalHex(this.settings.barBorderCustomHex);
+    if (effectiveBorderWidth === 0 || this.settings.barBorderStyle === "none") {
+      this.root.style.removeProperty("--hb-bar-border-color");
+    } else if (this.settings.barBorderStyle === "accent") {
+      this.root.style.setProperty("--hb-bar-border-color", "var(--hb-accent)");
+    } else if (this.settings.barBorderStyle === "custom" && customBorderHex) {
+      this.root.style.setProperty("--hb-bar-border-color", customBorderHex);
+    } else {
+      this.root.style.removeProperty("--hb-bar-border-color");
+    }
     this.root.style.setProperty("--hb-float-y", `${this.settings.floatingOffsetYPx}px`);
     this.root.style.setProperty("--hb-shadow-scale", String(shadowScale));
     this.root.style.setProperty("--hb-menu-max-w", `${this.settings.menuMaxWidthPx}px`);

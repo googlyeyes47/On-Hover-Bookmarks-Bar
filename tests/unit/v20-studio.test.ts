@@ -15,9 +15,11 @@ import {
 import {
   applyStudioThemeToDocument,
   folderIconShapes,
+  resolveEffectiveSurfaceTokens,
   resolveStudioTheme,
 } from "../../src/shared/dom";
 import type {
+  BarBorderStyle,
   FolderIconStyle,
   FontWeightMode,
   MenuItemDensity,
@@ -54,13 +56,15 @@ describe("v2.0 Chrome manifest hygiene", () => {
 });
 
 describe("v2.0 DEFAULT_SETTINGS & storage.sync budget", () => {
-  it("defines all 11 new v2.0 fields with exact documented defaults", () => {
+  it("defines all 13 new v2.0 fields with exact documented defaults", () => {
     expect(DEFAULT_SETTINGS.studioTheme).toBe("warm-obsidian");
     expect(DEFAULT_SETTINGS.fontWeight).toBe("normal");
     expect(DEFAULT_SETTINGS.itemRadiusPx).toBe(8);
     expect(DEFAULT_SETTINGS.showFavicons).toBe(true);
     expect(DEFAULT_SETTINGS.folderIconStyle).toBe("chrome");
+    expect(DEFAULT_SETTINGS.barBorderStyle).toBe("subtle");
     expect(DEFAULT_SETTINGS.barBorderWidthPx).toBe(1);
+    expect(DEFAULT_SETTINGS.barBorderCustomHex).toBe("");
     expect(DEFAULT_SETTINGS.floatingOffsetYPx).toBe(8);
     expect(DEFAULT_SETTINGS.shadowIntensityPct).toBe(100);
     expect(DEFAULT_SETTINGS.tooltipDelayMs).toBe(400);
@@ -76,12 +80,13 @@ describe("v2.0 DEFAULT_SETTINGS & storage.sync budget", () => {
 });
 
 describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution hardening", () => {
-  it("accepts all valid enum values for every new v2.0 enum field", () => {
+  it("accepts all valid enum values for every new v2.0 enum field including browser studioTheme and barBorderStyle", () => {
     const studioThemes: StudioThemeMode[] = [
       "warm-obsidian",
       "warm-paper",
       "architectural-dark",
       "architectural-light",
+      "browser",
       "auto",
     ];
     for (const studioTheme of studioThemes) {
@@ -98,6 +103,11 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
       expect(sanitizeSettings({ folderIconStyle }).folderIconStyle).toBe(folderIconStyle);
     }
 
+    const borderStyles: BarBorderStyle[] = ["none", "subtle", "accent", "custom"];
+    for (const barBorderStyle of borderStyles) {
+      expect(sanitizeSettings({ barBorderStyle }).barBorderStyle).toBe(barBorderStyle);
+    }
+
     const densities: MenuItemDensity[] = ["compact", "standard", "comfortable"];
     for (const menuItemDensity of densities) {
       expect(sanitizeSettings({ menuItemDensity }).menuItemDensity).toBe(menuItemDensity);
@@ -107,6 +117,48 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
     expect(sanitizeSettings({ showFavicons: true }).showFavicons).toBe(true);
   });
 
+  it("validates barBorderStyle, infers none from legacy showHairlineBorder: false, and sanitizes barBorderCustomHex against CSS injection", () => {
+    // Invalid barBorderStyle falls back to "subtle"
+    expect(sanitizeSettings({ barBorderStyle: "dashed" }).barBorderStyle).toBe("subtle");
+    expect(sanitizeSettings({ barBorderStyle: 42 }).barBorderStyle).toBe("subtle");
+    expect(sanitizeSettings({ barBorderStyle: null }).barBorderStyle).toBe("subtle");
+
+    // Legacy migration: showHairlineBorder: false without barBorderStyle infers "none"
+    expect(sanitizeSettings({ showHairlineBorder: false }).barBorderStyle).toBe("none");
+    expect(sanitizeSettings({ showHairlineBorder: true }).barBorderStyle).toBe("subtle");
+    // Explicit valid barBorderStyle takes precedence over legacy showHairlineBorder: false
+    expect(
+      sanitizeSettings({ showHairlineBorder: false, barBorderStyle: "accent" }).barBorderStyle,
+    ).toBe("accent");
+    // Invalid barBorderStyle with legacy showHairlineBorder: false falls back to legacy "none"
+    expect(
+      sanitizeSettings({ showHairlineBorder: false, barBorderStyle: "invalid" }).barBorderStyle,
+    ).toBe("none");
+
+    // barBorderCustomHex accepts #rgb and #rrggbb (normalized to lowercase #rrggbb)
+    expect(sanitizeSettings({ barBorderCustomHex: "#F0a" }).barBorderCustomHex).toBe("#ff00aa");
+    expect(sanitizeSettings({ barBorderCustomHex: "  #1A2b3C  " }).barBorderCustomHex).toBe(
+      "#1a2b3c",
+    );
+    expect(sanitizeSettings({ barBorderCustomHex: "" }).barBorderCustomHex).toBe("");
+
+    // barBorderCustomHex rejects CSS injection & malformed values
+    const unsafeValues: unknown[] = [
+      "red; background: url(javascript:alert(1))",
+      "#ffffff; --hb-bg: red",
+      "rgb(255, 0, 0)",
+      "expression(alert(1))",
+      "#12345678",
+      "#gggggg",
+      "var(--accent)",
+      123456,
+      null,
+    ];
+    for (const unsafe of unsafeValues) {
+      expect(sanitizeSettings({ barBorderCustomHex: unsafe }).barBorderCustomHex).toBe("");
+    }
+  });
+
   it("falls back to defaults on invalid enum strings, wrong types, NaN, and Infinity", () => {
     const badEnumAndType = sanitizeSettings({
       studioTheme: "neon-cyberpunk",
@@ -114,7 +166,9 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
       itemRadiusPx: "10",
       showFavicons: "false",
       folderIconStyle: "glassy",
+      barBorderStyle: "double",
       barBorderWidthPx: Number.NaN,
+      barBorderCustomHex: "not-a-hex; color: red",
       floatingOffsetYPx: Number.POSITIVE_INFINITY,
       shadowIntensityPct: Number.NEGATIVE_INFINITY,
       tooltipDelayMs: Number.NaN,
@@ -127,7 +181,9 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
     expect(badEnumAndType.itemRadiusPx).toBe(DEFAULT_SETTINGS.itemRadiusPx);
     expect(badEnumAndType.showFavicons).toBe(DEFAULT_SETTINGS.showFavicons);
     expect(badEnumAndType.folderIconStyle).toBe(DEFAULT_SETTINGS.folderIconStyle);
+    expect(badEnumAndType.barBorderStyle).toBe(DEFAULT_SETTINGS.barBorderStyle);
     expect(badEnumAndType.barBorderWidthPx).toBe(DEFAULT_SETTINGS.barBorderWidthPx);
+    expect(badEnumAndType.barBorderCustomHex).toBe(DEFAULT_SETTINGS.barBorderCustomHex);
     expect(badEnumAndType.floatingOffsetYPx).toBe(DEFAULT_SETTINGS.floatingOffsetYPx);
     expect(badEnumAndType.shadowIntensityPct).toBe(DEFAULT_SETTINGS.shadowIntensityPct);
     expect(badEnumAndType.tooltipDelayMs).toBe(DEFAULT_SETTINGS.tooltipDelayMs);
@@ -160,7 +216,7 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
       menuMaxWidthPx: 1200,
     });
     expect(high.itemRadiusPx).toBe(14);
-    expect(high.barBorderWidthPx).toBe(2);
+    expect(high.barBorderWidthPx).toBe(4);
     expect(high.floatingOffsetYPx).toBe(24);
     expect(high.shadowIntensityPct).toBe(150);
     expect(high.tooltipDelayMs).toBe(800);
@@ -168,38 +224,43 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
 
     const rounded = sanitizeSettings({
       itemRadiusPx: 9.6,
-      barBorderWidthPx: 1.4,
+      barBorderWidthPx: 3.4,
       floatingOffsetYPx: 11.5,
       shadowIntensityPct: 124.6,
       tooltipDelayMs: 350.4,
       menuMaxWidthPx: 349.8,
     });
     expect(rounded.itemRadiusPx).toBe(10);
-    expect(rounded.barBorderWidthPx).toBe(1);
+    expect(rounded.barBorderWidthPx).toBe(3);
     expect(rounded.floatingOffsetYPx).toBe(12);
     expect(rounded.shadowIntensityPct).toBe(125);
     expect(rounded.tooltipDelayMs).toBe(350);
     expect(rounded.menuMaxWidthPx).toBe(350);
+    expect(sanitizeSettings({ barBorderWidthPx: 3.6 }).barBorderWidthPx).toBe(4);
   });
 
   it("ignores prototype-chain inherited values and rejects prototype-pollution payloads", () => {
     const pollutedJson = JSON.parse(
-      '{"__proto__":{"studioTheme":"architectural-light","itemRadiusPx":14},"constructor":{"prototype":{"barBorderWidthPx":2}},"prototype":{"folderIconStyle":"filled"}}',
+      '{"__proto__":{"studioTheme":"architectural-light","itemRadiusPx":14,"barBorderStyle":"accent"},"constructor":{"prototype":{"barBorderWidthPx":4,"barBorderCustomHex":"#ff0000"}},"prototype":{"folderIconStyle":"filled"}}',
     ) as Record<string, unknown>;
     const fromPolluted = sanitizeSettings(pollutedJson);
     expect(fromPolluted.studioTheme).toBe(DEFAULT_SETTINGS.studioTheme);
     expect(fromPolluted.itemRadiusPx).toBe(DEFAULT_SETTINGS.itemRadiusPx);
+    expect(fromPolluted.barBorderStyle).toBe(DEFAULT_SETTINGS.barBorderStyle);
     expect(fromPolluted.barBorderWidthPx).toBe(DEFAULT_SETTINGS.barBorderWidthPx);
+    expect(fromPolluted.barBorderCustomHex).toBe(DEFAULT_SETTINGS.barBorderCustomHex);
     expect(fromPolluted.folderIconStyle).toBe(DEFAULT_SETTINGS.folderIconStyle);
     expect(({} as Record<string, unknown>).studioTheme).toBeUndefined();
 
     const inheritedInput = Object.create({
-      studioTheme: "warm-paper",
+      studioTheme: "browser",
       fontWeight: "semibold",
       itemRadiusPx: 14,
       showFavicons: false,
       folderIconStyle: "filled",
-      barBorderWidthPx: 2,
+      barBorderStyle: "custom",
+      barBorderWidthPx: 4,
+      barBorderCustomHex: "#112233",
       floatingOffsetYPx: 20,
       shadowIntensityPct: 140,
       tooltipDelayMs: 750,
@@ -212,7 +273,9 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
     expect(fromInherited.itemRadiusPx).toBe(DEFAULT_SETTINGS.itemRadiusPx);
     expect(fromInherited.showFavicons).toBe(DEFAULT_SETTINGS.showFavicons);
     expect(fromInherited.folderIconStyle).toBe(DEFAULT_SETTINGS.folderIconStyle);
+    expect(fromInherited.barBorderStyle).toBe(DEFAULT_SETTINGS.barBorderStyle);
     expect(fromInherited.barBorderWidthPx).toBe(DEFAULT_SETTINGS.barBorderWidthPx);
+    expect(fromInherited.barBorderCustomHex).toBe(DEFAULT_SETTINGS.barBorderCustomHex);
     expect(fromInherited.floatingOffsetYPx).toBe(DEFAULT_SETTINGS.floatingOffsetYPx);
     expect(fromInherited.shadowIntensityPct).toBe(DEFAULT_SETTINGS.shadowIntensityPct);
     expect(fromInherited.tooltipDelayMs).toBe(DEFAULT_SETTINGS.tooltipDelayMs);
@@ -222,43 +285,142 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
 });
 
 describe("v2.0 resolveStudioTheme() & applyStudioThemeToDocument()", () => {
-  it("resolves all 5 StudioThemeMode values accurately for both prefersDark=true and prefersDark=false", () => {
-    const cases: Array<[StudioThemeMode, boolean, ResolvedStudioTheme]> = [
-      ["warm-obsidian", true, "warm-obsidian"],
-      ["warm-obsidian", false, "warm-obsidian"],
-      ["warm-paper", true, "warm-paper"],
-      ["warm-paper", false, "warm-paper"],
-      ["architectural-dark", true, "architectural-dark"],
-      ["architectural-dark", false, "architectural-dark"],
-      ["architectural-light", true, "architectural-light"],
-      ["architectural-light", false, "architectural-light"],
-      ["auto", true, "warm-obsidian"],
-      ["auto", false, "warm-paper"],
+  function makeStubDoc() {
+    const props = new Map<string, string>();
+    const doc = {
+      documentElement: {
+        dataset: {} as DOMStringMap,
+        style: {
+          colorScheme: "",
+          setProperty(name: string, value: string) {
+            props.set(name, value);
+          },
+          removeProperty(name: string) {
+            const prev = props.get(name) ?? "";
+            props.delete(name);
+            return prev;
+          },
+          getPropertyValue(name: string) {
+            return props.get(name) ?? "";
+          },
+        },
+      },
+    } as unknown as Document;
+    return { doc, props };
+  }
+
+  it("resolves all 6 StudioThemeMode values including browser mode polarity overrides and fallback", () => {
+    const cases: Array<
+      [StudioThemeMode, boolean, boolean | null | undefined, ResolvedStudioTheme]
+    > = [
+      ["warm-obsidian", true, undefined, "warm-obsidian"],
+      ["warm-obsidian", false, true, "warm-obsidian"],
+      ["warm-paper", true, false, "warm-paper"],
+      ["warm-paper", false, undefined, "warm-paper"],
+      ["architectural-dark", true, false, "architectural-dark"],
+      ["architectural-dark", false, undefined, "architectural-dark"],
+      ["architectural-light", true, true, "architectural-light"],
+      ["architectural-light", false, undefined, "architectural-light"],
+      ["auto", true, false, "warm-obsidian"],
+      ["auto", false, true, "warm-paper"],
+      // browser mode: browserIsDark overrides prefersDark when provided
+      ["browser", true, false, "architectural-light"],
+      ["browser", false, true, "architectural-dark"],
+      ["browser", true, true, "architectural-dark"],
+      ["browser", false, false, "architectural-light"],
+      // browser mode: falls back to prefersDark when browserIsDark is omitted or null
+      ["browser", true, undefined, "architectural-dark"],
+      ["browser", false, undefined, "architectural-light"],
+      ["browser", true, null, "architectural-dark"],
+      ["browser", false, null, "architectural-light"],
     ];
 
-    for (const [mode, prefersDark, expected] of cases) {
-      expect(resolveStudioTheme(mode, prefersDark)).toBe(expected);
+    for (const [mode, prefersDark, browserIsDark, expected] of cases) {
+      expect(resolveStudioTheme(mode, prefersDark, browserIsDark)).toBe(expected);
     }
   });
 
-  it("applies resolved dataset.studioTheme and matching colorScheme to a document", () => {
-    const makeStubDoc = () =>
-      ({
-        documentElement: {
-          dataset: {} as DOMStringMap,
-          style: { colorScheme: "" },
-        },
-      }) as unknown as Document;
-
-    const darkDoc = makeStubDoc();
+  it("applies resolved dataset.studioTheme, dataset.studioThemeMode, and matching colorScheme to a document", () => {
+    const { doc: darkDoc } = makeStubDoc();
     expect(applyStudioThemeToDocument("architectural-dark", darkDoc)).toBe("architectural-dark");
     expect(darkDoc.documentElement.dataset.studioTheme).toBe("architectural-dark");
+    expect(darkDoc.documentElement.dataset.studioThemeMode).toBe("architectural-dark");
     expect(darkDoc.documentElement.style.colorScheme).toBe("dark");
 
-    const lightDoc = makeStubDoc();
+    const { doc: lightDoc } = makeStubDoc();
     expect(applyStudioThemeToDocument("warm-paper", lightDoc)).toBe("warm-paper");
     expect(lightDoc.documentElement.dataset.studioTheme).toBe("warm-paper");
+    expect(lightDoc.documentElement.dataset.studioThemeMode).toBe("warm-paper");
     expect(lightDoc.documentElement.style.colorScheme).toBe("light");
+  });
+
+  it("applies dynamic --bg/--card/--text/--control-border overrides in browser mode for presets and removes all inline --* overrides on switch back", () => {
+    const { doc, props } = makeStubDoc();
+
+    const brushedChromeSettings: Settings = {
+      ...DEFAULT_SETTINGS,
+      themeSurfaceMode: "preset",
+      themePresetId: "brushed-chrome",
+    };
+    const expectedChromeTokens = resolveEffectiveSurfaceTokens(brushedChromeSettings, null, true);
+    expect(expectedChromeTokens).not.toBeNull();
+
+    const chromeResolved = applyStudioThemeToDocument("browser", doc, {
+      settings: brushedChromeSettings,
+    });
+    expect(chromeResolved).toBe("architectural-light");
+    expect(doc.documentElement.dataset.studioTheme).toBe("architectural-light");
+    expect(doc.documentElement.dataset.studioThemeMode).toBe("browser");
+    expect(doc.documentElement.style.colorScheme).toBe("light");
+    expect(props.get("--bg")).toBe(expectedChromeTokens?.wellBg);
+    expect(props.get("--card")).toBe(expectedChromeTokens?.menuBg);
+    expect(props.get("--text")).toBe(expectedChromeTokens?.menuText);
+    expect(props.get("--control-border")).toBe(expectedChromeTokens?.chipBorder);
+    expect(props.size).toBeGreaterThanOrEqual(14);
+
+    // Switch preset to dark forest-pine while staying in browser mode
+    const forestPineSettings: Settings = {
+      ...DEFAULT_SETTINGS,
+      themeSurfaceMode: "preset",
+      themePresetId: "forest-pine",
+    };
+    const expectedForestTokens = resolveEffectiveSurfaceTokens(forestPineSettings, null, false);
+    expect(expectedForestTokens).not.toBeNull();
+
+    const forestResolved = applyStudioThemeToDocument("browser", doc, {
+      settings: forestPineSettings,
+    });
+    expect(forestResolved).toBe("architectural-dark");
+    expect(doc.documentElement.dataset.studioTheme).toBe("architectural-dark");
+    expect(doc.documentElement.dataset.studioThemeMode).toBe("browser");
+    expect(doc.documentElement.style.colorScheme).toBe("dark");
+    expect(props.get("--bg")).toBe(expectedForestTokens?.wellBg);
+    expect(props.get("--card")).toBe(expectedForestTokens?.menuBg);
+    expect(props.get("--text")).toBe(expectedForestTokens?.menuText);
+    expect(props.get("--control-border")).toBe(expectedForestTokens?.chipBorder);
+    expect(props.get("--bg")).not.toBe(expectedChromeTokens?.wellBg);
+    expect(props.get("--card")).not.toBe(expectedChromeTokens?.menuBg);
+
+    // Switch back to warm-obsidian: every inline --* override must be cleanly removed
+    const obsidianResolved = applyStudioThemeToDocument("warm-obsidian", doc, {
+      settings: forestPineSettings,
+    });
+    expect(obsidianResolved).toBe("warm-obsidian");
+    expect(doc.documentElement.dataset.studioTheme).toBe("warm-obsidian");
+    expect(doc.documentElement.dataset.studioThemeMode).toBe("warm-obsidian");
+    expect(doc.documentElement.style.colorScheme).toBe("dark");
+    expect(Array.from(props.keys())).toEqual([]);
+
+    // Re-apply browser mode, then switch back to auto: every inline --* override must be cleanly removed
+    applyStudioThemeToDocument("browser", doc, { settings: brushedChromeSettings });
+    expect(props.get("--bg")).toBe(expectedChromeTokens?.wellBg);
+    const autoResolved = applyStudioThemeToDocument("auto", doc, {
+      settings: brushedChromeSettings,
+    });
+    expect(["warm-obsidian", "warm-paper"]).toContain(autoResolved);
+    expect(doc.documentElement.dataset.studioTheme).toBe(autoResolved);
+    expect(doc.documentElement.dataset.studioThemeMode).toBe("auto");
+    expect(Array.from(props.keys())).toEqual([]);
   });
 });
 
@@ -296,14 +458,17 @@ describe("v2.0 folderIconShapes()", () => {
 });
 
 describe("v2.0 Saved Custom Looks (presets) helpers", () => {
-  it("extractVisualStylePatch() keeps visual keys and strips non-visual settings", () => {
+  it("extractVisualStylePatch() keeps visual keys (including barBorderStyle & barBorderCustomHex) and strips non-visual settings", () => {
     const customSettings: Settings = {
       ...DEFAULT_SETTINGS,
-      studioTheme: "architectural-light",
+      studioTheme: "browser",
       rootFolderId: "42",
       nativeBridgeEnabled: true,
       siteRules: { "example.com": "disabled" },
       folderIconStyle: "filled",
+      barBorderStyle: "custom",
+      barBorderWidthPx: 4,
+      barBorderCustomHex: "#22cc88",
       itemRadiusPx: 12,
       fontWeight: "semibold",
       floatingOffsetYPx: 16,
@@ -311,6 +476,12 @@ describe("v2.0 Saved Custom Looks (presets) helpers", () => {
     };
 
     const patch = extractVisualStylePatch(customSettings);
+
+    expect(CUSTOM_PRESET_VISUAL_KEYS).toContain("barBorderStyle");
+    expect(CUSTOM_PRESET_VISUAL_KEYS).toContain("barBorderCustomHex");
+    expect(patch.barBorderStyle).toBe("custom");
+    expect(patch.barBorderWidthPx).toBe(4);
+    expect(patch.barBorderCustomHex).toBe("#22cc88");
 
     for (const visualKey of CUSTOM_PRESET_VISUAL_KEYS) {
       expect(Object.hasOwn(patch, visualKey)).toBe(true);
@@ -338,7 +509,7 @@ describe("v2.0 Saved Custom Looks (presets) helpers", () => {
     expect(sanitizeCustomPresetName(12345)).toBe("");
   });
 
-  it("sanitizeCustomPreset() strips non-visual keys, rejects prototype-pollution IDs/keys, and clamps visual patch fields", () => {
+  it("sanitizeCustomPreset() strips non-visual keys, rejects prototype-pollution IDs/keys, and sanitizes border & visual patch fields", () => {
     expect(sanitizeCustomPreset({ id: "__proto__", name: "Bad", patch: {} })).toBeNull();
     expect(sanitizeCustomPreset({ id: "constructor", name: "Bad", patch: {} })).toBeNull();
     expect(sanitizeCustomPreset({ id: "prototype", name: "Bad", patch: {} })).toBeNull();
@@ -354,8 +525,10 @@ describe("v2.0 Saved Custom Looks (presets) helpers", () => {
         createdAt: -999,
         patch: {
           folderIconStyle: "filled",
+          barBorderStyle: "custom",
+          barBorderWidthPx: 9,
+          barBorderCustomHex: "#0f8",
           itemRadiusPx: 999,
-          barBorderWidthPx: -5,
           floatingOffsetYPx: 18,
           shadowIntensityPct: 145,
           menuItemDensity: "invalid-density",
@@ -367,7 +540,7 @@ describe("v2.0 Saved Custom Looks (presets) helpers", () => {
       }),
     ) as Record<string, unknown>;
     const pollutedPatch = JSON.parse(
-      '{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"itemRadiusPx":12}',
+      '{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"itemRadiusPx":12,"barBorderStyle":"invalid-style","barBorderCustomHex":"red;background:url(x)"}',
     ) as Record<string, unknown>;
 
     const cleaned = sanitizeCustomPreset(rawFromJson);
@@ -377,8 +550,10 @@ describe("v2.0 Saved Custom Looks (presets) helpers", () => {
     expect(cleaned?.createdAt).toBe(0);
     expect(cleaned?.patch).toEqual({
       folderIconStyle: "filled",
+      barBorderStyle: "custom",
+      barBorderWidthPx: 4,
+      barBorderCustomHex: "#00ff88",
       itemRadiusPx: 14,
-      barBorderWidthPx: 0,
       floatingOffsetYPx: 18,
       shadowIntensityPct: 145,
       menuItemDensity: "standard",
@@ -394,7 +569,11 @@ describe("v2.0 Saved Custom Looks (presets) helpers", () => {
       patch: pollutedPatch,
     });
     expect(cleanedPolluted).not.toBeNull();
-    expect(cleanedPolluted?.patch).toEqual({ itemRadiusPx: 12 });
+    expect(cleanedPolluted?.patch).toEqual({
+      itemRadiusPx: 12,
+      barBorderStyle: "subtle",
+      barBorderCustomHex: "",
+    });
     expect(Object.hasOwn(cleanedPolluted?.patch ?? {}, "__proto__")).toBe(false);
     expect(Object.hasOwn(cleanedPolluted?.patch ?? {}, "constructor")).toBe(false);
     expect(Object.hasOwn(cleanedPolluted?.patch ?? {}, "prototype")).toBe(false);

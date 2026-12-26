@@ -1087,7 +1087,7 @@
   background-color: var(--hb-bg);
   background-image: var(--hb-bar-sheen), var(--hb-surface-texture);
   color: var(--hb-text);
-  border-bottom: var(--hb-border-w) solid var(--hb-border);
+  border-bottom: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
   box-shadow: var(--hb-depth-contact-bar), var(--hb-shadow-bar), var(--hb-bevel-bar);
   display: flex;
   align-items: center;
@@ -1156,10 +1156,6 @@
     visibility 0ms linear;
 }
 
-.hb-bar[data-pinned="true"] {
-  border-bottom-color: var(--hb-accent);
-}
-
 .hb-bar:focus {
   outline: none;
 }
@@ -1173,7 +1169,7 @@
   width: clamp(min(280px, calc(100% - 24px)), var(--hb-bar-max-w-pct), calc(100% - 24px));
   margin: var(--hb-dock-top) auto 0;
   border-radius: var(--hb-radius);
-  border: var(--hb-border-w) solid var(--hb-border);
+  border: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
 .hb-root[data-layout="floating"] .hb-bar[data-open="true"] {
@@ -1196,10 +1192,6 @@
   transform-origin: 50% 50%;
   transform: perspective(900px) rotateX(var(--hb-tilt-x, 0deg)) rotateY(var(--hb-tilt-y, 0deg));
   transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.hb-root[data-layout="floating"] .hb-bar[data-pinned="true"] {
-  border-color: var(--hb-accent);
 }
 
 /* Invisible top hover-bridge so moving from viewport top edge to floating pill never triggers pointerleave */
@@ -1251,15 +1243,10 @@
 .hb-root[data-layout="edge"][data-bar-inset="true"] .hb-bar {
   width: clamp(min(280px, 100%), var(--hb-bar-max-w-pct), 100%);
   margin: 0 auto;
-  border-left: var(--hb-border-w) solid var(--hb-border);
-  border-right: var(--hb-border-w) solid var(--hb-border);
+  border-left: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
+  border-right: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
+  border-bottom: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
   border-radius: 0 0 var(--hb-radius) var(--hb-radius);
-}
-
-.hb-root[data-layout="edge"][data-bar-inset="true"] .hb-bar[data-pinned="true"] {
-  border-left-color: var(--hb-accent);
-  border-right-color: var(--hb-accent);
-  border-bottom-color: var(--hb-accent);
 }
 
 .hb-root[data-style="glass"][data-tint="true"] .hb-bar {
@@ -1922,7 +1909,7 @@
   border-radius: max(6px, calc(var(--hb-menu-radius) - 3px));
   background-color: var(--hb-menu-bg);
   background-image: var(--hb-menu-sheen), var(--hb-menu-texture);
-  border: var(--hb-border-w) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
   box-shadow: var(--hb-depth-contact-menu), var(--hb-shadow-toast), var(--hb-bevel-surface);
   color: var(--hb-menu-text);
   pointer-events: none;
@@ -1946,7 +1933,7 @@
 }
 
 .hb-root[data-shadow="none"] .hb-tooltip {
-  border: max(1px, var(--hb-border-w)) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-style="glass"] .hb-tooltip {
@@ -2328,7 +2315,7 @@
   scrollbar-color: var(--hb-menu-scrollbar) transparent;
   background-color: var(--hb-menu-bg);
   background-image: var(--hb-menu-sheen), var(--hb-menu-texture);
-  border: var(--hb-border-w) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
   border-radius: var(--hb-menu-radius);
   box-shadow: var(--hb-depth-contact-menu), var(--hb-shadow-menu), var(--hb-bevel-surface);
   padding: 5px;
@@ -2410,7 +2397,7 @@
 }
 
 .hb-root[data-shadow="none"] .hb-menu {
-  border: max(1px, var(--hb-border-w)) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-style="glass"] .hb-menu {
@@ -2669,7 +2656,7 @@
   border-radius: var(--hb-menu-radius);
   background-color: var(--hb-menu-bg);
   background-image: var(--hb-menu-sheen), var(--hb-menu-texture);
-  border: var(--hb-border-w) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
   box-shadow: var(--hb-depth-contact-menu), var(--hb-shadow-toast), var(--hb-bevel-surface);
   color: var(--hb-menu-text);
   font-size: var(--hb-font-size);

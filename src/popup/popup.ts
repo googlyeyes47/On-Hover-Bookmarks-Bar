@@ -24,6 +24,7 @@ import type {
   BgPushEvent,
   BgRequest,
   BookmarkNode,
+  BrowserThemeColors,
   CustomStylePreset,
   Depth3DMode,
   ExtensionProfile,
@@ -505,6 +506,7 @@ async function initPopup(): Promise<void> {
     ]);
 
     let currentSettings: Settings = init.settings;
+    let currentBrowserTheme: BrowserThemeColors | null = init.browserTheme ?? null;
     let customPresets: CustomStylePreset[] = Array.isArray(initialCustomPresets)
       ? initialCustomPresets
       : [];
@@ -522,7 +524,10 @@ async function initPopup(): Promise<void> {
 
     const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
     const syncAppearance = (settings: Settings) => {
-      applyStudioThemeToDocument(settings.studioTheme);
+      applyStudioThemeToDocument(settings.studioTheme, document, {
+        settings,
+        browserTheme: currentBrowserTheme,
+      });
       document.documentElement.dataset.motion = settings.motionStyle;
     };
     const handleColorSchemeChange = () => {
@@ -2128,6 +2133,12 @@ async function initPopup(): Promise<void> {
         });
         if (seq !== bmRefreshSeq) return;
 
+        if (refreshed.browserTheme !== undefined) {
+          currentBrowserTheme = refreshed.browserTheme ?? null;
+          if (currentSettings.studioTheme === "browser") {
+            syncAppearance(currentSettings);
+          }
+        }
         lastBookmarkRevision = refreshed.revision;
         lastBookmarkEpoch = refreshed.swEpoch;
         activeFolderId = refreshed.activeFolderId;
@@ -2455,8 +2466,8 @@ async function initPopup(): Promise<void> {
           ? el("button", {
               className: "drawer-looks-manage",
               type: "button",
-              text: "Studio →",
-              title: "Manage saved looks in Settings Studio",
+              text: "Settings →",
+              title: "Manage saved looks in Settings",
               on: { click: () => void openOptionsSection("#appearance") },
             })
           : null,
@@ -2472,7 +2483,7 @@ async function initPopup(): Promise<void> {
             el("button", {
               className: "pop-looks-studio-btn",
               type: "button",
-              text: "Create in Studio →",
+              text: "Create in Settings →",
               on: { click: () => void openOptionsSection("#appearance") },
             }),
           ),
@@ -2542,7 +2553,7 @@ async function initPopup(): Promise<void> {
       el("button", {
         className: "drawer-footer-btn",
         type: "button",
-        text: "Theme matcher, sizing & Studio preview →",
+        text: "Theme matcher, sizing & live preview →",
         on: { click: () => void openOptionsSection("#appearance") },
       }),
     );
@@ -3130,6 +3141,9 @@ async function initPopup(): Promise<void> {
       } else if (ev.type === "CUSTOM_PRESETS_UPDATED" && Array.isArray(ev.presets)) {
         customPresets = ev.presets;
         renderSavedLooks();
+      } else if (ev.type === "BROWSER_THEME_UPDATED") {
+        currentBrowserTheme = ev.theme ?? null;
+        syncAppearance(currentSettings);
       }
     };
     chrome.runtime.onMessage.addListener(handleRuntimeMessage);

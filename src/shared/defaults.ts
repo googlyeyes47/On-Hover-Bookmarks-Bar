@@ -226,7 +226,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
   },
   {
     id: "tactile-studio",
-    name: "Tactile 3D Dock",
+    name: "Tactile 3D Studio",
     tagline: "Sculpted ceramic dock",
     patch: {
       barLayout: "floating",
