@@ -365,6 +365,13 @@ const TEXTURE_STAGE_LABELS: Record<Settings["surfaceTexture"], string> = {
   anodized: "Anodized",
   carbon: "Carbon",
   linen: "Linen",
+  lacquer: "Lacquer",
+  "seasonal-spring": "Blossom",
+  "seasonal-summer": "Solstice",
+  "seasonal-fall": "Harvest",
+  "seasonal-winter": "Glacier",
+  "rain-glass": "Rain Glass",
+  sunlit: "Sunlit",
 };
 
 const FALLBACK_PREVIEW_ITEMS: readonly BookmarkNode[] = [

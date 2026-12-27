@@ -13,8 +13,38 @@ export type ShadowPreset = "none" | "subtle" | "elevated" | "floating" | "glow";
 export type Depth3DMode = "flat" | "subtle" | "sculpted";
 export type MotionStyle = "spring" | "smooth" | "crisp" | "off";
 export type ThemeSurfaceMode = "auto" | "preset" | "custom";
-export type SurfaceTexture = "smooth" | "brushed-metal" | "anodized" | "carbon" | "linen";
+export type SurfaceTexture =
+  | "smooth"
+  | "brushed-metal"
+  | "anodized"
+  | "carbon"
+  | "linen"
+  | "lacquer"
+  | "seasonal-spring"
+  | "seasonal-summer"
+  | "seasonal-fall"
+  | "seasonal-winter"
+  | "rain-glass"
+  | "sunlit";
+export type ThemePresetCategory = "seasons" | "dark" | "daylight" | "weather" | "classic";
 export type BrowserThemePresetId =
+  // 4 Seasons
+  | "spring-blossom"
+  | "summer-solstice"
+  | "autumn-ember"
+  | "winter-frost"
+  // 3 Curated Dark Themes
+  | "dark-brushed-metal"
+  | "dark-oled"
+  | "kyoto-obsidian"
+  // 3 Curated Daylight Themes
+  | "daylight-brushed-metal"
+  | "warm-oled"
+  | "botanical-porcelain"
+  // 2 Weather Themes
+  | "rainy-day"
+  | "sunny-day"
+  // Classic & Studio Swatches
   | "brushed-chrome"
   | "brushed-titanium"
   | "classic-light"
@@ -152,6 +182,7 @@ export interface Settings {
   barBorderStyle: BarBorderStyle;
   barBorderWidthPx: number;
   barBorderCustomHex: string;
+  showBarBottomOutline: boolean;
   floatingOffsetYPx: number;
   shadowIntensityPct: number;
   tooltipDelayMs: number;

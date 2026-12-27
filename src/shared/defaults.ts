@@ -31,6 +31,7 @@ import type {
   StudioThemeMode,
   SurfaceTexture,
   ThemeMode,
+  ThemePresetCategory,
   ThemeSurfaceMode,
   TooltipMode,
   TriggerMode,
@@ -119,6 +120,7 @@ export const DEFAULT_SETTINGS: Settings = {
   barBorderStyle: "subtle",
   barBorderWidthPx: 1,
   barBorderCustomHex: "",
+  showBarBottomOutline: false,
   floatingOffsetYPx: 8,
   shadowIntensityPct: 100,
   tooltipDelayMs: 400,
@@ -389,6 +391,7 @@ export interface BrowserThemePreset {
   id: BrowserThemePresetId;
   name: string;
   tagline: string;
+  category: ThemePresetCategory;
   barHex: string;
   menuHex: string;
   surfaceTexture: SurfaceTexture;
@@ -397,10 +400,152 @@ export interface BrowserThemePreset {
 }
 
 export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
+  // ── 4 Seasons ──────────────────────────────────────────────────────────────
+  {
+    id: "spring-blossom",
+    name: "Spring Blossom",
+    tagline: "Sakura petal & morning sage",
+    category: "seasons",
+    barHex: "#f5ede8",
+    menuHex: "#fcf8f5",
+    surfaceTexture: "seasonal-spring",
+    suggestedAccent: "rose",
+    isDark: false,
+  },
+  {
+    id: "summer-solstice",
+    name: "Summer Solstice",
+    tagline: "Sun-warmed coastal travertine",
+    category: "seasons",
+    barHex: "#f4e8d1",
+    menuHex: "#fdf8ed",
+    surfaceTexture: "seasonal-summer",
+    suggestedAccent: "amber",
+    isDark: false,
+  },
+  {
+    id: "autumn-ember",
+    name: "Fall Harvest",
+    tagline: "Roasted maple & burnished copper",
+    category: "seasons",
+    barHex: "#2a1d16",
+    menuHex: "#36261d",
+    surfaceTexture: "seasonal-fall",
+    suggestedAccent: "amber",
+    isDark: true,
+  },
+  {
+    id: "winter-frost",
+    name: "Winter Frost",
+    tagline: "Crystalline arctic glacier",
+    category: "seasons",
+    barHex: "#e2edf6",
+    menuHex: "#f2f7fc",
+    surfaceTexture: "seasonal-winter",
+    suggestedAccent: "blue",
+    isDark: false,
+  },
+
+  // ── 3 Curated Dark Themes ─────────────────────────────────────────────────
+  {
+    id: "dark-brushed-metal",
+    name: "Dark Brushed Metal",
+    tagline: "CNC-machined dark gunmetal",
+    category: "dark",
+    barHex: "#22262d",
+    menuHex: "#2b3039",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: true,
+  },
+  {
+    id: "dark-oled",
+    name: "Dark OLED",
+    tagline: "True zero-emission pitch black",
+    category: "dark",
+    barHex: "#000000",
+    menuHex: "#0b0c0f",
+    surfaceTexture: "smooth",
+    suggestedAccent: "blue",
+    isDark: true,
+  },
+  {
+    id: "kyoto-obsidian",
+    name: "Kyoto Ink & Gold",
+    tagline: "Lacquered urushi & brushed gold",
+    category: "dark",
+    barHex: "#10181b",
+    menuHex: "#172327",
+    surfaceTexture: "lacquer",
+    suggestedAccent: "amber",
+    isDark: true,
+  },
+
+  // ── 3 Curated Daylight Themes ─────────────────────────────────────────────
+  {
+    id: "daylight-brushed-metal",
+    name: "Brushed Metal",
+    tagline: "Bead-blasted satin aluminum",
+    category: "daylight",
+    barHex: "#d5dae0",
+    menuHex: "#e7ebf0",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: false,
+  },
+  {
+    id: "warm-oled",
+    name: "Warm OLED",
+    tagline: "Low-blue amber candlelight ivory",
+    category: "daylight",
+    barHex: "#f4ead7",
+    menuHex: "#fcf6e9",
+    surfaceTexture: "smooth",
+    suggestedAccent: "amber",
+    isDark: false,
+  },
+  {
+    id: "botanical-porcelain",
+    name: "Sage Porcelain",
+    tagline: "Glazed celadon stoneware",
+    category: "daylight",
+    barHex: "#e3ece6",
+    menuHex: "#f2f7f4",
+    surfaceTexture: "linen",
+    suggestedAccent: "emerald",
+    isDark: false,
+  },
+
+  // ── 2 Weather Themes ──────────────────────────────────────────────────────
+  {
+    id: "rainy-day",
+    name: "Rainy Day",
+    tagline: "Storm-mist slate window glass",
+    category: "weather",
+    barHex: "#212b38",
+    menuHex: "#2a3747",
+    surfaceTexture: "rain-glass",
+    suggestedAccent: "blue",
+    isDark: true,
+  },
+  {
+    id: "sunny-day",
+    name: "Sunny Day",
+    tagline: "Clear morning radiance & sky",
+    category: "weather",
+    barHex: "#f7f0dc",
+    menuHex: "#fffdf5",
+    surfaceTexture: "sunlit",
+    suggestedAccent: "amber",
+    isDark: false,
+  },
+
+  // ── Classic & Studio Swatches ─────────────────────────────────────────────
   {
     id: "brushed-chrome",
     name: "Brushed Chrome",
     tagline: "Machined silver aluminum",
+    category: "classic",
     barHex: "#d2d6dc",
     menuHex: "#e3e6eb",
     surfaceTexture: "brushed-metal",
@@ -411,6 +556,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "brushed-titanium",
     name: "Brushed Titanium",
     tagline: "Dark gunmetal finish",
+    category: "classic",
     barHex: "#2b2f36",
     menuHex: "#343942",
     surfaceTexture: "brushed-metal",
@@ -421,6 +567,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "classic-light",
     name: "Classic Light",
     tagline: "Native Chrome light",
+    category: "classic",
     barHex: "#f1f3f4",
     menuHex: "#ffffff",
     surfaceTexture: "smooth",
@@ -431,6 +578,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "classic-dark",
     name: "Classic Dark",
     tagline: "Native Chrome dark",
+    category: "classic",
     barHex: "#202124",
     menuHex: "#292a2d",
     surfaceTexture: "smooth",
@@ -441,6 +589,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "nord-frost",
     name: "Nord Frost",
     tagline: "Arctic polar slate",
+    category: "classic",
     barHex: "#2e3440",
     menuHex: "#3b4252",
     surfaceTexture: "anodized",
@@ -451,6 +600,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "forest-pine",
     name: "Forest Pine",
     tagline: "Deep evergreen matte",
+    category: "classic",
     barHex: "#1f3a2e",
     menuHex: "#284a3b",
     surfaceTexture: "anodized",
@@ -461,6 +611,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "cobalt-steel",
     name: "Cobalt Steel",
     tagline: "Brushed navy alloy",
+    category: "classic",
     barHex: "#1c2d48",
     menuHex: "#24395a",
     surfaceTexture: "brushed-metal",
@@ -471,6 +622,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "warm-sand",
     name: "Warm Sand",
     tagline: "Woven sunlit linen",
+    category: "classic",
     barHex: "#eae2d3",
     menuHex: "#f5f0e6",
     surfaceTexture: "linen",
@@ -481,6 +633,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "anodized-rose",
     name: "Anodized Rose",
     tagline: "Bead-blasted rose slate",
+    category: "classic",
     barHex: "#3d2630",
     menuHex: "#4b303c",
     surfaceTexture: "anodized",
@@ -491,6 +644,7 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     id: "midnight-ink",
     name: "Midnight Ink",
     tagline: "OLED micro-carbon",
+    category: "classic",
     barHex: "#14161f",
     menuHex: "#1d202d",
     surfaceTexture: "carbon",
@@ -602,6 +756,13 @@ const SURFACE_TEXTURES = new Set<SurfaceTexture>([
   "anodized",
   "carbon",
   "linen",
+  "lacquer",
+  "seasonal-spring",
+  "seasonal-summer",
+  "seasonal-fall",
+  "seasonal-winter",
+  "rain-glass",
+  "sunlit",
 ]);
 const BROWSER_THEME_IDS = new Set<BrowserThemePresetId>(BROWSER_THEME_PRESETS.map((p) => p.id));
 const BAR_LAYOUTS = new Set<BarLayout>(["edge", "floating"]);
@@ -1182,6 +1343,11 @@ export function sanitizeSettings(raw: unknown): Settings {
     barBorderCustomHex: Object.hasOwn(input, "barBorderCustomHex")
       ? sanitizeOptionalHex(input.barBorderCustomHex)
       : DEFAULT_SETTINGS.barBorderCustomHex,
+    showBarBottomOutline:
+      Object.hasOwn(input, "showBarBottomOutline") &&
+      typeof input.showBarBottomOutline === "boolean"
+        ? input.showBarBottomOutline
+        : DEFAULT_SETTINGS.showBarBottomOutline,
     floatingOffsetYPx: Object.hasOwn(input, "floatingOffsetYPx")
       ? clampInt(input.floatingOffsetYPx, 4, 24, DEFAULT_SETTINGS.floatingOffsetYPx)
       : DEFAULT_SETTINGS.floatingOffsetYPx,
@@ -1666,6 +1832,7 @@ export const CUSTOM_PRESET_VISUAL_KEYS = [
   "barBorderStyle",
   "barBorderWidthPx",
   "barBorderCustomHex",
+  "showBarBottomOutline",
   "floatingOffsetYPx",
   "shadowIntensityPct",
   "tooltipDelayMs",
