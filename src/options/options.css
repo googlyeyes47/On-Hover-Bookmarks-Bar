@@ -3422,7 +3422,6 @@ mark.hb-match {
 .theme-cat-count {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
-  opacity: 0.85;
 }
 
 .theme-swatch-grid {
@@ -5125,6 +5124,11 @@ kbd {
   .ext-subtab-btn[aria-selected="true"] .ext-subtab-badge,
   .check-chip:has(input:checked) .check-chip-count {
     color: HighlightText;
+  }
+
+  .theme-chip[aria-checked="true"] .theme-chip-cat-badge {
+    background: transparent;
+    border-color: HighlightText;
   }
 
   .preset-card::before {

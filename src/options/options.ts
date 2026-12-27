@@ -4938,10 +4938,11 @@ async function initOptions(): Promise<void> {
   });
 
   let activeThemeCatFilter: ThemeCategoryFilter = "all";
+  let activeSettingsSearchTokens: string[] = [];
   const themeCatFilterBtns = new Map<ThemeCategoryFilter, HTMLButtonElement>();
   const themeCatFilterBar = el("div", {
     className: "theme-cat-filter-bar",
-    attrs: { role: "toolbar", "aria-label": "Filter themes by category" },
+    attrs: { role: "group", "aria-label": "Filter themes by category" },
   });
 
   const themeSwatchGrid = el("div", {
@@ -4950,18 +4951,29 @@ async function initOptions(): Promise<void> {
   });
   const themeChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
 
-  const getVisibleThemePresets = () =>
-    activeThemeCatFilter === "all"
+  const getVisibleThemePresets = () => {
+    if (activeSettingsSearchTokens.length > 0) {
+      const tokenMatches = BROWSER_THEME_PRESETS.filter((p) => {
+        const hay =
+          `${p.id} ${p.name} ${p.tagline} ${p.category} ${p.surfaceTexture} ${p.suggestedAccent}`.toLowerCase();
+        return activeSettingsSearchTokens.every((tok) => hay.includes(tok));
+      });
+      return tokenMatches.length > 0 ? tokenMatches : BROWSER_THEME_PRESETS;
+    }
+    return activeThemeCatFilter === "all"
       ? BROWSER_THEME_PRESETS
       : BROWSER_THEME_PRESETS.filter((p) => p.category === activeThemeCatFilter);
+  };
 
   const syncThemeChipStates = (s: Settings) => {
+    themeCatFilterBar.hidden = activeSettingsSearchTokens.length > 0;
+    const visibleSet = new Set(getVisibleThemePresets().map((p) => p.id));
     let anyVisibleChecked = false;
     let firstVisibleBtn: HTMLButtonElement | undefined;
     for (const swatch of BROWSER_THEME_PRESETS) {
       const btn = themeChipBtns.get(swatch.id);
       if (!btn) continue;
-      const isVisible = activeThemeCatFilter === "all" || swatch.category === activeThemeCatFilter;
+      const isVisible = visibleSet.has(swatch.id);
       btn.hidden = !isVisible;
       if (isVisible && !firstVisibleBtn) {
         firstVisibleBtn = btn;
@@ -6566,6 +6578,11 @@ async function initOptions(): Promise<void> {
       {
         inputId: "hb-bottom-outline-toggle",
         keywords: "bottom edge outline bevel dark line lower border seamless bar stroke",
+        isDimmed: (s) => s.visualStyle === "high-contrast",
+        dynamicDesc: (s) =>
+          s.visualStyle === "high-contrast"
+            ? "High Contrast style uses a fixed high-visibility frame outline."
+            : "Add a crisp dark bottom bevel outline along the lower edge of the Hover Bar (off by default for a seamless edge).",
       },
     ),
   );
@@ -11246,6 +11263,8 @@ async function initOptions(): Promise<void> {
       .split(/\s+/)
       .filter((t) => t.length > 0);
     searchWrap.dataset.hasValue = query.length > 0 ? "true" : "false";
+    activeSettingsSearchTokens = tokens;
+    syncThemeChipStates(settings);
 
     if (tokens.length === 0) {
       delete app.dataset.searching;
