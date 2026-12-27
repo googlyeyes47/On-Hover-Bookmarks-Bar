@@ -542,6 +542,1801 @@
 .hb-root[data-preview="true"][data-motion="off"] .hb-preview-ext-profile-chip {
   transition: none;
 }
+
+/* ==========================================================================
+   World-Class Brushed Metal Material (Multi-Frequency Prime Grain + Anisotropic Sheen)
+   ========================================================================== */
+.hb-root[data-preview="true"][data-texture="brushed-metal"]:not([data-style="high-contrast"]):not(
+  [data-dead-zone="true"]
+) {
+  --hb-surface-texture:
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.28) 17%,
+      rgba(15, 23, 42, 0.04) 35%,
+      rgba(255, 255, 255, 0.1) 50%,
+      rgba(255, 255, 255, 0.3) 68%,
+      rgba(15, 23, 42, 0.05) 84%,
+      rgba(255, 255, 255, 0.04) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.06) 38%,
+      rgba(15, 23, 42, 0.03) 56%,
+      rgba(15, 23, 42, 0.08) 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0px,
+      rgba(255, 255, 255, 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.065) 0px,
+      rgba(15, 23, 42, 0.065) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.13) 0px,
+      rgba(255, 255, 255, 0.13) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.05) 0px,
+      rgba(15, 23, 42, 0.05) 1px,
+      transparent 1px,
+      transparent 11px
+    );
+}
+
+.hb-root[data-preview="true"][data-theme="dark"][data-texture="brushed-metal"]:not(
+  [data-style="high-contrast"]
+):not([data-dead-zone="true"]) {
+  --hb-surface-texture:
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(220, 232, 248, 0.14) 18%,
+      rgba(0, 0, 0, 0.12) 36%,
+      rgba(220, 232, 248, 0.05) 50%,
+      rgba(220, 232, 248, 0.16) 69%,
+      rgba(0, 0, 0, 0.14) 85%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.02) 40%,
+      rgba(0, 0, 0, 0.1) 58%,
+      rgba(0, 0, 0, 0.22) 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.075) 0px,
+      rgba(255, 255, 255, 0.075) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(216, 230, 248, 0.06) 0px,
+      rgba(216, 230, 248, 0.06) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.11) 0px,
+      rgba(0, 0, 0, 0.11) 1px,
+      transparent 1px,
+      transparent 11px
+    );
+}
+
+/* ==========================================================================
+   Theme Effects Stage (36 Primitives — GPU Transform/Opacity Animated + Art-Directed Static)
+   Pure CSS gradients & inline vector geometry, strictly px-only
+   ========================================================================== */
+.hb-root[data-preview="true"] .hb-bar > :not(.hb-bar-sheen):not(.hb-grip-strip):not(.hb-fx-stage) {
+  position: relative;
+  z-index: 1;
+}
+
+.hb-root[data-preview="true"] .hb-fx-stage {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+  opacity: var(--hb-fx-intensity, 0.72);
+}
+
+.hb-root[data-preview="true"] .hb-fx-stage[data-fx-count="0"],
+.hb-root[data-preview="true"][data-style="high-contrast"] .hb-fx-stage {
+  display: none;
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--hb-fx-tint, #4f91cf);
+}
+
+/* ==========================================================================
+   Base & Art-Directed Static Compositions (All 36 Primitives)
+   ========================================================================== */
+
+/* --- Group A: 8 Vector Particles (snowflakes, petals, leaves, sparkles) --- */
+.hb-root[data-preview="true"] .hb-fx-p {
+  position: absolute;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hb-fx-tint, #4f91cf);
+}
+
+.hb-root[data-preview="true"] .hb-fx-p svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hb-root[data-preview="true"] .hb-fx-p-1 {
+  left: 6%;
+  top: 4px;
+  width: 13px;
+  height: 13px;
+  opacity: 0.78;
+}
+.hb-root[data-preview="true"] .hb-fx-p-2 {
+  left: 19%;
+  top: 16px;
+  width: 10px;
+  height: 10px;
+  opacity: 0.62;
+}
+.hb-root[data-preview="true"] .hb-fx-p-3 {
+  left: 33%;
+  top: 6px;
+  width: 14px;
+  height: 14px;
+  opacity: 0.84;
+}
+.hb-root[data-preview="true"] .hb-fx-p-4 {
+  left: 47%;
+  top: 18px;
+  width: 11px;
+  height: 11px;
+  opacity: 0.68;
+}
+.hb-root[data-preview="true"] .hb-fx-p-5 {
+  left: 61%;
+  top: 5px;
+  width: 12px;
+  height: 12px;
+  opacity: 0.76;
+}
+.hb-root[data-preview="true"] .hb-fx-p-6 {
+  left: 74%;
+  top: 15px;
+  width: 10px;
+  height: 10px;
+  opacity: 0.6;
+}
+.hb-root[data-preview="true"] .hb-fx-p-7 {
+  left: 85%;
+  top: 7px;
+  width: 13px;
+  height: 13px;
+  opacity: 0.8;
+}
+.hb-root[data-preview="true"] .hb-fx-p-8 {
+  left: 93%;
+  top: 17px;
+  width: 9px;
+  height: 9px;
+  opacity: 0.56;
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="snowflakes"] .hb-fx-p-2,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="snowflakes"] .hb-fx-p-5,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="snowflakes"] .hb-fx-p-8,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="petals"] .hb-fx-p-2,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="petals"] .hb-fx-p-4,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="petals"] .hb-fx-p-7,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="leaves"] .hb-fx-p-2,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="leaves"] .hb-fx-p-5,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="leaves"] .hb-fx-p-8,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="sparkles"] .hb-fx-p-2,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="sparkles"] .hb-fx-p-6 {
+  color: var(--hb-fx-tint2, #ffffff);
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-1 {
+  transform: rotate(-14deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-2 {
+  transform: rotate(22deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-3 {
+  transform: rotate(-8deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-4 {
+  transform: rotate(28deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-5 {
+  transform: rotate(-20deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-6 {
+  transform: rotate(15deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-7 {
+  transform: rotate(-24deg);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-animated="false"] .hb-fx-p-8 {
+  transform: rotate(12deg);
+}
+
+/* --- Group B: Corner Frost SVG (frost) --- */
+.hb-root[data-preview="true"] .hb-fx-frost-corner {
+  position: absolute;
+  top: 0;
+  width: 118px;
+  height: 100%;
+  color: var(--hb-fx-tint, #7db5e8);
+  opacity: 0.82;
+}
+.hb-root[data-preview="true"] .hb-fx-frost-corner svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hb-root[data-preview="true"] .hb-fx-frost-left {
+  left: 0;
+}
+.hb-root[data-preview="true"] .hb-fx-frost-right {
+  right: 0;
+  transform: scaleX(-1);
+}
+
+/* --- Group C: Top Icicle Strip SVG (icicles) --- */
+.hb-root[data-preview="true"] .hb-fx-icicle-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  color: var(--hb-fx-tint, #5aa3e0);
+  opacity: 0.78;
+}
+.hb-root[data-preview="true"] .hb-fx-icicle-strip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --- Group D: Full-Width Vein / Crackle SVG (kintsugi, crackle) --- */
+.hb-root[data-preview="true"] .hb-fx-veins,
+.hb-root[data-preview="true"] .hb-fx-crackle {
+  position: absolute;
+  inset: 0;
+  color: var(--hb-fx-tint, #e8be6b);
+  opacity: 0.82;
+}
+.hb-root[data-preview="true"] .hb-fx-veins svg,
+.hb-root[data-preview="true"] .hb-fx-crackle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --- Group E: 7 Water Droplet SVGs (dew, rain-droplets) --- */
+.hb-root[data-preview="true"] .hb-fx-drop {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hb-fx-tint, #9fd0fa);
+  width: 9px;
+  height: 12px;
+}
+.hb-root[data-preview="true"] .hb-fx-drop svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-1 {
+  left: 9%;
+  top: 6px;
+  opacity: 0.8;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-2 {
+  left: 23%;
+  top: 15px;
+  width: 8px;
+  height: 11px;
+  opacity: 0.72;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-3 {
+  left: 38%;
+  top: 7px;
+  opacity: 0.84;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-4 {
+  left: 53%;
+  top: 17px;
+  width: 8px;
+  height: 11px;
+  opacity: 0.68;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-5 {
+  left: 68%;
+  top: 5px;
+  opacity: 0.82;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-6 {
+  left: 81%;
+  top: 14px;
+  width: 8px;
+  height: 11px;
+  opacity: 0.74;
+}
+.hb-root[data-preview="true"] .hb-fx-drop-7 {
+  left: 92%;
+  top: 8px;
+  opacity: 0.76;
+}
+
+/* --- Group F: Luminous Orbs & Flecks (embers, fireflies, pollen, goldleaf, sparks, starfield) --- */
+.hb-root[data-preview="true"] .hb-fx-orb {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--hb-fx-tint, #ff9c3b);
+  box-shadow: 0 0 6px var(--hb-fx-tint2, #ffd27d);
+}
+.hb-root[data-preview="true"] .hb-fx-orb-1 {
+  left: 7%;
+  top: 22%;
+  opacity: 0.85;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-2 {
+  left: 17%;
+  top: 66%;
+  width: 3px;
+  height: 3px;
+  opacity: 0.68;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-3 {
+  left: 29%;
+  top: 30%;
+  width: 5px;
+  height: 5px;
+  opacity: 0.88;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-4 {
+  left: 41%;
+  top: 70%;
+  width: 3px;
+  height: 3px;
+  opacity: 0.72;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-5 {
+  left: 54%;
+  top: 26%;
+  opacity: 0.82;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-6 {
+  left: 66%;
+  top: 62%;
+  width: 5px;
+  height: 5px;
+  opacity: 0.78;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-7 {
+  left: 79%;
+  top: 28%;
+  width: 3px;
+  height: 3px;
+  opacity: 0.74;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-8 {
+  left: 91%;
+  top: 64%;
+  opacity: 0.8;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-9 {
+  left: 24%;
+  top: 16%;
+  width: 2px;
+  height: 2px;
+  opacity: 0.7;
+}
+.hb-root[data-preview="true"] .hb-fx-orb-10 {
+  left: 72%;
+  top: 76%;
+  width: 2px;
+  height: 2px;
+  opacity: 0.65;
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb {
+  border-radius: 1px;
+  transform: rotate(35deg);
+  box-shadow: 0 0 4px var(--hb-fx-tint2, #ffebb0);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="sparks"] .hb-fx-orb {
+  width: 3px;
+  height: 3px;
+  border-radius: 1px;
+  box-shadow: 0 0 4px var(--hb-fx-tint, #c6d6ea);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="starfield"] .hb-fx-orb {
+  width: 2px;
+  height: 2px;
+  box-shadow: 0 0 5px var(--hb-fx-tint2, #7eb2ff);
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="starfield"] .hb-fx-orb-3,
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="starfield"] .hb-fx-orb-6 {
+  width: 3px;
+  height: 3px;
+}
+
+/* --- Group G: Geometric Motifs (bokeh, ripples, meteors) --- */
+.hb-root[data-preview="true"] .hb-fx-motif {
+  position: absolute;
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="bokeh"] .hb-fx-motif {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    var(--hb-fx-tint2, #ffe2a8) 0%,
+    var(--hb-fx-tint, #f09c48) 55%,
+    transparent 74%
+  );
+  opacity: 0.42;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="bokeh"] .hb-fx-motif-1 {
+  left: 8%;
+  top: -8px;
+  width: 34px;
+  height: 34px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="bokeh"] .hb-fx-motif-2 {
+  left: 28%;
+  top: 8px;
+  width: 24px;
+  height: 24px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="bokeh"] .hb-fx-motif-3 {
+  left: 52%;
+  top: -6px;
+  width: 38px;
+  height: 38px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="bokeh"] .hb-fx-motif-4 {
+  left: 73%;
+  top: 6px;
+  width: 26px;
+  height: 26px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="bokeh"] .hb-fx-motif-5 {
+  left: 89%;
+  top: -4px;
+  width: 30px;
+  height: 30px;
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="ripples"] .hb-fx-motif {
+  border-radius: 50%;
+  border: 1px solid var(--hb-fx-tint, #7eb8eb);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hb-fx-tint2, #c5e3ff) 24%, transparent);
+  opacity: 0.48;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="ripples"] .hb-fx-motif-1 {
+  left: 12%;
+  top: 8px;
+  width: 22px;
+  height: 22px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="ripples"] .hb-fx-motif-2 {
+  left: 34%;
+  top: 4px;
+  width: 28px;
+  height: 28px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="ripples"] .hb-fx-motif-3 {
+  left: 56%;
+  top: 10px;
+  width: 20px;
+  height: 20px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="ripples"] .hb-fx-motif-4 {
+  left: 74%;
+  top: 5px;
+  width: 26px;
+  height: 26px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="ripples"] .hb-fx-motif-5 {
+  left: 88%;
+  top: 9px;
+  width: 22px;
+  height: 22px;
+}
+
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="meteors"] .hb-fx-motif {
+  width: 58px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--hb-fx-tint2, #4f9bff) 48%,
+    var(--hb-fx-tint, #b7dcff) 100%
+  );
+  transform: rotate(16deg);
+  opacity: 0.72;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="meteors"] .hb-fx-motif-1 {
+  left: 10%;
+  top: 10px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="meteors"] .hb-fx-motif-2 {
+  left: 36%;
+  top: 20px;
+  width: 44px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="meteors"] .hb-fx-motif-3 {
+  left: 62%;
+  top: 8px;
+  width: 52px;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="meteors"] .hb-fx-motif-4 {
+  left: 82%;
+  top: 18px;
+  width: 40px;
+}
+
+/* --- Group H: Atmospheric Band & Beam Primitives (17 Primitives — Base Styles) --- */
+.hb-root[data-preview="true"] .hb-fx-band {
+  position: absolute;
+  inset: 0;
+}
+
+/* 1. aurora */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="aurora"] .hb-fx-band-a {
+  inset: -6px -18% 0 -18%;
+  background:
+    radial-gradient(ellipse 42% 110% at 24% 12%, var(--hb-fx-tint, #29b6d8) 0%, transparent 70%),
+    radial-gradient(ellipse 46% 115% at 72% 18%, var(--hb-fx-tint2, #7b74f2) 0%, transparent 72%);
+  opacity: 0.42;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="aurora"] .hb-fx-band-b {
+  inset: 0 -15%;
+  background: linear-gradient(
+    90deg,
+    transparent 6%,
+    color-mix(in srgb, var(--hb-fx-tint, #29b6d8) 38%, transparent) 34%,
+    color-mix(in srgb, var(--hb-fx-tint2, #7b74f2) 34%, transparent) 66%,
+    transparent 94%
+  );
+  opacity: 0.36;
+}
+
+/* 2. sunbeams */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="sunbeams"] .hb-fx-band-a {
+  inset: -12px -12%;
+  background: linear-gradient(
+    118deg,
+    transparent 8%,
+    color-mix(in srgb, var(--hb-fx-tint, #f0a824) 36%, transparent) 20%,
+    transparent 32%,
+    color-mix(in srgb, var(--hb-fx-tint2, #fff4e2) 44%, transparent) 48%,
+    transparent 60%,
+    color-mix(in srgb, var(--hb-fx-tint, #f0a824) 30%, transparent) 74%,
+    transparent 88%
+  );
+  opacity: 0.72;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="sunbeams"] .hb-fx-band-b {
+  background: radial-gradient(
+    ellipse 38% 120% at 14% 0%,
+    var(--hb-fx-tint2, #fff4e2) 0%,
+    transparent 74%
+  );
+  opacity: 0.45;
+}
+
+/* 3. breeze */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="breeze"] .hb-fx-band-a {
+  inset: 0 -22%;
+  background: linear-gradient(
+    96deg,
+    transparent 8%,
+    color-mix(in srgb, var(--hb-fx-tint, #e48fa9) 32%, transparent) 32%,
+    color-mix(in srgb, var(--hb-fx-tint2, #7eb89b) 32%, transparent) 66%,
+    transparent 92%
+  );
+  opacity: 0.65;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="breeze"] .hb-fx-band-b {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--hb-fx-tint, #e48fa9) 14%, transparent) 0%,
+    transparent 65%
+  );
+  opacity: 0.5;
+}
+
+/* 4. caustics */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="caustics"] .hb-fx-band-a {
+  inset: 0 -14%;
+  background:
+    radial-gradient(ellipse 26% 120% at 20% 30%, var(--hb-fx-tint2, #7be0eb) 0%, transparent 66%),
+    radial-gradient(ellipse 24% 110% at 54% 68%, var(--hb-fx-tint, #1da6b8) 0%, transparent 68%),
+    radial-gradient(ellipse 28% 120% at 84% 28%, var(--hb-fx-tint2, #7be0eb) 0%, transparent 66%);
+  opacity: 0.38;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="caustics"] .hb-fx-band-b {
+  inset: 0 -10%;
+  background: repeating-linear-gradient(
+    124deg,
+    transparent 0px,
+    transparent 16px,
+    color-mix(in srgb, var(--hb-fx-tint2, #7be0eb) 32%, transparent) 18px,
+    transparent 20px,
+    transparent 38px
+  );
+  opacity: 0.56;
+}
+
+/* 5. shimmer */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="shimmer"] .hb-fx-band-a {
+  background:
+    radial-gradient(ellipse 56% 130% at 32% 50%, var(--hb-fx-tint2, #ffd996) 0%, transparent 72%),
+    radial-gradient(ellipse 52% 130% at 74% 50%, var(--hb-fx-tint, #f2a73b) 0%, transparent 74%);
+  opacity: 0.34;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="shimmer"] .hb-fx-band-b {
+  inset: 0 -18%;
+  background: linear-gradient(
+    90deg,
+    transparent 18%,
+    color-mix(in srgb, var(--hb-fx-tint2, #ffd996) 44%, transparent) 50%,
+    transparent 82%
+  );
+  opacity: 0.4;
+}
+
+/* 6. metal-sheen */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="metal-sheen"] .hb-fx-band-a {
+  inset: 0 -24%;
+  background: linear-gradient(
+    108deg,
+    transparent 24%,
+    color-mix(in srgb, var(--hb-fx-tint2, #6f7e91) 24%, transparent) 38%,
+    color-mix(in srgb, var(--hb-fx-tint, #ffffff) 52%, transparent) 50%,
+    color-mix(in srgb, var(--hb-fx-tint2, #6f7e91) 20%, transparent) 62%,
+    transparent 76%
+  );
+  opacity: 0.62;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="metal-sheen"] .hb-fx-band-b {
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    color-mix(in srgb, var(--hb-fx-tint, #ffffff) 22%, transparent) 22%,
+    transparent 42%,
+    color-mix(in srgb, var(--hb-fx-tint, #ffffff) 20%, transparent) 74%,
+    transparent 96%
+  );
+  opacity: 0.5;
+}
+
+/* 7. chamfer */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="chamfer"] .hb-fx-band-a {
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--hb-fx-tint2, #94a6bd) 65%, transparent) 18%,
+    var(--hb-fx-tint, #ffffff) 50%,
+    color-mix(in srgb, var(--hb-fx-tint2, #94a6bd) 65%, transparent) 82%,
+    transparent 100%
+  );
+  opacity: 0.85;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="chamfer"] .hb-fx-band-b {
+  inset: 0 auto auto 28%;
+  width: 120px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--hb-fx-tint, #ffffff) 50%,
+    transparent 100%
+  );
+  opacity: 0.92;
+}
+
+/* 8. vignette */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="vignette"] .hb-fx-band-a {
+  background: radial-gradient(
+    ellipse 78% 120% at 50% 50%,
+    transparent 46%,
+    color-mix(in srgb, var(--hb-fx-tint, #0b0e13) 56%, transparent) 100%
+  );
+  opacity: 0.78;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="vignette"] .hb-fx-band-b {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--hb-fx-tint2, #607085) 16%, transparent) 0%,
+    transparent 16%,
+    transparent 84%,
+    color-mix(in srgb, var(--hb-fx-tint2, #607085) 16%, transparent) 100%
+  );
+  opacity: 0.55;
+}
+
+/* 9. edge-halo */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="edge-halo"] .hb-fx-band-a {
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    var(--hb-fx-tint, #4f9bff) 30%,
+    var(--hb-fx-tint2, #8ec2ff) 50%,
+    var(--hb-fx-tint, #4f9bff) 70%,
+    transparent 96%
+  );
+  opacity: 0.9;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="edge-halo"] .hb-fx-band-b {
+  inset: 0 0 auto 0;
+  height: 12px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--hb-fx-tint, #4f9bff) 32%, transparent) 0%,
+    transparent 100%
+  );
+  opacity: 0.65;
+}
+
+/* 10. nebula */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="nebula"] .hb-fx-band-a {
+  inset: -6px -16%;
+  background:
+    radial-gradient(ellipse 38% 120% at 22% 40%, var(--hb-fx-tint, #3a5bdb) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 120% at 78% 58%, var(--hb-fx-tint2, #7c4dff) 0%, transparent 72%);
+  opacity: 0.36;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="nebula"] .hb-fx-band-b {
+  inset: -4px -12%;
+  background: radial-gradient(
+    ellipse 34% 110% at 50% 25%,
+    var(--hb-fx-tint2, #7c4dff) 0%,
+    transparent 70%
+  );
+  opacity: 0.24;
+}
+
+/* 11. micro-grid */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="micro-grid"] .hb-fx-band-a {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--hb-fx-tint, #9bb0c9) 24%, transparent) 0px,
+      color-mix(in srgb, var(--hb-fx-tint, #9bb0c9) 24%, transparent) 1px,
+      transparent 1px,
+      transparent 16px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--hb-fx-tint, #9bb0c9) 18%, transparent) 0px,
+      color-mix(in srgb, var(--hb-fx-tint, #9bb0c9) 18%, transparent) 1px,
+      transparent 1px,
+      transparent 12px
+    );
+  opacity: 0.65;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="micro-grid"] .hb-fx-band-b {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--hb-fx-tint2, #ffffff) 16%, transparent) 50%,
+    transparent 100%
+  );
+  opacity: 0.4;
+}
+
+/* 12. rain-streaks */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="rain-streaks"] .hb-fx-band-a {
+  inset: -16px -16px;
+  background-image:
+    repeating-linear-gradient(
+      106deg,
+      transparent 0px,
+      transparent 11px,
+      color-mix(in srgb, var(--hb-fx-tint, #8dc4f5) 48%, transparent) 11px,
+      color-mix(in srgb, var(--hb-fx-tint, #8dc4f5) 48%, transparent) 12px,
+      transparent 12px,
+      transparent 23px
+    ),
+    repeating-linear-gradient(
+      106deg,
+      transparent 0px,
+      transparent 17px,
+      color-mix(in srgb, var(--hb-fx-tint2, #dceeff) 36%, transparent) 17px,
+      color-mix(in srgb, var(--hb-fx-tint2, #dceeff) 36%, transparent) 18px,
+      transparent 18px,
+      transparent 35px
+    );
+  opacity: 0.65;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="rain-streaks"] .hb-fx-band-b {
+  inset: -16px -16px;
+  background-image: repeating-linear-gradient(
+    106deg,
+    transparent 0px,
+    transparent 29px,
+    color-mix(in srgb, var(--hb-fx-tint2, #dceeff) 30%, transparent) 29px,
+    color-mix(in srgb, var(--hb-fx-tint2, #dceeff) 30%, transparent) 30px,
+    transparent 30px,
+    transparent 52px
+  );
+  opacity: 0.45;
+}
+
+/* 13. lightning */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="lightning"] .hb-fx-band-a {
+  background: radial-gradient(
+    ellipse 52% 130% at 68% 12%,
+    var(--hb-fx-tint, #b5dbff) 0%,
+    color-mix(in srgb, var(--hb-fx-tint2, #5e95cf) 24%, transparent) 46%,
+    transparent 76%
+  );
+  opacity: 0.36;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="lightning"] .hb-fx-band-b {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--hb-fx-tint, #b5dbff) 32%, transparent) 0%,
+    transparent 70%
+  );
+  opacity: 0.25;
+}
+
+/* 14. clouds */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="clouds"] .hb-fx-band-a {
+  inset: 0 -22%;
+  background:
+    radial-gradient(ellipse 30% 85% at 18% 36%, var(--hb-fx-tint, #ffffff) 0%, transparent 72%),
+    radial-gradient(ellipse 34% 90% at 54% 28%, var(--hb-fx-tint, #ffffff) 0%, transparent 74%),
+    radial-gradient(ellipse 28% 80% at 84% 44%, var(--hb-fx-tint2, #9ad0f5) 0%, transparent 72%);
+  opacity: 0.56;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="clouds"] .hb-fx-band-b {
+  inset: 0 -18%;
+  background: radial-gradient(
+    ellipse 42% 80% at 38% 66%,
+    color-mix(in srgb, var(--hb-fx-tint, #ffffff) 65%, transparent) 0%,
+    transparent 74%
+  );
+  opacity: 0.42;
+}
+
+/* 15. parchment */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="parchment"] .hb-fx-band-a {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--hb-fx-tint, #9e794c) 14%, transparent) 0px,
+      color-mix(in srgb, var(--hb-fx-tint, #9e794c) 14%, transparent) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--hb-fx-tint, #9e794c) 10%, transparent) 0px,
+      color-mix(in srgb, var(--hb-fx-tint, #9e794c) 10%, transparent) 1px,
+      transparent 1px,
+      transparent 7px
+    );
+  opacity: 0.62;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="parchment"] .hb-fx-band-b {
+  background: radial-gradient(
+    ellipse 64% 140% at 50% 0%,
+    color-mix(in srgb, var(--hb-fx-tint2, #fff8eb) 42%, transparent) 0%,
+    transparent 75%
+  );
+  opacity: 0.55;
+}
+
+/* 16. mist */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="mist"] .hb-fx-band-a {
+  inset: 0 -16%;
+  background:
+    radial-gradient(ellipse 42% 130% at 10% 80%, var(--hb-fx-tint, #94b8db) 0%, transparent 74%),
+    radial-gradient(ellipse 42% 130% at 90% 80%, var(--hb-fx-tint, #94b8db) 0%, transparent 74%);
+  opacity: 0.36;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="mist"] .hb-fx-band-b {
+  background: linear-gradient(
+    180deg,
+    transparent 24%,
+    color-mix(in srgb, var(--hb-fx-tint, #94b8db) 24%, transparent) 100%
+  );
+  opacity: 0.5;
+}
+
+/* 17. snowdrift */
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="snowdrift"] .hb-fx-band-a {
+  inset: auto -18% 0 -18%;
+  height: 18px;
+  background:
+    radial-gradient(ellipse 36% 120% at 22% 100%, var(--hb-fx-tint, #ffffff) 0%, transparent 72%),
+    radial-gradient(ellipse 40% 130% at 58% 100%, var(--hb-fx-tint2, #b7daf8) 0%, transparent 74%),
+    radial-gradient(ellipse 34% 120% at 86% 100%, var(--hb-fx-tint, #ffffff) 0%, transparent 72%);
+  opacity: 0.68;
+}
+.hb-root[data-preview="true"] .hb-fx-layer[data-fx-primitive="snowdrift"] .hb-fx-band-b {
+  inset: auto 0 0 0;
+  height: 10px;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--hb-fx-tint, #ffffff) 58%, transparent) 0%,
+    transparent 100%
+  );
+  opacity: 0.62;
+}
+
+/* ==========================================================================
+   Animated Mode Rules (Transform & Opacity Only — Auto-Static on Motion Off / Reduced Motion)
+   ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p {
+    top: -16px;
+    animation: hb-fx-snowfall 7.6s linear infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-2 {
+    animation-duration: 9.2s;
+    animation-delay: -2.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-3 {
+    animation-duration: 6.8s;
+    animation-delay: -4.1s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-4 {
+    animation-duration: 8.4s;
+    animation-delay: -1.3s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-5 {
+    animation-duration: 7.1s;
+    animation-delay: -5.2s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-6 {
+    animation-duration: 9.6s;
+    animation-delay: -3.5s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-7 {
+    animation-duration: 6.5s;
+    animation-delay: -0.9s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowflakes"][data-fx-animated="true"]
+    .hb-fx-p-8 {
+    animation-duration: 8.9s;
+    animation-delay: -6.1s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="petals"][data-fx-animated="true"]
+    .hb-fx-p {
+    top: -16px;
+    animation: hb-fx-petal-drift 8.2s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="leaves"][data-fx-animated="true"]
+    .hb-fx-p {
+    top: -16px;
+    animation: hb-fx-leaf-tumble 8.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-2 {
+    animation-duration: 9.4s;
+    animation-delay: -2.1s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-3 {
+    animation-duration: 7.4s;
+    animation-delay: -4.8s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-4 {
+    animation-duration: 10.1s;
+    animation-delay: -1.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-5 {
+    animation-duration: 7.9s;
+    animation-delay: -5.6s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-6 {
+    animation-duration: 9.8s;
+    animation-delay: -3.2s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-7 {
+    animation-duration: 7.2s;
+    animation-delay: -0.7s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="petals"],
+      [data-fx-primitive="leaves"]
+    )[data-fx-animated="true"]
+    .hb-fx-p-8 {
+    animation-duration: 8.6s;
+    animation-delay: -6.4s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p {
+    animation: hb-fx-twinkle 3.2s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-2 {
+    animation-delay: -0.9s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-3 {
+    animation-delay: -1.8s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-4 {
+    animation-delay: -2.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-5 {
+    animation-delay: -0.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-6 {
+    animation-delay: -1.5s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-7 {
+    animation-delay: -2.8s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sparkles"][data-fx-animated="true"]
+    .hb-fx-p-8 {
+    animation-delay: -1.1s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="frost"][data-fx-animated="true"]
+    .hb-fx-frost-corner {
+    animation: hb-fx-frost-glimmer 5.4s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="frost"][data-fx-animated="true"]
+    .hb-fx-frost-right {
+    animation-delay: -2.7s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="icicles"][data-fx-animated="true"]
+    .hb-fx-icicle-strip {
+    animation: hb-fx-breath-soft 4.8s ease-in-out infinite;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="kintsugi"],
+      [data-fx-primitive="crackle"]
+    )[data-fx-animated="true"]
+    :is(.hb-fx-veins, .hb-fx-crackle) {
+    animation: hb-fx-breath-soft 5.8s ease-in-out infinite;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="dew"][data-fx-animated="true"]
+    .hb-fx-drop {
+    animation: hb-fx-glisten 4.4s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="rain-droplets"][data-fx-animated="true"]
+    .hb-fx-drop {
+    top: -10px;
+    animation: hb-fx-droplet-trickle 6.8s ease-in infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="dew"],
+      [data-fx-primitive="rain-droplets"]
+    )[data-fx-animated="true"]
+    .hb-fx-drop-2 {
+    animation-delay: -1.6s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="dew"],
+      [data-fx-primitive="rain-droplets"]
+    )[data-fx-animated="true"]
+    .hb-fx-drop-3 {
+    animation-delay: -3.2s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="dew"],
+      [data-fx-primitive="rain-droplets"]
+    )[data-fx-animated="true"]
+    .hb-fx-drop-4 {
+    animation-delay: -0.8s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="dew"],
+      [data-fx-primitive="rain-droplets"]
+    )[data-fx-animated="true"]
+    .hb-fx-drop-5 {
+    animation-delay: -4.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="dew"],
+      [data-fx-primitive="rain-droplets"]
+    )[data-fx-animated="true"]
+    .hb-fx-drop-6 {
+    animation-delay: -2.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="dew"],
+      [data-fx-primitive="rain-droplets"]
+    )[data-fx-animated="true"]
+    .hb-fx-drop-7 {
+    animation-delay: -5.1s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="embers"][data-fx-animated="true"]
+    .hb-fx-orb {
+    top: 100%;
+    animation: hb-fx-ember-rise 5.4s ease-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="fireflies"][data-fx-animated="true"]
+    .hb-fx-orb {
+    animation: hb-fx-firefly-bob 4.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="pollen"][data-fx-animated="true"]
+    .hb-fx-orb {
+    animation: hb-fx-mote-float 6.2s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="goldleaf"][data-fx-animated="true"]
+    .hb-fx-orb {
+    animation: hb-fx-gold-drift 6.6s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer:is(
+      [data-fx-primitive="sparks"],
+      [data-fx-primitive="starfield"]
+    )[data-fx-animated="true"]
+    .hb-fx-orb {
+    animation: hb-fx-star-twinkle 3.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-2 {
+    animation-delay: -1.2s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-3 {
+    animation-delay: -2.6s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-4 {
+    animation-delay: -0.7s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-5 {
+    animation-delay: -3.5s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-6 {
+    animation-delay: -1.9s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-7 {
+    animation-delay: -4.1s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-8 {
+    animation-delay: -2.9s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-9 {
+    animation-delay: -0.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-orb-10 {
+    animation-delay: -3.1s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="bokeh"][data-fx-animated="true"]
+    .hb-fx-motif {
+    animation: hb-fx-bokeh-float 7.4s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="ripples"][data-fx-animated="true"]
+    .hb-fx-motif {
+    animation: hb-fx-ripple-expand 5.2s ease-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="meteors"][data-fx-animated="true"]
+    .hb-fx-motif {
+    animation: hb-fx-meteor-streak 6.4s linear infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-motif-2 {
+    animation-delay: -1.7s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-motif-3 {
+    animation-delay: -3.4s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-motif-4 {
+    animation-delay: -4.9s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-animated="true"]
+    .hb-fx-motif-5 {
+    animation-delay: -2.6s;
+  }
+
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="aurora"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-aurora-wave 9.5s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="aurora"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-aurora-wave 12.2s ease-in-out infinite reverse;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="sunbeams"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-beam-sway 7.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="breeze"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-sheen-sweep 8.6s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="caustics"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-aurora-wave 6.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="caustics"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-beam-sway 5.4s ease-in-out infinite reverse;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="shimmer"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-breath-soft 4.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="shimmer"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-sheen-sweep 7.2s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="metal-sheen"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-sheen-sweep 6.4s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="chamfer"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    left: 0;
+    animation: hb-fx-rim-glide 5.2s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="vignette"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-breath-soft 6.4s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="edge-halo"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-aurora-wave 4.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="nebula"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-aurora-wave 11s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="nebula"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-breath-soft 8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="micro-grid"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-sheen-sweep 7.6s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="rain-streaks"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-rain-fall 1.35s linear infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="rain-streaks"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-rain-fall 1.85s linear infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="lightning"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-sheet-lightning 7.4s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="lightning"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-sheet-lightning 7.4s ease-in-out infinite;
+    animation-delay: -0.15s;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="clouds"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-cloud-drift 13.5s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="clouds"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-cloud-drift 17s ease-in-out infinite reverse;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="parchment"][data-fx-animated="true"]
+    .hb-fx-band-b {
+    animation: hb-fx-breath-soft 6.8s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="mist"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-cloud-drift 10.5s ease-in-out infinite;
+  }
+  .hb-root[data-preview="true"]:not([data-motion="off"])
+    .hb-fx-layer[data-fx-primitive="snowdrift"][data-fx-animated="true"]
+    .hb-fx-band-a {
+    animation: hb-fx-cloud-drift 9.2s ease-in-out infinite;
+  }
+}
+
+/* --- GPU-Composited Keyframes (Transform & Opacity ONLY) --- */
+@keyframes hb-fx-snowfall {
+  0% {
+    transform: translate3d(-4px, 0px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(7px, 28px, 0) rotate(120deg);
+    opacity: 0.78;
+  }
+  85% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(-3px, 56px, 0) rotate(240deg);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-petal-drift {
+  0% {
+    transform: translate3d(-12px, 0px, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.86;
+  }
+  55% {
+    transform: translate3d(14px, 26px, 0) rotate(28deg);
+    opacity: 0.8;
+  }
+  88% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate3d(28px, 54px, 0) rotate(68deg);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-leaf-tumble {
+  0% {
+    transform: translate3d(-10px, 0px, 0) rotate(-22deg) scale(0.92);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.84;
+  }
+  50% {
+    transform: translate3d(12px, 25px, 0) rotate(42deg) scale(1);
+    opacity: 0.76;
+  }
+  86% {
+    opacity: 0.56;
+  }
+  100% {
+    transform: translate3d(22px, 54px, 0) rotate(108deg) scale(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-twinkle {
+  0%,
+  100% {
+    transform: scale(0.65) rotate(0deg);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.12) rotate(24deg);
+    opacity: 0.94;
+  }
+}
+
+@keyframes hb-fx-frost-glimmer {
+  0%,
+  100% {
+    opacity: 0.64;
+  }
+  50% {
+    opacity: 0.94;
+  }
+}
+
+@keyframes hb-fx-breath-soft {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.88;
+  }
+}
+
+@keyframes hb-fx-glisten {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.56;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.96;
+  }
+}
+
+@keyframes hb-fx-droplet-trickle {
+  0% {
+    transform: translate3d(0, 0px, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  82% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(1px, 50px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-ember-rise {
+  0% {
+    transform: translate3d(0, 0px, 0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.92;
+  }
+  70% {
+    transform: translate3d(8px, -32px, 0) scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-4px, -48px, 0) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-firefly-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) scale(0.82);
+    opacity: 0.35;
+  }
+  45% {
+    transform: translate3d(6px, -6px, 0) scale(1.18);
+    opacity: 0.95;
+  }
+  75% {
+    transform: translate3d(-4px, 3px, 0) scale(0.96);
+    opacity: 0.62;
+  }
+}
+
+@keyframes hb-fx-mote-float {
+  0%,
+  100% {
+    transform: translate3d(-4px, 4px, 0);
+    opacity: 0.36;
+  }
+  50% {
+    transform: translate3d(7px, -6px, 0);
+    opacity: 0.88;
+  }
+}
+
+@keyframes hb-fx-gold-drift {
+  0%,
+  100% {
+    transform: translate3d(-3px, 2px, 0) rotate(25deg) scale(0.88);
+    opacity: 0.44;
+  }
+  50% {
+    transform: translate3d(6px, -4px, 0) rotate(65deg) scale(1.1);
+    opacity: 0.94;
+  }
+}
+
+@keyframes hb-fx-star-twinkle {
+  0%,
+  100% {
+    transform: scale(0.76);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.96;
+  }
+}
+
+@keyframes hb-fx-bokeh-float {
+  0%,
+  100% {
+    transform: translate3d(-5px, 2px, 0) scale(0.94);
+    opacity: 0.32;
+  }
+  50% {
+    transform: translate3d(6px, -3px, 0) scale(1.08);
+    opacity: 0.56;
+  }
+}
+
+@keyframes hb-fx-ripple-expand {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.62;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-meteor-streak {
+  0%,
+  62% {
+    transform: translate3d(-40px, -12px, 0) rotate(16deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.92;
+  }
+  92% {
+    transform: translate3d(68px, 18px, 0) rotate(16deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(68px, 18px, 0) rotate(16deg);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-aurora-wave {
+  0%,
+  100% {
+    transform: translate3d(-4%, 0, 0) scaleX(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: translate3d(4%, 0, 0) scaleX(1.06);
+    opacity: 0.56;
+  }
+}
+
+@keyframes hb-fx-beam-sway {
+  0%,
+  100% {
+    transform: translate3d(-3%, 0, 0);
+    opacity: 0.56;
+  }
+  50% {
+    transform: translate3d(4%, 0, 0);
+    opacity: 0.82;
+  }
+}
+
+@keyframes hb-fx-sheen-sweep {
+  0%,
+  100% {
+    transform: translate3d(-12%, 0, 0);
+    opacity: 0.44;
+  }
+  50% {
+    transform: translate3d(12%, 0, 0);
+    opacity: 0.78;
+  }
+}
+
+@keyframes hb-fx-rim-glide {
+  0% {
+    transform: translate3d(-110px, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(460px, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes hb-fx-rain-fall {
+  0% {
+    transform: translate3d(0px, -12px, 0);
+  }
+  100% {
+    transform: translate3d(-4px, 12px, 0);
+  }
+}
+
+@keyframes hb-fx-sheet-lightning {
+  0%,
+  80%,
+  88%,
+  100% {
+    opacity: 0.14;
+  }
+  83% {
+    opacity: 0.72;
+  }
+  85% {
+    opacity: 0.28;
+  }
+  86% {
+    opacity: 0.62;
+  }
+}
+
+@keyframes hb-fx-cloud-drift {
+  0%,
+  100% {
+    transform: translate3d(-5%, 0, 0);
+  }
+  50% {
+    transform: translate3d(5%, 0, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hb-root[data-preview="true"] .hb-preview-ext-switch,
   .hb-root[data-preview="true"] .hb-preview-ext-switch::after,
@@ -551,6 +2346,9 @@
   }
 }
 @media (forced-colors: active) {
+  .hb-root[data-preview="true"] .hb-fx-stage {
+    display: none;
+  }
   .hb-root[data-preview="true"]:not([data-bar-border="none"]) .hb-bar,
   .hb-root[data-preview="true"]:not([data-bar-border="none"]) .hb-bar[data-pinned="true"] {
     border-color: CanvasText;

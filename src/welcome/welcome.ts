@@ -44,6 +44,15 @@ interface FolderStyleOption {
   label: string;
 }
 
+type EffectsMode = "animated" | "static" | "off";
+
+interface EffectsModeOption {
+  value: EffectsMode;
+  label: string;
+  title: string;
+  patch: Pick<Settings, "themeEffectsEnabled" | "themeEffectsAnimated">;
+}
+
 type FlagshipThemePresetId =
   | "spring-blossom"
   | "autumn-ember"
@@ -114,6 +123,27 @@ const FOLDER_STYLE_OPTIONS: readonly FolderStyleOption[] = [
   { value: "minimal", label: "Minimal" },
 ];
 
+const EFFECTS_MODE_OPTIONS: readonly EffectsModeOption[] = [
+  {
+    value: "animated",
+    label: "Animated",
+    title: "Animated — Live ambient theme effects with gentle motion",
+    patch: { themeEffectsEnabled: true, themeEffectsAnimated: true },
+  },
+  {
+    value: "static",
+    label: "Static",
+    title: "Static — Still ambient theme accents without motion",
+    patch: { themeEffectsEnabled: true, themeEffectsAnimated: false },
+  },
+  {
+    value: "off",
+    label: "Off",
+    title: "Off — Disable ambient theme effects",
+    patch: { themeEffectsEnabled: false, themeEffectsAnimated: false },
+  },
+];
+
 const BAR_LAYOUT_CHIP_LABELS: Record<BarLayout, string> = {
   edge: "Edge Bar",
   floating: "Floating Capsule",
@@ -181,11 +211,17 @@ let updateSeq = 0;
 const studioThemeButtons = new Map<StudioThemeMode, HTMLButtonElement>();
 const barLayoutButtons = new Map<BarLayout, HTMLButtonElement>();
 const folderStyleButtons = new Map<FolderIconStyle, HTMLButtonElement>();
+const effectsModeButtons = new Map<EffectsMode, HTMLButtonElement>();
 const surfaceButtons = new Map<
   SurfaceQuickId,
   { option: SurfaceQuickOption; button: HTMLButtonElement }
 >();
 const presetButtons = new Map<string, { preset: CuratedVisualPreset; button: HTMLButtonElement }>();
+
+function resolveEffectsMode(settings: Settings): EffectsMode {
+  if (!settings.themeEffectsEnabled) return "off";
+  return settings.themeEffectsAnimated ? "animated" : "static";
+}
 
 function hasChromeRuntime(): boolean {
   return typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
@@ -252,6 +288,13 @@ function syncAllUi(): void {
 
   for (const [val, btn] of folderStyleButtons.entries()) {
     const isChecked = val === currentSettings.folderIconStyle;
+    btn.setAttribute("aria-checked", String(isChecked));
+    btn.tabIndex = isChecked ? 0 : -1;
+  }
+
+  const activeEffectsMode = resolveEffectsMode(currentSettings);
+  for (const [val, btn] of effectsModeButtons.entries()) {
+    const isChecked = val === activeEffectsMode;
     btn.setAttribute("aria-checked", String(isChecked));
     btn.tabIndex = isChecked ? 0 : -1;
   }
@@ -483,6 +526,47 @@ function renderFolderStyleSwitcher(): void {
   );
 }
 
+function renderEffectsModeSwitcher(): void {
+  const container = document.getElementById("hb-welcome-fx-mode");
+  if (!container) return;
+  clearNode(container);
+  effectsModeButtons.clear();
+
+  const orderedButtons: HTMLButtonElement[] = [];
+
+  for (const option of EFFECTS_MODE_OPTIONS) {
+    const button = el("button", {
+      className: "fx-mode-btn",
+      type: "button",
+      text: option.label,
+      title: option.title,
+      dataset: { welcomeFxMode: option.value },
+      attrs: {
+        role: "radio",
+        "aria-checked": "false",
+      },
+      on: {
+        click: () => {
+          void applySettingsPatch(option.patch);
+        },
+      },
+    });
+
+    effectsModeButtons.set(option.value, button);
+    orderedButtons.push(button);
+    container.appendChild(button);
+  }
+
+  wireRadioGroupKeyboard(
+    container,
+    () => orderedButtons,
+    (idx) => {
+      const chosen = EFFECTS_MODE_OPTIONS[idx];
+      if (chosen) void applySettingsPatch(chosen.patch);
+    },
+  );
+}
+
 function renderSurfaceChips(): void {
   const container = document.getElementById("surface-track");
   if (!container) return;
@@ -639,6 +723,7 @@ document.getElementById("open-theme-settings")?.addEventListener("click", openOp
 renderStudioThemeSwitcher();
 renderBarLayoutSwitcher();
 renderFolderStyleSwitcher();
+renderEffectsModeSwitcher();
 renderSurfaceChips();
 renderPresetPills();
 void loadInitialSettings();

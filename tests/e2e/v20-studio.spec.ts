@@ -1167,3 +1167,706 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
     server.close();
   }
 });
+
+test("v2.0 Test 7: Settings Alignment & Zero White-Gap Regression Guard in architectural-light", async () => {
+  const harness = await launchExtension();
+  try {
+    const optionsPage = await harness.context.newPage();
+    const { pageErrors, consoleErrors } = trackPageErrors(optionsPage);
+
+    await optionsPage.goto(`chrome-extension://${harness.extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    // Switch Settings to architectural-light
+    await optionsPage.locator('[data-studio-theme-choice="architectural-light"]').click();
+    await expect(optionsPage.locator("html")).toHaveAttribute(
+      "data-studio-theme",
+      "architectural-light",
+    );
+
+    // 1. Verify EVERY .studio-theme-swatch has borderTopWidth === "2px" and ::after has position === "absolute" with exact centered geometry (top === left)
+    const swatchMetrics = await optionsPage.evaluate(() => {
+      const swatches = Array.from(document.querySelectorAll(".studio-theme-swatch"));
+      return swatches.map((el, index) => {
+        const cs = window.getComputedStyle(el);
+        const after = window.getComputedStyle(el, "::after");
+        return {
+          index,
+          borderTopWidth: cs.borderTopWidth,
+          afterPosition: after.position,
+          afterTop: after.top,
+          afterLeft: after.left,
+        };
+      });
+    });
+
+    expect(swatchMetrics.length).toBeGreaterThanOrEqual(4);
+    for (const swatch of swatchMetrics) {
+      expect(swatch.borderTopWidth, `swatch[${swatch.index}] borderTopWidth`).toBe("2px");
+      expect(swatch.afterPosition, `swatch[${swatch.index}] ::after position`).toBe("absolute");
+      expect(swatch.afterTop, `swatch[${swatch.index}] ::after top resolved`).not.toBe("auto");
+      expect(swatch.afterLeft, `swatch[${swatch.index}] ::after left resolved`).not.toBe("auto");
+      expect(swatch.afterTop, `swatch[${swatch.index}] ::after centered top === left`).toBe(
+        swatch.afterLeft,
+      );
+    }
+
+    // 2. Assert .tab-indicator has boxShadow === "none" (no white gap inside the active Appearance button)
+    const indicatorShadows = await optionsPage.evaluate(() => {
+      const indicators = Array.from(document.querySelectorAll(".tab-indicator"));
+      return indicators.map((el) => window.getComputedStyle(el).boxShadow);
+    });
+    expect(indicatorShadows.length).toBeGreaterThanOrEqual(1);
+    for (const shadow of indicatorShadows) {
+      expect(shadow).toBe("none");
+    }
+
+    // 3. Ensure theme chips are visible, select a preset so active check badge renders, and verify .theme-chip-check has even 18px x 18px dimensions
+    await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-theme-cat-filter="all"]');
+    await optionsPage.locator('[data-theme-cat-filter="all"]').click();
+    await optionsPage.locator('[data-theme-id="winter-frost"]').click();
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themePresetId)
+      .toBe("winter-frost");
+
+    await expect
+      .poll(async () => {
+        return optionsPage.evaluate(() => {
+          const checks = Array.from(document.querySelectorAll(".theme-chip-check"));
+          const all18Computed =
+            checks.length >= 22 &&
+            checks.every((el) => {
+              const cs = window.getComputedStyle(el);
+              return cs.width === "18px" && cs.height === "18px";
+            });
+          const active = checks.filter((el) => el.closest('[aria-checked="true"]') !== null);
+          const activeRects = active.map((el) => {
+            const rect = el.getBoundingClientRect();
+            return { w: Math.round(rect.width), h: Math.round(rect.height) };
+          });
+          return { all18Computed, activeCount: active.length, activeRects };
+        });
+      })
+      .toEqual({
+        all18Computed: true,
+        activeCount: 1,
+        activeRects: [{ w: 18, h: 18 }],
+      });
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test("v2.0 Test 8: Theme Effects (Animated & Static) End-to-End Flow across Settings Live Preview, strict-CSP Content Script, and Popup", async () => {
+  const { server, baseUrl } = await startStrictCspServer();
+  const harness = await launchExtension();
+  try {
+    // Seed bookmarks so the live content-script Hover Bar renders cleanly
+    await harness.sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Winter Bookmark",
+        url: "https://example.com/",
+      });
+      const folder = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Arctic Folder",
+      });
+      await chrome.bookmarks.create({
+        parentId: folder.id,
+        title: "Glacier Docs",
+        url: "https://example.org/",
+      });
+    });
+
+    interface FxLayerState {
+      id: string;
+      primitive: string;
+      animated: string;
+      animationName: string;
+      descendantAnimationNames: string[];
+    }
+    interface FxStageState {
+      found: boolean;
+      barOpen: boolean;
+      sig: string | null;
+      count: string | null;
+      layers: FxLayerState[];
+    }
+
+    const inspectStageFnSource = `function() {
+      const bar = this.querySelector(".hb-bar");
+      const stage = this.querySelector(".hb-bar .hb-fx-stage") || this.querySelector(".hb-fx-stage");
+      if (!stage) {
+        return {
+          found: false,
+          barOpen: bar ? bar.dataset.open === "true" : false,
+          sig: null,
+          count: null,
+          layers: [],
+        };
+      }
+      const layers = Array.from(stage.querySelectorAll(".hb-fx-layer")).map((layer) => {
+        const el = layer;
+        const cs = window.getComputedStyle(el);
+        const descendants = Array.from(el.querySelectorAll("*")).map(
+          (child) => window.getComputedStyle(child).animationName,
+        );
+        return {
+          id: el.dataset.fxId || "",
+          primitive: el.dataset.fxPrimitive || "",
+          animated: el.dataset.fxAnimated || "",
+          animationName: cs.animationName,
+          descendantAnimationNames: descendants,
+        };
+      });
+      return {
+        found: true,
+        barOpen: bar ? bar.dataset.open === "true" : false,
+        sig: stage.dataset.fxSig ?? null,
+        count: stage.dataset.fxCount ?? null,
+        layers,
+      };
+    }`;
+
+    const readFxStageFromHost = async (
+      page: Page,
+      target: "preview" | "hoverbar",
+    ): Promise<FxStageState> => {
+      // First attempt light DOM / open Shadow DOM directly
+      const direct = await page.evaluate((mode) => {
+        const host =
+          mode === "preview"
+            ? document.querySelector(".preview-shadow-host")
+            : document.querySelector("hoverbar-root");
+        const root: ParentNode = host?.shadowRoot ?? document;
+        const bar = root.querySelector(".hb-bar") as HTMLElement | null;
+        const stage = (root.querySelector(".hb-bar .hb-fx-stage") ??
+          root.querySelector(".hb-fx-stage")) as HTMLElement | null;
+        if (!stage) return null;
+        const layers = Array.from(stage.querySelectorAll(".hb-fx-layer")).map((node) => {
+          const el = node as HTMLElement;
+          const cs = window.getComputedStyle(el);
+          const descendantAnimationNames = Array.from(el.querySelectorAll("*")).map(
+            (child) => window.getComputedStyle(child).animationName,
+          );
+          return {
+            id: el.dataset.fxId ?? "",
+            primitive: el.dataset.fxPrimitive ?? "",
+            animated: el.dataset.fxAnimated ?? "",
+            animationName: cs.animationName,
+            descendantAnimationNames,
+          };
+        });
+        return {
+          found: true,
+          barOpen: bar ? bar.dataset.open === "true" : false,
+          sig: stage.dataset.fxSig ?? null,
+          count: stage.dataset.fxCount ?? null,
+          layers,
+        };
+      }, target);
+      if (direct) return direct;
+
+      // Fallback to CDP shadow-root piercing for closed Shadow DOM hosts
+      const cdp = await harness.context.newCDPSession(page);
+      try {
+        const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+        type CdpNode = {
+          nodeName?: string;
+          attributes?: string[];
+          backendNodeId?: number;
+          children?: CdpNode[];
+          shadowRoots?: CdpNode[];
+        };
+        const hasClass = (node: CdpNode, cls: string): boolean => {
+          const attrs = node.attributes ?? [];
+          for (let i = 0; i < attrs.length; i += 2) {
+            if (attrs[i] === "class" && (attrs[i + 1] ?? "").split(/\s+/).includes(cls)) {
+              return true;
+            }
+          }
+          return false;
+        };
+        let shadowBackendId = 0;
+        const walk = (n: CdpNode) => {
+          if (shadowBackendId) return;
+          const isMatch =
+            target === "hoverbar"
+              ? n.nodeName === "HOVERBAR-ROOT"
+              : hasClass(n, "preview-shadow-host");
+          if (isMatch && n.shadowRoots?.[0]?.backendNodeId) {
+            shadowBackendId = n.shadowRoots[0].backendNodeId;
+            return;
+          }
+          for (const c of n.children ?? []) walk(c);
+          for (const sr of n.shadowRoots ?? []) walk(sr);
+        };
+        walk(doc.root as CdpNode);
+        if (!shadowBackendId) {
+          return { found: false, barOpen: false, sig: null, count: null, layers: [] };
+        }
+        const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: shadowBackendId });
+        const evalRes = await cdp.send("Runtime.callFunctionOn", {
+          objectId: resolved.object.objectId,
+          returnByValue: true,
+          functionDeclaration: inspectStageFnSource,
+        });
+        return evalRes.result.value as FxStageState;
+      } finally {
+        await cdp.detach();
+      }
+    };
+
+    const optionsPage = await harness.context.newPage();
+    const optionsLog = trackPageErrors(optionsPage);
+    await optionsPage.goto(`chrome-extension://${harness.extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    // 1. Select Winter Frost in Settings
+    await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-theme-cat-filter="seasons"]');
+    await optionsPage.locator('[data-theme-cat-filter="seasons"]').click();
+    await optionsPage.locator('[data-theme-id="winter-frost"]').click();
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(optionsPage);
+        return { mode: s.themeSurfaceMode, preset: s.themePresetId };
+      })
+      .toEqual({ mode: "preset", preset: "winter-frost" });
+
+    // 2. Verify #hb-theme-effects-block displays all 5 Winter effects
+    const effectsBlock = optionsPage.locator("#hb-theme-effects-block");
+    await expect(effectsBlock).toBeVisible();
+    const winterEffectNames = [
+      "Snowflakes",
+      "Frosted Rim",
+      "Arctic Aurora",
+      "Ice Crystal Glint",
+      "Powder Mist",
+    ] as const;
+    for (const label of winterEffectNames) {
+      await expect(effectsBlock).toContainText(label);
+    }
+
+    // 3. Enable Arctic Aurora ("winter-aurora") via its card toggle control
+    const clickEffectEnableControl = async (
+      page: Page,
+      effectId: string,
+      effectName: string,
+      siblingName: string,
+    ): Promise<void> => {
+      const directToggle = page
+        .locator(
+          `#hb-theme-effects-block [data-fx-toggle="${effectId}"], #hb-theme-effects-block input[type="checkbox"][data-fx-id="${effectId}"], #hb-theme-effects-block input[type="checkbox"][value="${effectId}"]`,
+        )
+        .first();
+      if ((await directToggle.count()) > 0) {
+        if (await directToggle.isVisible()) {
+          await directToggle.click();
+          return;
+        }
+      }
+      const clicked = await page.evaluate(
+        ({ id, name, sibling }) => {
+          const block = document.querySelector("#hb-theme-effects-block");
+          if (!block) return false;
+          let card: Element | null = block.querySelector(
+            `[data-fx-card="${id}"], [data-fx-id="${id}"], [data-effect-id="${id}"]`,
+          );
+          const isMotionOnlyControl = (el: Element): boolean =>
+            el.tagName === "BUTTON" &&
+            (el.hasAttribute("data-fx-motion") ||
+              el.hasAttribute("data-fx-static") ||
+              el.hasAttribute("data-fx-static-toggle") ||
+              /^(static|animated)$/i.test((el.textContent ?? "").trim()));
+          if (!card || card.tagName === "INPUT" || isMotionOnlyControl(card)) {
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+            let matchEl: Element | null = null;
+            while (walker.nextNode()) {
+              if ((walker.currentNode.textContent ?? "").trim() === name) {
+                matchEl = walker.currentNode.parentElement;
+                break;
+              }
+            }
+            let cur: Element | null = matchEl;
+            while (cur && cur !== block) {
+              const parent: Element | null = cur.parentElement;
+              if (!parent || parent === block) break;
+              if ((parent.textContent ?? "").includes(sibling)) break;
+              cur = parent;
+            }
+            card = cur;
+          }
+          if (!card) return false;
+          const checkbox = card.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+          if (checkbox) {
+            checkbox.click();
+            return true;
+          }
+          const switchBtn = card.querySelector('[role="switch"]') as HTMLElement | null;
+          if (switchBtn) {
+            switchBtn.click();
+            return true;
+          }
+          const nonMotionBtn = Array.from(card.querySelectorAll("button")).find((btn) => {
+            const txt = (btn.textContent ?? "").trim();
+            return (
+              !btn.hasAttribute("data-fx-motion") &&
+              !btn.hasAttribute("data-fx-static") &&
+              !btn.hasAttribute("data-fx-static-toggle") &&
+              !/^(static|animated)$/i.test(txt)
+            );
+          });
+          if (nonMotionBtn) {
+            nonMotionBtn.click();
+            return true;
+          }
+          (card as HTMLElement).click();
+          return true;
+        },
+        { id: effectId, name: effectName, sibling: siblingName },
+      );
+      expect(clicked).toBe(true);
+    };
+
+    await clickEffectEnableControl(optionsPage, "winter-aurora", "Arctic Aurora", "Snowflakes");
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(optionsPage);
+        return s.themeEffectsByTheme["winter-frost"] ?? [];
+      })
+      .toEqual(expect.arrayContaining(["winter-snowflakes", "winter-frost", "winter-aurora"]));
+
+    // 4. Switch global motion to Static ([data-fx-global-motion="static"]) and verify Live Preview layers are static with animationName === "none"
+    const globalStaticBtn = optionsPage.locator('[data-fx-global-motion="static"]');
+    await expect(globalStaticBtn).toBeVisible();
+    await globalStaticBtn.click();
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themeEffectsAnimated)
+      .toBe(false);
+
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(optionsPage, "preview");
+        return {
+          found: stage.found,
+          ids: stage.layers.map((l) => l.id).sort(),
+          allStatic: stage.layers.length === 3 && stage.layers.every((l) => l.animated === "false"),
+          allNoAnim:
+            stage.layers.length === 3 &&
+            stage.layers.every(
+              (l) =>
+                l.animationName === "none" &&
+                l.descendantAnimationNames.every((name) => name === "none"),
+            ),
+        };
+      })
+      .toEqual({
+        found: true,
+        ids: ["winter-aurora", "winter-frost", "winter-snowflakes"],
+        allStatic: true,
+        allNoAnim: true,
+      });
+
+    // 5. Switch back to Animated and click per-effect Static button on winter-frost
+    const globalAnimatedBtn = optionsPage.locator('[data-fx-global-motion="animated"]');
+    await expect(globalAnimatedBtn).toBeVisible();
+    await globalAnimatedBtn.click();
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themeEffectsAnimated)
+      .toBe(true);
+
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(optionsPage, "preview");
+        return stage.layers.length === 3 && stage.layers.every((l) => l.animated === "true");
+      })
+      .toBe(true);
+
+    const clickPerEffectStatic = async (
+      page: Page,
+      effectId: string,
+      effectName: string,
+      siblingName: string,
+    ): Promise<void> => {
+      const directStatic = page
+        .locator(
+          [
+            `#hb-theme-effects-block [data-fx-static-toggle="${effectId}"]`,
+            `#hb-theme-effects-block [data-fx-effect-motion="${effectId}"]`,
+            `#hb-theme-effects-block [data-fx-motion-toggle="${effectId}"]`,
+            `#hb-theme-effects-block [data-fx-static="${effectId}"]`,
+            `#hb-theme-effects-block [data-fx-item-motion="${effectId}"][data-mode="static"]`,
+            `#hb-theme-effects-block [data-fx-id="${effectId}"] [data-fx-motion="static"]`,
+            `#hb-theme-effects-block [data-fx-id="${effectId}"] [data-fx-mode="static"]`,
+            `#hb-theme-effects-block [data-fx-id="${effectId}"] [data-mode="static"]`,
+          ].join(", "),
+        )
+        .first();
+      if ((await directStatic.count()) > 0 && (await directStatic.isVisible())) {
+        await directStatic.click();
+        return;
+      }
+      const clicked = await page.evaluate(
+        ({ id, name, sibling }) => {
+          const block = document.querySelector("#hb-theme-effects-block");
+          if (!block) return false;
+          let card: Element | null = block.querySelector(
+            `[data-fx-card="${id}"], [data-fx-id="${id}"], [data-effect-id="${id}"]`,
+          );
+          if (!card || card.tagName === "INPUT" || card.tagName === "BUTTON") {
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+            let matchEl: Element | null = null;
+            while (walker.nextNode()) {
+              if ((walker.currentNode.textContent ?? "").trim() === name) {
+                matchEl = walker.currentNode.parentElement;
+                break;
+              }
+            }
+            let cur: Element | null = matchEl;
+            while (cur && cur !== block) {
+              const parent: Element | null = cur.parentElement;
+              if (!parent || parent === block) break;
+              if ((parent.textContent ?? "").includes(sibling)) break;
+              cur = parent;
+            }
+            card = cur;
+          }
+          if (!card) return false;
+          const buttons = Array.from(card.querySelectorAll("button"));
+          const exactStatic = buttons.find((b) => /^static$/i.test((b.textContent ?? "").trim()));
+          if (exactStatic) {
+            exactStatic.click();
+            return true;
+          }
+          const motionBtn = buttons.find((b) => {
+            const meta = [
+              b.textContent ?? "",
+              b.getAttribute("aria-label") ?? "",
+              b.getAttribute("title") ?? "",
+            ].join(" ");
+            return (
+              b.hasAttribute("data-fx-static") ||
+              b.hasAttribute("data-fx-static-toggle") ||
+              b.hasAttribute("data-fx-motion") ||
+              b.hasAttribute("data-fx-motion-toggle") ||
+              /static|animated|motion|pause|freeze/i.test(meta)
+            );
+          });
+          if (motionBtn) {
+            motionBtn.click();
+            return true;
+          }
+          return false;
+        },
+        { id: effectId, name: effectName, sibling: siblingName },
+      );
+      expect(clicked).toBe(true);
+    };
+
+    await clickPerEffectStatic(optionsPage, "winter-frost", "Frosted Rim", "Snowflakes");
+
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themeEffectsStaticIds)
+      .toContain("winter-frost");
+    expect((await getSettingsFromExtPage(optionsPage)).themeEffectsStaticIds).not.toContain(
+      "winter-snowflakes",
+    );
+
+    // Verify Live Preview simultaneously shows winter-snowflakes animated ("true") and winter-frost static ("false")
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(optionsPage, "preview");
+        const byId = Object.fromEntries(stage.layers.map((l) => [l.id, l.animated]));
+        const frost = stage.layers.find((l) => l.id === "winter-frost");
+        return {
+          snowflakes: byId["winter-snowflakes"],
+          frost: byId["winter-frost"],
+          aurora: byId["winter-aurora"],
+          frostAnimNone:
+            frost?.animationName === "none" &&
+            frost.descendantAnimationNames.every((n) => n === "none"),
+        };
+      })
+      .toEqual({
+        snowflakes: "true",
+        frost: "false",
+        aurora: "true",
+        frostAnimNone: true,
+      });
+
+    // 6. Verify persistence in live web page content-script .hb-bar .hb-fx-stage on strict-CSP host
+    const page = await harness.context.newPage();
+    const webLog = trackPageErrors(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __cspViolations: string[] };
+      w.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => {
+        w.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+    });
+
+    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(200);
+    await page.mouse.move(300, 2);
+    await expect(page.locator("hoverbar-root")).toHaveCount(1, { timeout: 5_000 });
+    await page.waitForTimeout(220);
+
+    const isShadowClosed = await page.evaluate(() => {
+      const host = document.querySelector("hoverbar-root");
+      return Boolean(host) && host?.shadowRoot === null;
+    });
+    expect(isShadowClosed).toBe(true);
+
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(page, "hoverbar");
+        const byId = Object.fromEntries(stage.layers.map((l) => [l.id, l.animated]));
+        const frost = stage.layers.find((l) => l.id === "winter-frost");
+        return {
+          found: stage.found,
+          barOpen: stage.barOpen,
+          snowflakes: byId["winter-snowflakes"],
+          frost: byId["winter-frost"],
+          aurora: byId["winter-aurora"],
+          frostAnimNone:
+            frost?.animationName === "none" &&
+            frost.descendantAnimationNames.every((n) => n === "none"),
+        };
+      })
+      .toEqual({
+        found: true,
+        barOpen: true,
+        snowflakes: "true",
+        frost: "false",
+        aurora: "true",
+        frostAnimNone: true,
+      });
+
+    // 7. Open Popup and verify #hb-pop-effects-mode switches cleanly between Animated, Static, and Off
+    const popupPage = await harness.context.newPage();
+    const popupLog = trackPageErrors(popupPage);
+    await popupPage.goto(`chrome-extension://${harness.extId}/popup.html`, {
+      waitUntil: "networkidle",
+    });
+
+    const popEffectsMode = popupPage.locator("#hb-pop-effects-mode");
+    const drawerToggle = popupPage.locator('[aria-controls="hb-pop-style-drawer"]').first();
+    if (
+      (await drawerToggle.count()) > 0 &&
+      (await drawerToggle.getAttribute("aria-expanded")) !== "true"
+    ) {
+      await drawerToggle.click();
+    }
+    await expect(popEffectsMode).toBeVisible();
+
+    const selectPopupEffectsMode = async (mode: "animated" | "static" | "off"): Promise<void> => {
+      const tagName = await popEffectsMode.evaluate((el) => el.tagName);
+      if (tagName === "SELECT") {
+        await popEffectsMode.selectOption(mode);
+        return;
+      }
+      const modeButtons = popEffectsMode.locator("button");
+      if ((await modeButtons.count()) >= 3) {
+        const byAttr = popEffectsMode
+          .locator(
+            `button[data-pop-fx-mode="${mode}"], button[data-pop-effects-mode="${mode}"], button[data-effects-mode="${mode}"], button[data-mode="${mode}"], button[data-value="${mode}"]`,
+          )
+          .first();
+        if ((await byAttr.count()) > 0) {
+          await byAttr.click();
+          return;
+        }
+        await popEffectsMode
+          .getByRole("button", { name: new RegExp(`^${mode}$`, "i") })
+          .first()
+          .click();
+        return;
+      }
+      // Fallback for single cycling button
+      const targetMatch = (s: Settings) =>
+        mode === "off"
+          ? !s.themeEffectsEnabled
+          : s.themeEffectsEnabled && s.themeEffectsAnimated === (mode === "animated");
+      for (let i = 0; i < 3; i++) {
+        if (targetMatch(await getSettingsFromExtPage(popupPage))) return;
+        await popEffectsMode.click();
+        await popupPage.waitForTimeout(80);
+      }
+    };
+
+    // Switch Popup -> Static
+    await selectPopupEffectsMode("static");
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(popupPage);
+        return { enabled: s.themeEffectsEnabled, animated: s.themeEffectsAnimated };
+      })
+      .toEqual({ enabled: true, animated: false });
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(page, "hoverbar");
+        return stage.layers.length === 3 && stage.layers.every((l) => l.animated === "false");
+      })
+      .toBe(true);
+
+    // Switch Popup -> Off
+    await selectPopupEffectsMode("off");
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(popupPage)).themeEffectsEnabled)
+      .toBe(false);
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(page, "hoverbar");
+        return { count: stage.layers.length, sig: stage.sig };
+      })
+      .toEqual({ count: 0, sig: "none" });
+
+    // Switch Popup -> Animated (per-effect static winter-frost remains static while snowflakes & aurora animate)
+    await selectPopupEffectsMode("animated");
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(popupPage);
+        return { enabled: s.themeEffectsEnabled, animated: s.themeEffectsAnimated };
+      })
+      .toEqual({ enabled: true, animated: true });
+    await expect
+      .poll(async () => {
+        const stage = await readFxStageFromHost(page, "hoverbar");
+        const byId = Object.fromEntries(stage.layers.map((l) => [l.id, l.animated]));
+        return {
+          snowflakes: byId["winter-snowflakes"],
+          frost: byId["winter-frost"],
+          aurora: byId["winter-aurora"],
+        };
+      })
+      .toEqual({
+        snowflakes: "true",
+        frost: "false",
+        aurora: "true",
+      });
+
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(webLog.pageErrors).toEqual([]);
+    expect(webLog.consoleErrors).toEqual([]);
+    expect(optionsLog.pageErrors).toEqual([]);
+    expect(optionsLog.consoleErrors).toEqual([]);
+    expect(popupLog.pageErrors).toEqual([]);
+    expect(popupLog.consoleErrors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+    server.close();
+  }
+});

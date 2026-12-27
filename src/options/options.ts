@@ -53,6 +53,15 @@ import {
   isSafeExtensionShortcut,
   parseShortcutChord,
 } from "../shared/shortcuts";
+import {
+  getDefaultThemeEffectIds,
+  getThemeEffectOptions,
+  isThemeEffectAnimated,
+  MAX_EFFECTS_PER_THEME,
+  resolveActiveThemeEffectIds,
+  syncThemeEffectsStage,
+  THEME_EFFECTS_BY_PRESET,
+} from "../shared/theme-effects";
 import type {
   AccentPreset,
   ApplyExtensionProfileResult,
@@ -80,6 +89,8 @@ import type {
   SiteRuleMode,
   StudioThemeMode,
   SurfaceTexture,
+  ThemeEffectOption,
+  ThemeEffectPrimitive,
   ThemePresetCategory,
   UndoExtensionProfileResult,
 } from "../shared/types";
@@ -238,6 +249,11 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "itemRadiusPx",
     "showFavicons",
     "folderIconStyle",
+    "themeEffectsEnabled",
+    "themeEffectsAnimated",
+    "themeEffectIntensityPct",
+    "themeEffectsByTheme",
+    "themeEffectsStaticIds",
   ],
   behavior: [
     "triggerMode",
@@ -888,6 +904,278 @@ function makeCheckSvg(size = 12): SVGSVGElement {
   return svgIcon([{ tag: "polyline", attrs: { points: "20 6 9 17 4 12" } }], size);
 }
 
+function makeThemeEffectIconSvg(primitive: ThemeEffectPrimitive, size = 16): SVGSVGElement {
+  switch (primitive) {
+    case "snowflakes":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M12 2v20M4.93 6.5l14.14 11M19.07 6.5L4.93 17.5M12 5.5l-2-2M12 5.5l2-2M12 18.5l-2 2M12 18.5l2 2",
+            },
+          },
+        ],
+        size,
+      );
+    case "frost":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M3 3h10M3 3v10M3 3l12 12M7 7l5-1M7 7l-1 5M12 12l4-1M12 12l-1 4",
+            },
+          },
+        ],
+        size,
+      );
+    case "aurora":
+      return svgIcon(
+        [
+          { attrs: { d: "M3 16c3-7 6-10 9-5s6 2 9-5" } },
+          { attrs: { d: "M4 20c3-5 6-7 8-3s6 1 8-4" } },
+        ],
+        size,
+      );
+    case "icicles":
+      return svgIcon(
+        [{ attrs: { d: "M2 4h20M5 4l2 10 2-10M11 4l2.5 14L16 4M18 4l1.5 8L21 4" } }],
+        size,
+      );
+    case "snowdrift":
+      return svgIcon(
+        [
+          { attrs: { d: "M2 17c3-4 7-4 10-1s7 3 10-1" } },
+          { attrs: { d: "M4 20h16" } },
+          { tag: "circle", attrs: { cx: "7", cy: "9", r: "1" } },
+          { tag: "circle", attrs: { cx: "15", cy: "7", r: "1" } },
+        ],
+        size,
+      );
+    case "petals":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M12 3c4 3.5 5.5 8 3.5 13-1 2.4-2.5 3.5-3.5 2-1 1.5-2.5.4-3.5-2C6.5 11 8 6.5 12 3z",
+            },
+          },
+          { attrs: { d: "M12 7v9" } },
+        ],
+        size,
+      );
+    case "dew":
+    case "rain-droplets":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M12 2.8C15.5 8 18 11.4 18 14.5a6 6 0 0 1-12 0c0-3.1 2.5-6.5 6-11.7z",
+            },
+          },
+          { attrs: { d: "M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" } },
+        ],
+        size,
+      );
+    case "sunbeams":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "6", cy: "6", r: "2.5" } },
+          { attrs: { d: "M11 5l9 4M10 10l9 8M5 11l4 9" } },
+        ],
+        size,
+      );
+    case "pollen":
+    case "fireflies":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "7", cy: "9", r: "2.2" } },
+          { tag: "circle", attrs: { cx: "16.5", cy: "7.5", r: "1.6" } },
+          { tag: "circle", attrs: { cx: "14", cy: "16", r: "2.4" } },
+          { tag: "circle", attrs: { cx: "6.5", cy: "17.5", r: "1.2" } },
+        ],
+        size,
+      );
+    case "breeze":
+      return svgIcon(
+        [
+          { attrs: { d: "M3 9h12.5a2.5 2.5 0 1 0-2.5-2.5" } },
+          { attrs: { d: "M3 14h15a2.5 2.5 0 1 1-2.5 2.5" } },
+          { attrs: { d: "M5 18h6" } },
+        ],
+        size,
+      );
+    case "caustics":
+      return svgIcon(
+        [
+          { attrs: { d: "M3 9c2.5-2.5 5.5-2.5 8 0s5.5 2.5 10 0" } },
+          { attrs: { d: "M3 15c2.5-2.5 5.5-2.5 8 0s5.5 2.5 10 0" } },
+        ],
+        size,
+      );
+    case "shimmer":
+      return svgIcon(
+        [
+          { attrs: { d: "M12 3v3M12 18v3M4.9 6.9l2.1 2.1M17 15l2.1 2.1M3 12h3M18 12h3" } },
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+        ],
+        size,
+      );
+    case "leaves":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M12 2.5l2 5.2 4.8-1.2-2.8 4.4 4 2.2-4.6 1.6 1 3.3-3.6-1.4V21h-1.6v-4.4L7.6 18l1-3.3L4 13.1l4-2.2-2.8-4.4 4.8 1.2z",
+            },
+          },
+        ],
+        size,
+      );
+    case "embers":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M12 3c2.8 3.6 5 6.4 5 10a5 5 0 0 1-10 0c0-2.3 1.1-4.3 2.5-6.2.4 1.6 1.3 2.4 2.5 2.4.4-2 .2-4.1 0-6.2z",
+            },
+          },
+        ],
+        size,
+      );
+    case "bokeh":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "9", cy: "10", r: "4.5" } },
+          { tag: "circle", attrs: { cx: "15.5", cy: "14.5", r: "3.5" } },
+          { tag: "circle", attrs: { cx: "16.5", cy: "7", r: "1.8" } },
+        ],
+        size,
+      );
+    case "metal-sheen":
+      return svgIcon(
+        [{ attrs: { d: "M3 7h18M3 12h18M3 17h18" } }, { attrs: { d: "M8 4l5 16M14 4l3 10" } }],
+        size,
+      );
+    case "chamfer":
+      return svgIcon(
+        [{ attrs: { d: "M3 7l3-3h12l3 3v10l-3 3H6l-3-3z" } }, { attrs: { d: "M6 7h12" } }],
+        size,
+      );
+    case "sparks":
+      return svgIcon(
+        [
+          { attrs: { d: "M12 3l1.4 5.6L19 10l-5.6 1.4L12 17l-1.4-5.6L5 10l5.6-1.4z" } },
+          { attrs: { d: "M18.5 16l.6 2 2 .6-2 .6-.6 2-.6-2-2-.6 2-.6z" } },
+        ],
+        size,
+      );
+    case "vignette":
+      return svgIcon(
+        [
+          { tag: "rect", attrs: { x: "3", y: "5", width: "18", height: "14", rx: "3" } },
+          { tag: "rect", attrs: { x: "6.5", y: "8.5", width: "11", height: "7", rx: "3.5" } },
+        ],
+        size,
+      );
+    case "starfield":
+      return svgIcon(
+        [
+          { attrs: { d: "M9 4l1 3.2L13.2 8 10 9l-1 3.2L8 9 4.8 8 8 7.2z" } },
+          { tag: "circle", attrs: { cx: "17.5", cy: "6.5", r: "1.2" } },
+          { tag: "circle", attrs: { cx: "16", cy: "16.5", r: "1.5" } },
+          { tag: "circle", attrs: { cx: "7", cy: "17", r: "1" } },
+        ],
+        size,
+      );
+    case "edge-halo":
+      return svgIcon(
+        [{ attrs: { d: "M3 6h18" } }, { attrs: { d: "M5 10h14" } }, { attrs: { d: "M8 14h8" } }],
+        size,
+      );
+    case "nebula":
+      return svgIcon(
+        [
+          { attrs: { d: "M5 15a4 4 0 0 1 1-7.8 5 5 0 0 1 9.6-1.2A3.8 3.8 0 0 1 19 13.5" } },
+          { attrs: { d: "M6 18c3-2 9-2 12 0" } },
+        ],
+        size,
+      );
+    case "meteors":
+      return svgIcon(
+        [
+          { attrs: { d: "M4 6l12 8M8 4l11 7M5 13l8 5" } },
+          { tag: "circle", attrs: { cx: "18", cy: "15", r: "1.6" } },
+        ],
+        size,
+      );
+    case "micro-grid":
+      return svgIcon([{ attrs: { d: "M4 8h16M4 16h16M8 4v16M16 4v16" } }], size);
+    case "kintsugi":
+      return svgIcon(
+        [{ attrs: { d: "M2 15l5-4 4 3 5-7 6 4" } }, { attrs: { d: "M11 14l2 5M16 7l1-4" } }],
+        size,
+      );
+    case "goldleaf":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M8 4l3 3-3 3-3-3zM16 7l2.5 2.5L16 12l-2.5-2.5zM11 14l2.5 2.5L11 19l-2.5-2.5z",
+            },
+          },
+        ],
+        size,
+      );
+    case "ripples":
+      return svgIcon(
+        [
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "2.5" } },
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "6" } },
+          { tag: "circle", attrs: { cx: "12", cy: "12", r: "9.5" } },
+        ],
+        size,
+      );
+    case "rain-streaks":
+      return svgIcon(
+        [{ attrs: { d: "M7 4l-3 8M13 4l-3 9M19 5l-3 8M9 14l-2 6M15 15l-2 5" } }],
+        size,
+      );
+    case "lightning":
+      return svgIcon([{ attrs: { d: "M13 2L5.5 13H12l-1 9 7.5-11H12z" } }], size);
+    case "clouds":
+      return svgIcon(
+        [
+          {
+            attrs: {
+              d: "M7 18h10.5a3.5 3.5 0 0 0 .5-6.95A5 5 0 0 0 8.3 9.2 3.8 3.8 0 0 0 7 18z",
+            },
+          },
+        ],
+        size,
+      );
+    case "sparkles":
+      return svgIcon(
+        [
+          { attrs: { d: "M12 2.5L13.8 8.7 20 10.5l-6.2 1.8L12 18.5l-1.8-6.2L4 10.5l6.2-1.8z" } },
+          { attrs: { d: "M18.5 3.5v3M17 5h3" } },
+        ],
+        size,
+      );
+    case "crackle":
+      return svgIcon([{ attrs: { d: "M4 3l5 7-3 5 4 6M15 3l-2 6 5 4-2 8M9 10l4-1" } }], size);
+    case "parchment":
+      return svgIcon(
+        [
+          { tag: "rect", attrs: { x: "4", y: "3", width: "16", height: "18", rx: "2" } },
+          { attrs: { d: "M8 8h8M8 12h8M8 16h5" } },
+        ],
+        size,
+      );
+    case "mist":
+      return svgIcon([{ attrs: { d: "M3 9h14M6 13h15M4 17h12" } }], size);
+  }
+}
+
 function makeStarSvg(filled: boolean, size = 14): SVGSVGElement {
   return svgIcon(
     [
@@ -1436,6 +1724,10 @@ function createLivePreview(
     pinBtn,
     settingsBtn,
   );
+  const previewFxStage = el("div", {
+    className: "hb-fx-stage",
+    attrs: { "aria-hidden": "true" },
+  });
   const barSheen = el("span", {
     className: "hb-bar-sheen",
     attrs: { "aria-hidden": "true" },
@@ -1449,6 +1741,7 @@ function createLivePreview(
       dataset: { open: "true", pinned: "false" },
       attrs: { role: "toolbar", "aria-label": "Live Hover Bar preview" },
     },
+    previewFxStage,
     barSheen,
     workspaceBtn,
     itemsTrack,
@@ -3179,6 +3472,8 @@ function createLivePreview(
     } else {
       applyMenuAccentTokensToElement(previewRoot, null);
     }
+
+    syncThemeEffectsStage(previewFxStage, s);
 
     workspaceBtn.hidden = !s.showWorkspaceSwitcher;
     extensionsBtn.hidden = !s.showExtensionsButton;
@@ -5015,7 +5310,7 @@ async function initOptions(): Promise<void> {
           click: () => setThemeCategoryFilter(cat),
         },
       },
-      `${labelText} `,
+      labelText,
       el("span", { className: "theme-cat-count", text: `(${count})` }),
     );
     themeCatFilterBtns.set(cat, filterBtn);
@@ -5164,6 +5459,520 @@ async function initOptions(): Promise<void> {
     syncThemeChipStates(s);
   });
   themeMatchCard.appendChild(swatchBlockRow);
+
+  // Block 2B — Theme Effects Configurator (5 Per-Theme Effects, Animated/Static, Intensity)
+  const fxBlockLabel = el("span", {
+    className: "row-label",
+    text: "Theme Effects",
+  });
+  const fxStatusPill = el("span", {
+    className: "fx-status-pill",
+    text: "",
+  });
+  const fxBlockDesc = el("span", {
+    className: "row-desc",
+    text: "Layer up to 5 theme-matched effects — toggle Animated or Static per effect.",
+  });
+
+  const fxMasterToggle = el("input", {
+    id: "hb-theme-effects-toggle",
+    className: "switch",
+    type: "checkbox",
+    attrs: {
+      role: "switch",
+      "aria-label": "Enable theme effects",
+    },
+  }) as HTMLInputElement;
+  fxMasterToggle.checked = settings.themeEffectsEnabled;
+  fxMasterToggle.addEventListener("change", () => {
+    const enabled = fxMasterToggle.checked;
+    void patch(
+      { themeEffectsEnabled: enabled },
+      enabled ? "Theme effects enabled" : "Theme effects turned off",
+    );
+  });
+
+  const fxAnimatedBtn = el("button", {
+    className: "seg-option",
+    type: "button",
+    dataset: { fxGlobalMotion: "animated" },
+    attrs: {
+      role: "radio",
+      "aria-checked": settings.themeEffectsAnimated ? "true" : "false",
+      tabindex: settings.themeEffectsAnimated ? "0" : "-1",
+    },
+    text: "Animated",
+    on: {
+      click: () => {
+        void patch({ themeEffectsAnimated: true }, "Theme effects set to Animated");
+      },
+    },
+  });
+
+  const fxStaticBtn = el("button", {
+    className: "seg-option",
+    type: "button",
+    dataset: { fxGlobalMotion: "static" },
+    attrs: {
+      role: "radio",
+      "aria-checked": !settings.themeEffectsAnimated ? "true" : "false",
+      tabindex: !settings.themeEffectsAnimated ? "0" : "-1",
+    },
+    text: "Static",
+    on: {
+      click: () => {
+        void patch({ themeEffectsAnimated: false }, "Theme effects set to Static");
+      },
+    },
+  });
+
+  const fxMotionBtns: readonly HTMLButtonElement[] = [fxAnimatedBtn, fxStaticBtn];
+  for (let i = 0; i < fxMotionBtns.length; i++) {
+    const btn = fxMotionBtns[i];
+    if (!btn) continue;
+    btn.addEventListener("keydown", (ev) => {
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (i + 1) % fxMotionBtns.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (i - 1 + fxMotionBtns.length) % fxMotionBtns.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = fxMotionBtns.length - 1;
+      }
+      if (nextIdx >= 0) {
+        ev.preventDefault();
+        const target = fxMotionBtns[nextIdx];
+        if (target) {
+          target.click();
+          target.focus();
+        }
+      }
+    });
+  }
+
+  const fxMotionGroup = el(
+    "div",
+    {
+      id: "hb-theme-effects-motion-group",
+      className: "seg-track fx-motion-seg",
+      attrs: { role: "radiogroup", "aria-label": "Global theme effects motion mode" },
+    },
+    fxAnimatedBtn,
+    fxStaticBtn,
+  );
+
+  const fxDefaultsBtn = el("button", {
+    id: "hb-theme-effects-defaults-btn",
+    className: "fx-action-link",
+    type: "button",
+    text: "Reset Theme Defaults",
+    on: {
+      click: () => {
+        const presetId = settings.themePresetId;
+        const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
+          ...settings.themeEffectsByTheme,
+        };
+        delete nextByTheme[presetId];
+        const presetOptionIds = new Set(getThemeEffectOptions(presetId).map((o) => o.id));
+        const nextStaticIds = settings.themeEffectsStaticIds.filter(
+          (id) => !presetOptionIds.has(id),
+        );
+        const presetName = BROWSER_THEME_PRESET_MAP.get(presetId)?.name ?? presetId;
+        void patch(
+          {
+            themeEffectsByTheme: nextByTheme,
+            themeEffectsStaticIds: nextStaticIds,
+          },
+          `Restored default effects for ${presetName}`,
+        );
+      },
+    },
+  });
+
+  const fxClearBtn = el("button", {
+    id: "hb-theme-effects-clear-btn",
+    className: "fx-action-link",
+    type: "button",
+    text: "Clear All",
+    on: {
+      click: () => {
+        const presetId = settings.themePresetId;
+        const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
+          ...settings.themeEffectsByTheme,
+          [presetId]: [],
+        };
+        const presetName = BROWSER_THEME_PRESET_MAP.get(presetId)?.name ?? presetId;
+        void patch({ themeEffectsByTheme: nextByTheme }, `Cleared effects for ${presetName}`);
+      },
+    },
+  });
+
+  const fxModeNoticeText = el("span", {
+    className: "fx-mode-notice-text",
+    text: "Theme Effects appear when a Hover Bar Theme Swatch is active.",
+  });
+  const fxSwitchPresetBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Use Theme Swatch",
+    on: {
+      click: () => {
+        const preset = BROWSER_THEME_PRESET_MAP.get(settings.themePresetId);
+        void patch(
+          {
+            themeSurfaceMode: "preset",
+            themePresetId: settings.themePresetId,
+            ...(preset ? { surfaceTexture: preset.surfaceTexture } : {}),
+            themeEffectsEnabled: true,
+          },
+          preset ? `Switched to "${preset.name}" theme` : "Switched to Theme Swatch mode",
+        );
+      },
+    },
+  });
+  const fxModeNotice = el(
+    "div",
+    { className: "fx-mode-notice", attrs: { hidden: "" } },
+    fxModeNoticeText,
+    fxSwitchPresetBtn,
+  );
+
+  const fxCardGrid = el("div", {
+    className: "fx-card-grid",
+    attrs: { role: "group", "aria-label": "Theme effect layers" },
+  });
+
+  const fxIntensityInput = el("input", {
+    id: "hb-theme-effect-intensity",
+    type: "range",
+    attrs: {
+      min: "25",
+      max: "100",
+      step: "5",
+      "aria-valuetext": `${settings.themeEffectIntensityPct}%`,
+    },
+  }) as HTMLInputElement;
+  fxIntensityInput.value = String(settings.themeEffectIntensityPct);
+  const fxIntensityVal = el("span", {
+    className: "range-val",
+    text: `${settings.themeEffectIntensityPct}%`,
+  });
+
+  fxIntensityInput.addEventListener("input", () => {
+    const val = Number(fxIntensityInput.value);
+    const formatted = `${val}%`;
+    fxIntensityVal.textContent = formatted;
+    fxIntensityInput.setAttribute("aria-valuetext", formatted);
+    const draft: Settings = { ...settings, themeEffectIntensityPct: val };
+    preview.update(draft);
+  });
+
+  fxIntensityInput.addEventListener("change", () => {
+    const val = Number(fxIntensityInput.value);
+    void patch({ themeEffectIntensityPct: val }, `Effect intensity set to ${val}%`);
+  });
+
+  const fxIntensityRow = el(
+    "div",
+    { className: "fx-intensity-row" },
+    el(
+      "div",
+      { className: "row-info" },
+      el("label", {
+        className: "row-label",
+        text: "Effect Intensity",
+        attrs: { for: "hb-theme-effect-intensity" },
+      }),
+      el("span", {
+        className: "row-desc",
+        text: "Adjust opacity balance of active theme effects over the bar.",
+      }),
+    ),
+    el("div", { className: "range-wrap" }, fxIntensityInput, fxIntensityVal),
+  );
+
+  const fxBody = el("div", { className: "fx-body" }, fxCardGrid, fxIntensityRow);
+
+  const fxBlockRow = el(
+    "div",
+    { id: "hb-theme-effects-block", className: "row row-stack theme-effects-block" },
+    el(
+      "div",
+      { className: "fx-header" },
+      el("div", { className: "fx-title-group" }, fxBlockLabel, fxStatusPill),
+      el("div", { className: "fx-header-controls" }, fxMotionGroup, fxMasterToggle),
+    ),
+    el(
+      "div",
+      { className: "fx-subbar" },
+      fxBlockDesc,
+      el("div", { className: "fx-quick-actions" }, fxDefaultsBtn, fxClearBtn),
+    ),
+    fxModeNotice,
+    fxBody,
+  );
+
+  interface FxCardRefs {
+    opt: ThemeEffectOption;
+    cardEl: HTMLElement;
+    toggleBtn: HTMLButtonElement;
+    descEl: HTMLElement;
+    motionBtn: HTMLButtonElement;
+  }
+
+  let renderedEffectsPresetId: BrowserThemePresetId | null = null;
+  let renderedFxCards: FxCardRefs[] = [];
+
+  const toggleSingleThemeEffect = (opt: ThemeEffectOption) => {
+    const presetId = settings.themePresetId;
+    const currentIds = resolveActiveThemeEffectIds({
+      ...settings,
+      themeSurfaceMode: "preset",
+      themeEffectsEnabled: true,
+      visualStyle: settings.visualStyle === "high-contrast" ? "native" : settings.visualStyle,
+    });
+    const isCurrentlyOn = currentIds.includes(opt.id);
+    const nextIds = isCurrentlyOn
+      ? currentIds.filter((id) => id !== opt.id)
+      : [...currentIds, opt.id].slice(0, MAX_EFFECTS_PER_THEME);
+    const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
+      ...settings.themeEffectsByTheme,
+      [presetId]: nextIds,
+    };
+    const nextPatch: Partial<Settings> = {
+      themeEffectsByTheme: nextByTheme,
+    };
+    if (!isCurrentlyOn && !settings.themeEffectsEnabled) {
+      nextPatch.themeEffectsEnabled = true;
+    }
+    if (!isCurrentlyOn && settings.themeSurfaceMode !== "preset") {
+      nextPatch.themeSurfaceMode = "preset";
+      const preset = BROWSER_THEME_PRESET_MAP.get(presetId);
+      if (preset) {
+        nextPatch.surfaceTexture = preset.surfaceTexture;
+      }
+    }
+    void patch(nextPatch, isCurrentlyOn ? `Turned off "${opt.name}"` : `Turned on "${opt.name}"`);
+  };
+
+  const toggleSingleEffectMotion = (opt: ThemeEffectOption) => {
+    if (!settings.themeEffectsAnimated || settings.motionStyle === "off") {
+      return;
+    }
+    const isStatic = settings.themeEffectsStaticIds.includes(opt.id);
+    const nextStaticIds = isStatic
+      ? settings.themeEffectsStaticIds.filter((id) => id !== opt.id)
+      : [...settings.themeEffectsStaticIds, opt.id];
+    void patch(
+      { themeEffectsStaticIds: nextStaticIds },
+      isStatic ? `"${opt.name}" set to Animated` : `"${opt.name}" set to Static`,
+    );
+  };
+
+  const buildFxCardsForPreset = (presetId: BrowserThemePresetId) => {
+    clearNode(fxCardGrid);
+    renderedFxCards = [];
+    const options = getThemeEffectOptions(presetId);
+
+    for (const opt of options) {
+      const emblem = el(
+        "span",
+        { className: "fx-card-emblem", attrs: { "aria-hidden": "true" } },
+        makeThemeEffectIconSvg(opt.primitive, 16),
+      );
+      emblem.style.setProperty("--fx-tint", opt.tint);
+      emblem.style.setProperty("--fx-tint2", opt.secondaryTint);
+
+      const checkEl = el(
+        "span",
+        { className: "fx-card-check", attrs: { "aria-hidden": "true" } },
+        makeCheckSvg(10),
+      );
+
+      const toggleBtn = el(
+        "button",
+        {
+          className: "fx-card-main",
+          type: "button",
+          dataset: { fxToggle: "true" },
+          attrs: {
+            "aria-pressed": "false",
+            "aria-label": `Toggle ${opt.name} effect`,
+          },
+          on: {
+            click: () => toggleSingleThemeEffect(opt),
+          },
+        },
+        emblem,
+        el(
+          "span",
+          { className: "fx-card-info" },
+          el("span", { className: "fx-card-name", text: opt.name }),
+          el("span", { className: "fx-card-tagline", text: opt.tagline }),
+        ),
+        checkEl,
+      );
+
+      const descEl = el("span", {
+        className: "fx-card-desc",
+        text: opt.animatedDesc,
+        title: opt.animatedDesc,
+      });
+
+      const motionBtn = el("button", {
+        className: "fx-card-motion-btn",
+        type: "button",
+        dataset: { fxMotionToggle: opt.id },
+        attrs: {
+          "aria-pressed": "true",
+          "aria-label": `${opt.name} motion mode: Animated`,
+        },
+        text: "Animated",
+        on: {
+          click: () => toggleSingleEffectMotion(opt),
+        },
+      });
+
+      const cardEl = el(
+        "div",
+        {
+          className: "fx-card",
+          dataset: { fxId: opt.id, fxActive: "false" },
+        },
+        toggleBtn,
+        el("div", { className: "fx-card-foot" }, descEl, motionBtn),
+      );
+
+      fxCardGrid.appendChild(cardEl);
+      renderedFxCards.push({ opt, cardEl, toggleBtn, descEl, motionBtn });
+    }
+    renderedEffectsPresetId = presetId;
+  };
+
+  const syncThemeEffectsUi = (s: Settings, force: boolean) => {
+    if (renderedEffectsPresetId !== s.themePresetId) {
+      buildFxCardsForPreset(s.themePresetId);
+    }
+
+    const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
+    const presetName = preset?.name ?? s.themePresetId;
+    const isHighContrast = s.visualStyle === "high-contrast";
+    const isPresetMode = s.themeSurfaceMode === "preset";
+    const globalMotionLocked = !s.themeEffectsAnimated || s.motionStyle === "off";
+
+    const configuredIds = resolveActiveThemeEffectIds({
+      ...s,
+      themeSurfaceMode: "preset",
+      themeEffectsEnabled: true,
+      visualStyle: "native",
+    });
+    const configuredSet = new Set(configuredIds);
+    const defaultIds = getDefaultThemeEffectIds(s.themePresetId);
+    const presetOptionIds = new Set(getThemeEffectOptions(s.themePresetId).map((o) => o.id));
+    const hasCustomStaticOverride = s.themeEffectsStaticIds.some((id) => presetOptionIds.has(id));
+    const matchesDefaultSelection =
+      configuredIds.length === defaultIds.length &&
+      configuredIds.every((id, idx) => defaultIds[idx] === id) &&
+      !hasCustomStaticOverride;
+
+    fxMasterToggle.checked = s.themeEffectsEnabled;
+    fxMasterToggle.disabled = isHighContrast;
+
+    const showAnimatedChecked = s.themeEffectsAnimated && s.motionStyle !== "off";
+    fxAnimatedBtn.setAttribute("aria-checked", showAnimatedChecked ? "true" : "false");
+    fxAnimatedBtn.tabIndex = showAnimatedChecked ? 0 : -1;
+    fxStaticBtn.setAttribute("aria-checked", showAnimatedChecked ? "false" : "true");
+    fxStaticBtn.tabIndex = showAnimatedChecked ? -1 : 0;
+
+    if (isHighContrast) {
+      fxStatusPill.textContent = "Paused in High-Contrast";
+      fxStatusPill.dataset.state = "muted";
+    } else if (!isPresetMode) {
+      fxStatusPill.textContent = `${presetName} · Switch to Preset`;
+      fxStatusPill.dataset.state = "muted";
+    } else if (!s.themeEffectsEnabled) {
+      fxStatusPill.textContent = `${presetName} · Off`;
+      fxStatusPill.dataset.state = "muted";
+    } else {
+      fxStatusPill.textContent = `${presetName} · ${configuredIds.length}/${MAX_EFFECTS_PER_THEME} active`;
+      fxStatusPill.dataset.state = configuredIds.length > 0 ? "active" : "muted";
+    }
+
+    const nextFxDesc = isHighContrast
+      ? "Theme Effects are paused while High-Contrast style is active."
+      : s.motionStyle === "off"
+        ? "Global Motion Style is Off — active theme effects render in clean Static mode."
+        : `5 curated layers for ${presetName} — combine any number and set Animated or Static independently.`;
+    fxBlockDesc.textContent = nextFxDesc;
+    fxSearchEntry.originalDesc = nextFxDesc;
+
+    fxModeNotice.hidden = isHighContrast || isPresetMode;
+    fxSwitchPresetBtn.textContent = `Use ${presetName}`;
+
+    fxDefaultsBtn.disabled = matchesDefaultSelection;
+    fxClearBtn.disabled = configuredIds.length === 0;
+
+    fxBlockRow.dataset.dimmed = isHighContrast ? "true" : "false";
+    fxBody.dataset.dimmed =
+      !isHighContrast && (!s.themeEffectsEnabled || !isPresetMode) ? "true" : "false";
+
+    for (const ref of renderedFxCards) {
+      const isOn = configuredSet.has(ref.opt.id);
+      const effectiveAnimated = isThemeEffectAnimated(ref.opt.id, s);
+      ref.cardEl.dataset.fxActive = isOn ? "true" : "false";
+      ref.toggleBtn.setAttribute("aria-pressed", isOn ? "true" : "false");
+      const caption = effectiveAnimated ? ref.opt.animatedDesc : ref.opt.staticDesc;
+      ref.descEl.textContent = caption;
+      ref.descEl.title = caption;
+
+      ref.motionBtn.textContent = effectiveAnimated ? "Animated" : "Static";
+      ref.motionBtn.setAttribute("aria-pressed", effectiveAnimated ? "true" : "false");
+      ref.motionBtn.setAttribute(
+        "aria-label",
+        `${ref.opt.name} motion mode: ${effectiveAnimated ? "Animated" : "Static"}`,
+      );
+      ref.motionBtn.disabled = globalMotionLocked;
+      ref.motionBtn.title = globalMotionLocked
+        ? s.motionStyle === "off"
+          ? "Locked to Static while global Motion Style is Off"
+          : "Locked to Static while global Theme Effects motion is Static"
+        : effectiveAnimated
+          ? `Switch "${ref.opt.name}" to Static mode`
+          : `Switch "${ref.opt.name}" to Animated mode`;
+    }
+
+    if (force || document.activeElement !== fxIntensityInput) {
+      fxIntensityInput.value = String(s.themeEffectIntensityPct);
+    }
+    const formattedIntensity = `${s.themeEffectIntensityPct}%`;
+    fxIntensityVal.textContent = formattedIntensity;
+    fxIntensityInput.setAttribute("aria-valuetext", formattedIntensity);
+  };
+
+  const allThemeEffectKeywords = Object.values(THEME_EFFECTS_BY_PRESET)
+    .flat()
+    .map((o) => `${o.name} ${o.tagline} ${o.primitive}`)
+    .join(" ");
+
+  const fxSearchEntry: SearchableRow = {
+    panelId: "appearance",
+    cardEl: themeMatchCard,
+    rowEl: fxBlockRow,
+    labelEl: fxBlockLabel,
+    originalLabel: "Theme Effects",
+    descEl: fxBlockDesc,
+    originalDesc: "Layer up to 5 theme-matched effects — toggle Animated or Static per effect.",
+    keywords:
+      `theme effects snowflakes frost aurora petals sunbeams rain droplets kintsugi animated static effects intensity ${allThemeEffectKeywords}`.toLowerCase(),
+  };
+  searchableRows.push(fxSearchEntry);
+
+  syncControlFns.push((s, force) => {
+    syncThemeEffectsUi(s, force);
+  });
+  themeMatchCard.appendChild(fxBlockRow);
 
   // Block 3 — Toolbar Eyedropper, Chrome Theme manifest.json Importer & Custom Colors
   const barColorInput = el("input", {
@@ -5901,7 +6710,7 @@ async function initOptions(): Promise<void> {
           },
         },
       },
-      makeCheckSvg(13),
+      makeCheckSvg(14),
     );
     btn.style.setProperty("--swatch", opt.swatchHex);
 

@@ -33,6 +33,7 @@ import {
   isSafeExtensionShortcut,
   parseShortcutChord,
 } from "../shared/shortcuts";
+import { syncThemeEffectsStage } from "../shared/theme-effects";
 import type {
   ApplyExtensionProfileResult,
   BgRequest,
@@ -492,6 +493,7 @@ export class HoverBarUI {
   private stage: HTMLElement;
   private microHandle: HTMLButtonElement;
   private bar: HTMLElement;
+  private fxStageEl: HTMLElement;
   private barSheenEl: HTMLElement;
   private workspaceBtn: HTMLButtonElement;
   private itemsEl: HTMLElement;
@@ -1079,6 +1081,11 @@ export class HoverBarUI {
       }
     });
 
+    this.fxStageEl = el("div", {
+      className: "hb-fx-stage",
+      attrs: { "aria-hidden": "true" },
+    });
+
     this.barSheenEl = el("div", {
       className: "hb-bar-sheen",
       attrs: { "aria-hidden": "true" },
@@ -1095,6 +1102,7 @@ export class HoverBarUI {
           tabindex: "-1",
         },
       },
+      this.fxStageEl,
       this.barSheenEl,
       this.workspaceBtn,
       this.itemsEl,
@@ -2274,6 +2282,7 @@ export class HoverBarUI {
     if (this.quickBookmarkBtn.hidden) this.clearStarPop();
     this.syncActionsVisibility();
 
+    syncThemeEffectsStage(this.fxStageEl, this.settings);
     this.syncMotionSensitiveState();
   }
 

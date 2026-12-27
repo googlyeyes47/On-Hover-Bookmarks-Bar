@@ -21,6 +21,17 @@ import {
   resolveEffectiveSurfaceTokens,
   resolveStudioTheme,
 } from "../../src/shared/dom";
+import {
+  ALL_THEME_EFFECT_MAP,
+  getDefaultThemeEffectIds,
+  getThemeEffectOptions,
+  isThemeEffectAnimated,
+  MAX_EFFECTS_PER_THEME,
+  resolveActiveThemeEffectIds,
+  resolveActiveThemeEffects,
+  syncThemeEffectsStage,
+  THEME_EFFECTS_BY_PRESET,
+} from "../../src/shared/theme-effects";
 import type {
   BarBorderStyle,
   BrowserThemePresetId,
@@ -31,6 +42,7 @@ import type {
   Settings,
   StudioThemeMode,
   SurfaceTexture,
+  ThemeEffectPrimitive,
   ThemePresetCategory,
 } from "../../src/shared/types";
 import { HoverBarWasmEngine, type IndexableBookmark } from "../../src/shared/wasm-client";
@@ -889,5 +901,536 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(effective?.menuTextContrast).toBeGreaterThanOrEqual(4.5);
       expect(effective?.menuMutedContrast).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage renderer", () => {
+  const VALID_PRIMITIVES = new Set<ThemeEffectPrimitive>([
+    "snowflakes",
+    "frost",
+    "aurora",
+    "icicles",
+    "snowdrift",
+    "petals",
+    "dew",
+    "sunbeams",
+    "pollen",
+    "breeze",
+    "caustics",
+    "shimmer",
+    "fireflies",
+    "leaves",
+    "embers",
+    "bokeh",
+    "metal-sheen",
+    "chamfer",
+    "sparks",
+    "vignette",
+    "starfield",
+    "edge-halo",
+    "nebula",
+    "meteors",
+    "micro-grid",
+    "kintsugi",
+    "goldleaf",
+    "ripples",
+    "rain-streaks",
+    "rain-droplets",
+    "lightning",
+    "clouds",
+    "sparkles",
+    "crackle",
+    "parchment",
+    "mist",
+  ]);
+
+  const CURATED_THEME_IDS: readonly BrowserThemePresetId[] = [
+    "spring-blossom",
+    "summer-solstice",
+    "autumn-ember",
+    "winter-frost",
+    "dark-brushed-metal",
+    "dark-oled",
+    "kyoto-obsidian",
+    "daylight-brushed-metal",
+    "warm-oled",
+    "botanical-porcelain",
+    "rainy-day",
+    "sunny-day",
+  ];
+
+  interface StubNode {
+    tagName: string;
+    namespaceURI?: string;
+    className: string;
+    dataset: Record<string, string>;
+    attrs: Map<string, string>;
+    styleProps: Map<string, string>;
+    children: StubNode[];
+    parentNode: StubNode | null;
+    ownerDocument: unknown;
+    readonly firstChild: StubNode | null;
+    style: {
+      setProperty: (name: string, value: string) => void;
+      getPropertyValue: (name: string) => string;
+    };
+    setAttribute: (name: string, value: string) => void;
+    getAttribute: (name: string) => string | null;
+    appendChild: (child: StubNode) => StubNode;
+    removeChild: (child: StubNode) => StubNode;
+  }
+
+  function makeStubEffectsDom() {
+    let createElementCalls = 0;
+    let createElementNsCalls = 0;
+    let createFragmentCalls = 0;
+
+    const makeNode = (tagName: string, doc: unknown, namespaceURI?: string): StubNode => {
+      const attrs = new Map<string, string>();
+      const styleProps = new Map<string, string>();
+      const node: StubNode = {
+        tagName,
+        namespaceURI,
+        className: "",
+        dataset: {},
+        attrs,
+        styleProps,
+        children: [],
+        parentNode: null,
+        ownerDocument: doc,
+        get firstChild() {
+          return node.children[0] ?? null;
+        },
+        style: {
+          setProperty(name: string, value: string) {
+            styleProps.set(name, value);
+          },
+          getPropertyValue(name: string) {
+            return styleProps.get(name) ?? "";
+          },
+        },
+        setAttribute(name: string, value: string) {
+          attrs.set(name, value);
+        },
+        getAttribute(name: string) {
+          return attrs.get(name) ?? null;
+        },
+        appendChild(child: StubNode) {
+          if (child.tagName === "#document-fragment") {
+            const moved = child.children.splice(0, child.children.length);
+            for (const item of moved) {
+              item.parentNode = node;
+              node.children.push(item);
+            }
+            return child;
+          }
+          if (child.parentNode) {
+            child.parentNode.removeChild(child);
+          }
+          child.parentNode = node;
+          node.children.push(child);
+          return child;
+        },
+        removeChild(child: StubNode) {
+          const idx = node.children.indexOf(child);
+          if (idx >= 0) {
+            node.children.splice(idx, 1);
+            child.parentNode = null;
+          }
+          return child;
+        },
+      };
+      return node;
+    };
+
+    const doc = {
+      createElement(tag: string) {
+        createElementCalls++;
+        return makeNode(tag.toLowerCase(), doc);
+      },
+      createElementNS(ns: string, tag: string) {
+        createElementNsCalls++;
+        return makeNode(tag.toLowerCase(), doc, ns);
+      },
+      createDocumentFragment() {
+        createFragmentCalls++;
+        return makeNode("#document-fragment", doc);
+      },
+    };
+
+    const stage = makeNode("div", doc);
+    stage.className = "hb-fx-stage";
+
+    return {
+      stage,
+      stageEl: stage as unknown as HTMLElement,
+      getCounts: () => ({
+        createElementCalls,
+        createElementNsCalls,
+        createFragmentCalls,
+      }),
+    };
+  }
+
+  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 22 themes (110 globally unique valid IDs)", () => {
+    expect(MAX_EFFECTS_PER_THEME).toBe(5);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(22);
+
+    const catalogKeys = Object.keys(THEME_EFFECTS_BY_PRESET);
+    expect(catalogKeys).toHaveLength(22);
+
+    const globalIds = new Set<string>();
+    const hex6Re = /^#[0-9a-f]{6}$/;
+
+    for (const preset of BROWSER_THEME_PRESETS) {
+      const options = THEME_EFFECTS_BY_PRESET[preset.id];
+      expect(options, `${preset.id} catalog entry`).toBeDefined();
+      expect(options, `${preset.id} must have exactly 5 effects`).toHaveLength(5);
+      expect(getThemeEffectOptions(preset.id)).toBe(options);
+
+      const perThemeIds = new Set<string>();
+      for (const opt of options) {
+        expect(opt.id.trim().length, `${preset.id} effect id`).toBeGreaterThan(0);
+        expect(perThemeIds.has(opt.id), `duplicate per-theme effect id ${opt.id}`).toBe(false);
+        expect(globalIds.has(opt.id), `duplicate global effect id ${opt.id}`).toBe(false);
+        perThemeIds.add(opt.id);
+        globalIds.add(opt.id);
+
+        expect(opt.name.trim().length, `${opt.id} name`).toBeGreaterThan(0);
+        expect(opt.tagline.trim().length, `${opt.id} tagline`).toBeGreaterThan(0);
+        expect(opt.animatedDesc.trim().length, `${opt.id} animatedDesc`).toBeGreaterThan(0);
+        expect(opt.staticDesc.trim().length, `${opt.id} staticDesc`).toBeGreaterThan(0);
+        expect(opt.animatedDesc, `${opt.id} distinct animated/static desc`).not.toBe(
+          opt.staticDesc,
+        );
+        expect(VALID_PRIMITIVES.has(opt.primitive), `${opt.id} valid primitive`).toBe(true);
+        expect(opt.tint, `${opt.id} tint hex`).toMatch(hex6Re);
+        expect(opt.secondaryTint, `${opt.id} secondaryTint hex`).toMatch(hex6Re);
+
+        const mapped = ALL_THEME_EFFECT_MAP.get(opt.id);
+        expect(mapped?.presetId).toBe(preset.id);
+        expect(mapped?.option).toBe(opt);
+      }
+      expect(perThemeIds.size).toBe(5);
+    }
+
+    expect(globalIds.size).toBe(110);
+    expect(ALL_THEME_EFFECT_MAP.size).toBe(110);
+  });
+
+  it("enables winter-snowflakes & winter-frost by default, sets sensible defaults on all 12 curated themes, and keeps brushed-metal WCAG AA/AAA text contrast", () => {
+    const winterDefaults = getDefaultThemeEffectIds("winter-frost");
+    expect(winterDefaults).toContain("winter-snowflakes");
+    expect(winterDefaults).toContain("winter-frost");
+    expect(winterDefaults).toEqual(["winter-snowflakes", "winter-frost"]);
+
+    const winterOptions = THEME_EFFECTS_BY_PRESET["winter-frost"];
+    expect(winterOptions.map((o) => o.name)).toEqual([
+      "Snowflakes",
+      "Frosted Rim",
+      "Arctic Aurora",
+      "Ice Crystal Glint",
+      "Powder Mist",
+    ]);
+
+    expect(CURATED_THEME_IDS).toHaveLength(12);
+    for (const presetId of CURATED_THEME_IDS) {
+      const defaults = getDefaultThemeEffectIds(presetId);
+      expect(defaults.length, `${presetId} default effects count`).toBeGreaterThanOrEqual(1);
+      expect(defaults.length, `${presetId} default effects count`).toBeLessThanOrEqual(2);
+      const validIds = new Set(THEME_EFFECTS_BY_PRESET[presetId].map((o) => o.id));
+      for (const id of defaults) {
+        expect(validIds.has(id), `${presetId} default ${id} belongs to theme`).toBe(true);
+      }
+    }
+
+    // Brushed-metal curated themes must maintain WCAG 2.1 AAA primary text (>= 7:1) and AA muted (>= 4.5:1)
+    for (const metalId of ["dark-brushed-metal", "daylight-brushed-metal"] as const) {
+      const preset = BROWSER_THEME_PRESET_MAP.get(metalId);
+      expect(preset).toBeDefined();
+      if (!preset) continue;
+      const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+      expect(tokens.isDark, `${metalId} polarity`).toBe(preset.isDark);
+      expect(tokens.barTextContrast, `${metalId} barText WCAG AAA`).toBeGreaterThanOrEqual(7.0);
+      expect(tokens.menuTextContrast, `${metalId} menuText WCAG AAA`).toBeGreaterThanOrEqual(7.0);
+      expect(tokens.barMutedContrast, `${metalId} barMuted WCAG AA`).toBeGreaterThanOrEqual(4.5);
+      expect(tokens.menuMutedContrast, `${metalId} menuMuted WCAG AA`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("validates themeEffects* fields in sanitizeSettings(), clamps intensity 25..100, strips pollution & cross-theme IDs, caps at 5, and preserves empty [] override", () => {
+    expect(DEFAULT_SETTINGS.themeEffectsEnabled).toBe(true);
+    expect(DEFAULT_SETTINGS.themeEffectsAnimated).toBe(true);
+    expect(DEFAULT_SETTINGS.themeEffectIntensityPct).toBe(75);
+    expect(DEFAULT_SETTINGS.themeEffectsByTheme).toEqual({});
+    expect(DEFAULT_SETTINGS.themeEffectsStaticIds).toEqual([]);
+    expect(CUSTOM_PRESET_VISUAL_KEYS).toContain("themeEffectsEnabled");
+    expect(CUSTOM_PRESET_VISUAL_KEYS).toContain("themeEffectsAnimated");
+    expect(CUSTOM_PRESET_VISUAL_KEYS).toContain("themeEffectIntensityPct");
+
+    // Booleans & invalid types
+    expect(sanitizeSettings({ themeEffectsEnabled: false }).themeEffectsEnabled).toBe(false);
+    expect(sanitizeSettings({ themeEffectsEnabled: true }).themeEffectsEnabled).toBe(true);
+    expect(sanitizeSettings({ themeEffectsEnabled: "false" }).themeEffectsEnabled).toBe(true);
+    expect(sanitizeSettings({ themeEffectsEnabled: 0 }).themeEffectsEnabled).toBe(true);
+
+    expect(sanitizeSettings({ themeEffectsAnimated: false }).themeEffectsAnimated).toBe(false);
+    expect(sanitizeSettings({ themeEffectsAnimated: true }).themeEffectsAnimated).toBe(true);
+    expect(sanitizeSettings({ themeEffectsAnimated: "false" }).themeEffectsAnimated).toBe(true);
+    expect(sanitizeSettings({ themeEffectsAnimated: null }).themeEffectsAnimated).toBe(true);
+
+    // Intensity clamping (25..100) & rounding
+    expect(sanitizeSettings({ themeEffectIntensityPct: -20 }).themeEffectIntensityPct).toBe(25);
+    expect(sanitizeSettings({ themeEffectIntensityPct: 0 }).themeEffectIntensityPct).toBe(25);
+    expect(sanitizeSettings({ themeEffectIntensityPct: 24 }).themeEffectIntensityPct).toBe(25);
+    expect(sanitizeSettings({ themeEffectIntensityPct: 25 }).themeEffectIntensityPct).toBe(25);
+    expect(sanitizeSettings({ themeEffectIntensityPct: 62.6 }).themeEffectIntensityPct).toBe(63);
+    expect(sanitizeSettings({ themeEffectIntensityPct: 100 }).themeEffectIntensityPct).toBe(100);
+    expect(sanitizeSettings({ themeEffectIntensityPct: 150 }).themeEffectIntensityPct).toBe(100);
+    expect(sanitizeSettings({ themeEffectIntensityPct: Number.NaN }).themeEffectIntensityPct).toBe(
+      75,
+    );
+    expect(
+      sanitizeSettings({ themeEffectIntensityPct: Number.POSITIVE_INFINITY })
+        .themeEffectIntensityPct,
+    ).toBe(75);
+    expect(sanitizeSettings({ themeEffectIntensityPct: "80" }).themeEffectIntensityPct).toBe(75);
+
+    // Prototype pollution, unknown themes, cross-theme IDs, duplicates, max-5 cap, and explicit []
+    const pollutedByTheme = JSON.parse(
+      `{
+        "__proto__": ["winter-snowflakes"],
+        "constructor": ["winter-frost"],
+        "prototype": ["winter-aurora"],
+        "unknown-theme": ["winter-snowflakes"],
+        "winter-frost": [
+          "  winter-snowflakes  ",
+          "spring-petals",
+          "winter-snowflakes",
+          "nonexistent-fx",
+          123,
+          null,
+          "winter-frost",
+          "winter-aurora",
+          "winter-icicles",
+          "winter-snowdrift",
+          "rain-streaks"
+        ],
+        "rainy-day": [],
+        "sunny-day": "not-an-array"
+      }`,
+    ) as Record<string, unknown>;
+    expect(Object.hasOwn(pollutedByTheme, "__proto__")).toBe(true);
+
+    const cleaned = sanitizeSettings({
+      themeEffectsByTheme: pollutedByTheme,
+      themeEffectsStaticIds: [
+        "  winter-frost  ",
+        "invalid-id",
+        "winter-frost",
+        42,
+        null,
+        "rain-streaks",
+        "__proto__",
+      ],
+    });
+
+    expect(cleaned.themeEffectsByTheme["winter-frost"]).toEqual([
+      "winter-snowflakes",
+      "winter-frost",
+      "winter-aurora",
+      "winter-icicles",
+      "winter-snowdrift",
+    ]);
+    expect(cleaned.themeEffectsByTheme["winter-frost"]).toHaveLength(MAX_EFFECTS_PER_THEME);
+    // Explicit empty [] override MUST be preserved so user can disable all effects for a theme
+    expect(Object.hasOwn(cleaned.themeEffectsByTheme, "rainy-day")).toBe(true);
+    expect(cleaned.themeEffectsByTheme["rainy-day"]).toEqual([]);
+    // Non-array and unknown/forbidden keys must be stripped
+    expect(Object.hasOwn(cleaned.themeEffectsByTheme, "sunny-day")).toBe(false);
+    expect(Object.hasOwn(cleaned.themeEffectsByTheme, "unknown-theme")).toBe(false);
+    expect(Object.hasOwn(cleaned.themeEffectsByTheme, "__proto__")).toBe(false);
+    expect(Object.hasOwn(cleaned.themeEffectsByTheme, "constructor")).toBe(false);
+    expect(Object.hasOwn(cleaned.themeEffectsByTheme, "prototype")).toBe(false);
+    expect(({} as Record<string, unknown>)["winter-snowflakes"]).toBeUndefined();
+
+    // Validated & deduplicated static IDs
+    expect(cleaned.themeEffectsStaticIds).toEqual(["winter-frost", "rain-streaks"]);
+
+    // Inherited prototype fields on input must be ignored
+    const inherited = Object.create({
+      themeEffectsEnabled: false,
+      themeEffectsAnimated: false,
+      themeEffectIntensityPct: 30,
+      themeEffectsByTheme: { "winter-frost": [] },
+      themeEffectsStaticIds: ["winter-frost"],
+    }) as Record<string, unknown>;
+    const fromInherited = sanitizeSettings(inherited);
+    expect(fromInherited.themeEffectsEnabled).toBe(true);
+    expect(fromInherited.themeEffectsAnimated).toBe(true);
+    expect(fromInherited.themeEffectIntensityPct).toBe(75);
+    expect(fromInherited.themeEffectsByTheme).toEqual({});
+    expect(fromInherited.themeEffectsStaticIds).toEqual([]);
+  });
+
+  it("resolveActiveThemeEffects() respects enabled flag, high-contrast, surface mode, defaults, and explicit empty [] override", () => {
+    const baseWinter: Settings = {
+      ...DEFAULT_SETTINGS,
+      themeSurfaceMode: "preset",
+      themePresetId: "winter-frost",
+      visualStyle: "native",
+      themeEffectsEnabled: true,
+      themeEffectsByTheme: {},
+    };
+
+    // Active preset defaults
+    expect(resolveActiveThemeEffects(baseWinter).map((o) => o.id)).toEqual([
+      "winter-snowflakes",
+      "winter-frost",
+    ]);
+
+    // Disabled globally
+    expect(resolveActiveThemeEffects({ ...baseWinter, themeEffectsEnabled: false })).toEqual([]);
+
+    // High-contrast mode disables decorative effects
+    expect(resolveActiveThemeEffects({ ...baseWinter, visualStyle: "high-contrast" })).toEqual([]);
+
+    // Non-preset surface modes ("auto" and "custom") disable preset effects
+    expect(resolveActiveThemeEffects({ ...baseWinter, themeSurfaceMode: "auto" })).toEqual([]);
+    expect(resolveActiveThemeEffects({ ...baseWinter, themeSurfaceMode: "custom" })).toEqual([]);
+
+    // Explicit empty [] override turns off all effects for that theme without falling back to defaults
+    expect(
+      resolveActiveThemeEffects({
+        ...baseWinter,
+        themeEffectsByTheme: { "winter-frost": [] },
+      }),
+    ).toEqual([]);
+
+    // Explicit custom selection preserves order, deduplicates, and filters invalid/cross-theme IDs
+    expect(
+      resolveActiveThemeEffectIds({
+        ...baseWinter,
+        themeEffectsByTheme: {
+          "winter-frost": [
+            "winter-aurora",
+            "spring-petals",
+            "winter-snowflakes",
+            "winter-aurora",
+            "not-real",
+          ],
+        },
+      }),
+    ).toEqual(["winter-aurora", "winter-snowflakes"]);
+  });
+
+  it("isThemeEffectAnimated() returns false for global static, motionStyle off, or per-effect static ID, and true otherwise", () => {
+    const animatedBase = {
+      themeEffectsAnimated: true,
+      themeEffectsStaticIds: ["winter-frost"],
+      motionStyle: "spring" as const,
+    };
+
+    expect(isThemeEffectAnimated("winter-snowflakes", animatedBase)).toBe(true);
+    expect(isThemeEffectAnimated("winter-frost", animatedBase)).toBe(false);
+    expect(
+      isThemeEffectAnimated("winter-snowflakes", {
+        ...animatedBase,
+        themeEffectsAnimated: false,
+      }),
+    ).toBe(false);
+    expect(
+      isThemeEffectAnimated("winter-snowflakes", {
+        ...animatedBase,
+        motionStyle: "off",
+      }),
+    ).toBe(false);
+    expect(
+      isThemeEffectAnimated("winter-aurora", {
+        themeEffectsAnimated: true,
+        themeEffectsStaticIds: [],
+        motionStyle: "crisp",
+      }),
+    ).toBe(true);
+    expect(
+      isThemeEffectAnimated("winter-aurora", {
+        themeEffectsAnimated: true,
+        themeEffectsStaticIds: [],
+        motionStyle: "smooth",
+      }),
+    ).toBe(true);
+  });
+
+  it("syncThemeEffectsStage() renders exact data-fx-* layers and performs O(1) memoization via data-fx-sig", () => {
+    const { stage, stageEl, getCounts } = makeStubEffectsDom();
+
+    const winterMixed: Settings = {
+      ...DEFAULT_SETTINGS,
+      themeSurfaceMode: "preset",
+      themePresetId: "winter-frost",
+      visualStyle: "native",
+      motionStyle: "spring",
+      themeEffectsEnabled: true,
+      themeEffectsAnimated: true,
+      themeEffectIntensityPct: 80,
+      themeEffectsByTheme: {
+        "winter-frost": ["winter-snowflakes", "winter-frost", "winter-aurora"],
+      },
+      themeEffectsStaticIds: ["winter-frost"],
+    };
+
+    syncThemeEffectsStage(stageEl, winterMixed);
+
+    expect(stage.style.getPropertyValue("--hb-fx-intensity")).toBe("0.8");
+    expect(stage.dataset.fxSig).toBe("winter-snowflakes:1|winter-frost:0|winter-aurora:1");
+    expect(stage.dataset.fxCount).toBe("3");
+    expect(stage.children).toHaveLength(3);
+
+    const [snowLayer, frostLayer, auroraLayer] = stage.children;
+    expect(snowLayer?.className).toBe("hb-fx-layer");
+    expect(snowLayer?.dataset.fxId).toBe("winter-snowflakes");
+    expect(snowLayer?.dataset.fxPrimitive).toBe("snowflakes");
+    expect(snowLayer?.dataset.fxAnimated).toBe("true");
+    expect(snowLayer?.style.getPropertyValue("--hb-fx-tint")).toBe("#4f91cf");
+    expect(snowLayer?.style.getPropertyValue("--hb-fx-tint2")).toBe("#ffffff");
+    expect(snowLayer?.children).toHaveLength(8);
+    expect(snowLayer?.children[0]?.children[0]?.tagName).toBe("svg");
+
+    expect(frostLayer?.dataset.fxId).toBe("winter-frost");
+    expect(frostLayer?.dataset.fxPrimitive).toBe("frost");
+    expect(frostLayer?.dataset.fxAnimated).toBe("false");
+    expect(frostLayer?.children).toHaveLength(2);
+
+    expect(auroraLayer?.dataset.fxId).toBe("winter-aurora");
+    expect(auroraLayer?.dataset.fxPrimitive).toBe("aurora");
+    expect(auroraLayer?.dataset.fxAnimated).toBe("true");
+    expect(auroraLayer?.children).toHaveLength(2);
+
+    // O(1) memoization check: identical signature skips DOM teardown & rebuild even when intensity updates
+    const countsAfterFirst = getCounts();
+    syncThemeEffectsStage(stageEl, { ...winterMixed, themeEffectIntensityPct: 50 });
+    expect(stage.style.getPropertyValue("--hb-fx-intensity")).toBe("0.5");
+    expect(stage.dataset.fxSig).toBe("winter-snowflakes:1|winter-frost:0|winter-aurora:1");
+    expect(getCounts()).toEqual(countsAfterFirst);
+    expect(stage.children[0]).toBe(snowLayer);
+    expect(stage.children[1]).toBe(frostLayer);
+    expect(stage.children[2]).toBe(auroraLayer);
+
+    // Signature change (global static) triggers clean rebuild with all layers static
+    syncThemeEffectsStage(stageEl, { ...winterMixed, themeEffectsAnimated: false });
+    expect(stage.dataset.fxSig).toBe("winter-snowflakes:0|winter-frost:0|winter-aurora:0");
+    expect(stage.children).toHaveLength(3);
+    expect(stage.children.every((layer) => layer.dataset.fxAnimated === "false")).toBe(true);
+    expect(stage.children[0]).not.toBe(snowLayer);
+
+    // Disabling effects clears DOM and sets data-fx-sig="none" with O(1) memoization on repeat call
+    syncThemeEffectsStage(stageEl, { ...winterMixed, themeEffectsEnabled: false });
+    expect(stage.dataset.fxSig).toBe("none");
+    expect(stage.dataset.fxCount).toBe("0");
+    expect(stage.children).toHaveLength(0);
+
+    const countsAfterClear = getCounts();
+    syncThemeEffectsStage(stageEl, { ...winterMixed, themeEffectsEnabled: false });
+    expect(getCounts()).toEqual(countsAfterClear);
   });
 });

@@ -18,6 +18,7 @@ import {
   svgIcon,
 } from "../shared/dom";
 import { formatShortcutChord } from "../shared/shortcuts";
+import { MAX_EFFECTS_PER_THEME, resolveActiveThemeEffectIds } from "../shared/theme-effects";
 import type {
   ApplyExtensionProfileResult,
   BarLayout,
@@ -64,7 +65,7 @@ function brandSvg(): SVGSVGElement {
       { tag: "path", attrs: { d: "M6 14h12" } },
       { tag: "path", attrs: { d: "M9 18h6" } },
     ],
-    15,
+    16,
     "0 0 24 24",
     "brand-mark",
   );
@@ -80,7 +81,7 @@ function slidersSvg(): SVGSVGElement {
       { tag: "circle", attrs: { cx: "15", cy: "12", r: "2", fill: "currentColor" } },
       { tag: "circle", attrs: { cx: "11", cy: "18", r: "2", fill: "currentColor" } },
     ],
-    13,
+    14,
   );
 }
 
@@ -118,17 +119,17 @@ function infoSvg(): SVGSVGElement {
       { tag: "line", attrs: { x1: "12", y1: "16", x2: "12", y2: "12" } },
       { tag: "line", attrs: { x1: "12", y1: "8", x2: "12.01", y2: "8" } },
     ],
-    15,
+    16,
     "0 0 24 24",
     "info-banner-icon",
   );
 }
 
 function folderSvg(style: FolderIconStyle = "chrome"): SVGSVGElement {
-  return svgIcon(folderIconShapes(style), 15);
+  return svgIcon(folderIconShapes(style), 16);
 }
 
-function bookmarkManagerSvg(size = 11): SVGSVGElement {
+function bookmarkManagerSvg(size = 12): SVGSVGElement {
   return svgIcon(
     [
       {
@@ -156,7 +157,7 @@ function puzzleSvg(size = 20): SVGSVGElement {
   );
 }
 
-function gearSvg(size = 13): SVGSVGElement {
+function gearSvg(size = 14): SVGSVGElement {
   return svgIcon(
     [
       { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
@@ -170,7 +171,7 @@ function gearSvg(size = 13): SVGSVGElement {
   );
 }
 
-function starSvg(filled: boolean, size = 13): SVGSVGElement {
+function starSvg(filled: boolean, size = 14): SVGSVGElement {
   return svgIcon(
     [
       {
@@ -186,7 +187,7 @@ function starSvg(filled: boolean, size = 13): SVGSVGElement {
   );
 }
 
-function profileIconSvg(icon: ExtensionProfileIcon, size = 11): SVGSVGElement {
+function profileIconSvg(icon: ExtensionProfileIcon, size = 12): SVGSVGElement {
   switch (icon) {
     case "code":
       return svgIcon(
@@ -1052,7 +1053,7 @@ async function initPopup(): Promise<void> {
             },
           },
         },
-        bookmarkManagerSvg(11),
+        bookmarkManagerSvg(12),
         el("span", { text: "Bookmark Manager" }),
       );
 
@@ -1533,7 +1534,7 @@ async function initPopup(): Promise<void> {
               },
             },
           },
-          profileIconSvg(profile.icon, 11),
+          profileIconSvg(profile.icon, 12),
           el("span", { className: "ext-profile-pill-label", text: profile.name }),
         );
         profilesStripEl.appendChild(pill);
@@ -1557,7 +1558,7 @@ async function initPopup(): Promise<void> {
             },
           },
         },
-        gearSvg(11),
+        gearSvg(12),
         el("span", { text: "Manage" }),
       );
       profilesStripEl.appendChild(managePill);
@@ -1910,7 +1911,7 @@ async function initPopup(): Promise<void> {
                   },
                 },
               },
-              starSvg(isPinned, 13),
+              starSvg(isPinned, 14),
             )
           : null;
 
@@ -1932,7 +1933,7 @@ async function initPopup(): Promise<void> {
                   },
                 },
               },
-              gearSvg(13),
+              gearSvg(14),
             )
           : null;
 
@@ -2317,9 +2318,15 @@ async function initPopup(): Promise<void> {
         const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
         hex = preset ? preset.barHex : sanitizeAccentHex(s.customBarHex, "#d2d6dc");
         labelText = preset ? `Theme: ${preset.name}` : "Theme: Preset";
+        if (preset?.surfaceTexture === "brushed-metal") {
+          themeDot.dataset.metallic = preset.isDark ? "dark" : "light";
+        } else {
+          delete themeDot.dataset.metallic;
+        }
       } else {
         hex = sanitizeAccentHex(s.customBarHex, "#d2d6dc");
         labelText = `Theme: Custom ${hex}`;
+        delete themeDot.dataset.metallic;
       }
       themeDot.style.setProperty("--dot-bg", hex);
       themeStripLabel.textContent = labelText;
@@ -2423,6 +2430,110 @@ async function initPopup(): Promise<void> {
       { passive: false },
     );
 
+    type PopupEffectsMode = "animated" | "static" | "off";
+
+    const resolvePopupEffectsMode = (s: Settings): PopupEffectsMode => {
+      if (!s.themeEffectsEnabled) return "off";
+      return s.themeEffectsAnimated ? "animated" : "static";
+    };
+
+    const effectsCountBadge = el("span", {
+      className: "pop-fx-count",
+      attrs: { "aria-live": "polite" },
+    });
+
+    const effectsModeButtons = new Map<PopupEffectsMode, HTMLButtonElement>();
+    const effectsModeSpecs: ReadonlyArray<{
+      mode: PopupEffectsMode;
+      label: string;
+      patch: Partial<Settings>;
+    }> = [
+      {
+        mode: "animated",
+        label: "Animated",
+        patch: { themeEffectsEnabled: true, themeEffectsAnimated: true },
+      },
+      {
+        mode: "static",
+        label: "Static",
+        patch: { themeEffectsEnabled: true, themeEffectsAnimated: false },
+      },
+      {
+        mode: "off",
+        label: "Off",
+        patch: { themeEffectsEnabled: false },
+      },
+    ];
+
+    const effectsModeGroup = el("div", {
+      id: "hb-pop-effects-mode",
+      className: "seg-group pop-fx-group",
+      attrs: { role: "group", "aria-label": "Theme effects mode" },
+    });
+
+    for (const spec of effectsModeSpecs) {
+      const btn = el("button", {
+        className: "seg-btn pop-fx-btn",
+        type: "button",
+        text: spec.label,
+        attrs: { "aria-pressed": String(resolvePopupEffectsMode(currentSettings) === spec.mode) },
+        dataset: { popFxMode: spec.mode },
+        on: {
+          click: () => {
+            if (btn.getAttribute("aria-pressed") === "true") return;
+            void applySettingPatch(spec.patch);
+          },
+        },
+      });
+      effectsModeButtons.set(spec.mode, btn);
+      effectsModeGroup.appendChild(btn);
+    }
+
+    const effectsRow = el(
+      "div",
+      { className: "drawer-row drawer-effects-row" },
+      el(
+        "div",
+        { className: "drawer-effects-meta" },
+        el("span", { className: "drawer-effects-label", text: "Theme Effects" }),
+        effectsCountBadge,
+      ),
+      effectsModeGroup,
+    );
+
+    const syncEffectsRow = (s: Settings) => {
+      const activeFxMode = resolvePopupEffectsMode(s);
+      for (const [mode, btn] of effectsModeButtons.entries()) {
+        btn.setAttribute("aria-pressed", String(mode === activeFxMode));
+      }
+      const isPreset = s.themeSurfaceMode === "preset";
+      const isHighContrast = s.visualStyle === "high-contrast";
+      const activeCount = resolveActiveThemeEffectIds(s).length;
+
+      effectsCountBadge.hidden = !isPreset;
+      if (isPreset) {
+        effectsCountBadge.textContent = `${activeCount}/${MAX_EFFECTS_PER_THEME}`;
+        effectsCountBadge.dataset.active = String(activeCount > 0);
+        effectsCountBadge.title = `${activeCount} of ${MAX_EFFECTS_PER_THEME} theme effects active`;
+      } else {
+        effectsCountBadge.textContent = "";
+        effectsCountBadge.dataset.active = "false";
+        effectsCountBadge.removeAttribute("title");
+      }
+
+      const isDimmed = !isPreset || isHighContrast;
+      effectsRow.dataset.dimmed = String(isDimmed);
+      if (!isPreset) {
+        effectsRow.title = "Select a preset theme above to activate Theme Effects";
+      } else if (isHighContrast) {
+        effectsRow.title = "Theme effects are paused in Contrast style";
+      } else {
+        effectsRow.removeAttribute("title");
+      }
+    };
+    syncEffectsRow(currentSettings);
+    drawerSyncFns.push(syncEffectsRow);
+
     const quickThemesSection = el(
       "div",
       { className: "drawer-themes" },
@@ -2432,6 +2543,7 @@ async function initPopup(): Promise<void> {
         el("span", { className: "drawer-themes-label", text: "Quick Themes" }),
       ),
       quickThemesStrip,
+      effectsRow,
     );
 
     const syncQuickThemes = (s: Settings) => {
