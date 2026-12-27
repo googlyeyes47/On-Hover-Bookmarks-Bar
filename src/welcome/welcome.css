@@ -633,7 +633,7 @@ h1 {
   color: var(--accent-text);
 }
 
-/* Surface Finish 4-Column Row */
+/* Flagship Bar Themes 4x2 Grid (4x2 desktop, 2x4 mobile) */
 .surface-track {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -691,7 +691,7 @@ h1 {
   white-space: nowrap;
 }
 
-/* Pure-CSS 20x12px Surface Finish Swatches (pure CSS gradients only) */
+/* Pure-CSS 20x12px Flagship Bar Theme Swatches (pure CSS gradients only) */
 .surface-swatch {
   position: relative;
   width: 20px;
@@ -707,61 +707,99 @@ h1 {
   background-image: linear-gradient(120deg, #f6f7f9 0%, #e5e8ed 49%, #202124 51%, #2c2e33 100%);
 }
 
-.surface-swatch[data-surface="brushed-chrome"] {
-  background-color: #d2d6dc;
+.surface-swatch[data-surface="spring-blossom"] {
+  background-color: #f5ede8;
   background-image:
-    linear-gradient(
-      115deg,
-      rgba(255, 255, 255, 0.12) 0%,
-      rgba(255, 255, 255, 0.68) 38%,
-      rgba(255, 255, 255, 0.08) 56%,
-      rgba(17, 19, 24, 0.14) 100%
-    ),
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.34) 0px,
-      rgba(255, 255, 255, 0.34) 1px,
-      rgba(17, 19, 24, 0.08) 1px,
-      rgba(17, 19, 24, 0.08) 2px
-    );
+    radial-gradient(circle at 26% 32%, rgba(232, 146, 166, 0.72) 0%, rgba(232, 146, 166, 0) 58%),
+    radial-gradient(circle at 82% 78%, rgba(138, 178, 149, 0.52) 0%, rgba(138, 178, 149, 0) 56%),
+    linear-gradient(135deg, #fcf4f2 0%, #f5ede8 55%, #e9ece4 100%);
 }
 
-.surface-swatch[data-surface="brushed-titanium"] {
-  background-color: #2b2f36;
+.surface-swatch[data-surface="autumn-ember"] {
+  background-color: #2a1d16;
   background-image:
+    radial-gradient(circle at 78% 26%, rgba(224, 130, 58, 0.62) 0%, rgba(224, 130, 58, 0) 60%),
     linear-gradient(
-      115deg,
-      rgba(255, 255, 255, 0.04) 0%,
-      rgba(255, 255, 255, 0.24) 40%,
-      rgba(255, 255, 255, 0.02) 58%,
-      rgba(0, 0, 0, 0.28) 100%
+      125deg,
+      rgba(214, 114, 46, 0.36) 0%,
+      rgba(42, 29, 22, 0.1) 46%,
+      rgba(180, 78, 34, 0.42) 100%
     ),
-    repeating-linear-gradient(
-      0deg,
-      rgba(255, 255, 255, 0.11) 0px,
-      rgba(255, 255, 255, 0.11) 1px,
-      rgba(0, 0, 0, 0.22) 1px,
-      rgba(0, 0, 0, 0.22) 2px
-    );
+    linear-gradient(180deg, #36241b 0%, #241711 100%);
 }
 
-.surface-swatch[data-surface="warm-sand"] {
-  background-color: #eae2d3;
+.surface-swatch[data-surface="winter-frost"] {
+  background-color: #e2edf6;
   background-image:
+    linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.85) 0%,
+      rgba(255, 255, 255, 0.1) 36%,
+      rgba(130, 182, 226, 0.38) 54%,
+      rgba(255, 255, 255, 0.72) 72%,
+      rgba(164, 204, 236, 0.42) 100%
+    ),
+    linear-gradient(180deg, #eff6fc 0%, #d4e5f4 100%);
+}
+
+.surface-swatch[data-surface="dark-oled"] {
+  background-color: #000000;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(0, 0, 0, 0) 26%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.surface-swatch[data-surface="dark-oled"]::after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #4f8ff7;
+}
+
+.surface-swatch[data-surface="kyoto-obsidian"] {
+  background-color: #10181b;
+  background-image:
+    linear-gradient(0deg, #d8ab54 0px, #d8ab54 2px, transparent 2px),
+    linear-gradient(
+      122deg,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.04) 36%,
+      rgba(0, 0, 0, 0) 38%,
+      rgba(216, 171, 84, 0.22) 100%
+    ),
+    linear-gradient(180deg, #172327 0%, #0d1417 100%);
+}
+
+.surface-swatch[data-surface="warm-oled"] {
+  background-color: #f4ead7;
+  background-image:
+    radial-gradient(circle at 28% 35%, rgba(255, 249, 236, 0.92) 0%, rgba(255, 249, 236, 0) 64%),
+    radial-gradient(circle at 82% 76%, rgba(218, 152, 68, 0.42) 0%, rgba(218, 152, 68, 0) 62%),
+    linear-gradient(135deg, #fcf5e7 0%, #f1e3c8 100%);
+}
+
+.surface-swatch[data-surface="rainy-day"] {
+  background-color: #212b38;
+  background-image:
+    radial-gradient(circle at 24% 34%, rgba(164, 202, 240, 0.65) 0px, rgba(164, 202, 240, 0) 2px),
+    radial-gradient(circle at 62% 62%, rgba(164, 202, 240, 0.55) 0px, rgba(164, 202, 240, 0) 2px),
+    radial-gradient(circle at 80% 28%, rgba(188, 218, 248, 0.5) 0px, rgba(188, 218, 248, 0) 1.5px),
     repeating-linear-gradient(
-      0deg,
-      rgba(120, 95, 65, 0.08) 0px,
-      rgba(120, 95, 65, 0.08) 1px,
+      112deg,
+      rgba(164, 202, 240, 0.16) 0px,
+      rgba(164, 202, 240, 0.16) 1px,
       transparent 1px,
-      transparent 3px
+      transparent 4px
     ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 252, 245, 0.45) 0px,
-      rgba(255, 252, 245, 0.45) 1px,
-      rgba(120, 95, 65, 0.09) 1px,
-      rgba(120, 95, 65, 0.09) 3px
-    );
+    linear-gradient(180deg, #2a3747 0%, #1a232e 100%);
 }
 
 /* Curated 6-Preset Bar Style Grid */
@@ -1110,9 +1148,19 @@ kbd {
 
 @media (max-width: 460px) {
   .studio-theme-grid,
-  .surface-track,
   .try-presets {
     grid-template-columns: 1fr;
+  }
+
+  .surface-track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .surface-pill {
+    padding: 8px 9px;
+    gap: 7px;
+    font-size: 12px;
   }
 }
 

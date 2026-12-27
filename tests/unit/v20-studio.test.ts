@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  BROWSER_THEME_PRESET_MAP,
+  BROWSER_THEME_PRESETS,
   CUSTOM_PRESET_VISUAL_KEYS,
   DEFAULT_SETTINGS,
   extractVisualStylePatch,
@@ -14,18 +16,22 @@ import {
 } from "../../src/shared/defaults";
 import {
   applyStudioThemeToDocument,
+  deriveSurfaceThemeTokens,
   folderIconShapes,
   resolveEffectiveSurfaceTokens,
   resolveStudioTheme,
 } from "../../src/shared/dom";
 import type {
   BarBorderStyle,
+  BrowserThemePresetId,
   FolderIconStyle,
   FontWeightMode,
   MenuItemDensity,
   ResolvedStudioTheme,
   Settings,
   StudioThemeMode,
+  SurfaceTexture,
+  ThemePresetCategory,
 } from "../../src/shared/types";
 import { HoverBarWasmEngine, type IndexableBookmark } from "../../src/shared/wasm-client";
 
@@ -65,6 +71,7 @@ describe("v2.0 DEFAULT_SETTINGS & storage.sync budget", () => {
     expect(DEFAULT_SETTINGS.barBorderStyle).toBe("subtle");
     expect(DEFAULT_SETTINGS.barBorderWidthPx).toBe(1);
     expect(DEFAULT_SETTINGS.barBorderCustomHex).toBe("");
+    expect(DEFAULT_SETTINGS.showBarBottomOutline).toBe(false);
     expect(DEFAULT_SETTINGS.floatingOffsetYPx).toBe(8);
     expect(DEFAULT_SETTINGS.shadowIntensityPct).toBe(100);
     expect(DEFAULT_SETTINGS.tooltipDelayMs).toBe(400);
@@ -682,6 +689,205 @@ describe("v2.0 HoverBarWasmEngine re-init regression guard", () => {
       expect(cjkAfter).toEqual(cjkBefore);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface textures", () => {
+  const NEW_THEME_IDS: readonly BrowserThemePresetId[] = [
+    "spring-blossom",
+    "summer-solstice",
+    "autumn-ember",
+    "winter-frost",
+    "dark-brushed-metal",
+    "dark-oled",
+    "kyoto-obsidian",
+    "daylight-brushed-metal",
+    "warm-oled",
+    "botanical-porcelain",
+    "rainy-day",
+    "sunny-day",
+  ];
+
+  const NEW_SURFACE_TEXTURES: readonly SurfaceTexture[] = [
+    "lacquer",
+    "seasonal-spring",
+    "seasonal-summer",
+    "seasonal-fall",
+    "seasonal-winter",
+    "rain-glass",
+    "sunlit",
+  ];
+
+  it("defaults showBarBottomOutline to false, includes it in CUSTOM_PRESET_VISUAL_KEYS, and keeps DEFAULT_SETTINGS under 2400 chars", () => {
+    expect(DEFAULT_SETTINGS.showBarBottomOutline).toBe(false);
+    expect(CUSTOM_PRESET_VISUAL_KEYS).toContain("showBarBottomOutline");
+
+    const extracted = extractVisualStylePatch({
+      ...DEFAULT_SETTINGS,
+      showBarBottomOutline: true,
+    });
+    expect(extracted.showBarBottomOutline).toBe(true);
+
+    const serialized = JSON.stringify(DEFAULT_SETTINGS);
+    expect(serialized.length).toBeLessThan(2400);
+  });
+
+  it("validates showBarBottomOutline strictly in sanitizeSettings() and sanitizeCustomPreset() and rejects prototype pollution", () => {
+    expect(sanitizeSettings({ showBarBottomOutline: true }).showBarBottomOutline).toBe(true);
+    expect(sanitizeSettings({ showBarBottomOutline: false }).showBarBottomOutline).toBe(false);
+
+    const nonBooleans: unknown[] = ["true", "false", 1, 0, null, undefined, {}, [], Number.NaN];
+    for (const invalid of nonBooleans) {
+      expect(sanitizeSettings({ showBarBottomOutline: invalid }).showBarBottomOutline).toBe(false);
+    }
+
+    // Prototype pollution JSON payload must not flip showBarBottomOutline
+    const pollutedJson = JSON.parse(
+      '{"__proto__":{"showBarBottomOutline":true},"constructor":{"prototype":{"showBarBottomOutline":true}},"prototype":{"showBarBottomOutline":true}}',
+    ) as Record<string, unknown>;
+    expect(sanitizeSettings(pollutedJson).showBarBottomOutline).toBe(false);
+    expect(({} as Record<string, unknown>).showBarBottomOutline).toBeUndefined();
+
+    // Inherited prototype property must be ignored (Object.hasOwn guard)
+    const inherited = Object.create({ showBarBottomOutline: true }) as Record<string, unknown>;
+    expect(sanitizeSettings(inherited).showBarBottomOutline).toBe(false);
+
+    // Custom preset sanitization preserves valid boolean and sanitizes invalid non-boolean
+    const validPreset = sanitizeCustomPreset({
+      id: "outline-on",
+      name: "Outline On",
+      patch: {
+        showBarBottomOutline: true,
+        themePresetId: "kyoto-obsidian",
+        surfaceTexture: "lacquer",
+      },
+    });
+    expect(validPreset?.patch).toEqual({
+      showBarBottomOutline: true,
+      themePresetId: "kyoto-obsidian",
+      surfaceTexture: "lacquer",
+    });
+
+    const invalidPreset = sanitizeCustomPreset({
+      id: "outline-bad",
+      name: "Outline Bad",
+      patch: { showBarBottomOutline: "true" },
+    });
+    expect(invalidPreset?.patch).toEqual({ showBarBottomOutline: false });
+  });
+
+  it("accepts all 12 new BrowserThemePresetId values and all 7 new SurfaceTexture values in sanitizeSettings()", () => {
+    expect(NEW_THEME_IDS).toHaveLength(12);
+    for (const themePresetId of NEW_THEME_IDS) {
+      expect(sanitizeSettings({ themePresetId }).themePresetId).toBe(themePresetId);
+    }
+    expect(sanitizeSettings({ themePresetId: "unknown-theme-id" }).themePresetId).toBe(
+      DEFAULT_SETTINGS.themePresetId,
+    );
+    expect(sanitizeSettings({ themePresetId: 123 }).themePresetId).toBe(
+      DEFAULT_SETTINGS.themePresetId,
+    );
+
+    expect(NEW_SURFACE_TEXTURES).toHaveLength(7);
+    for (const surfaceTexture of NEW_SURFACE_TEXTURES) {
+      expect(sanitizeSettings({ surfaceTexture }).surfaceTexture).toBe(surfaceTexture);
+    }
+    expect(sanitizeSettings({ surfaceTexture: "unknown-texture" }).surfaceTexture).toBe(
+      DEFAULT_SETTINGS.surfaceTexture,
+    );
+    expect(sanitizeSettings({ surfaceTexture: null }).surfaceTexture).toBe(
+      DEFAULT_SETTINGS.surfaceTexture,
+    );
+  });
+
+  it("contains all 22 themes in BROWSER_THEME_PRESETS with exact category counts and IDs", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(22);
+    expect(BROWSER_THEME_PRESET_MAP.size).toBe(22);
+
+    const byCategory = (cat: ThemePresetCategory) =>
+      BROWSER_THEME_PRESETS.filter((preset) => preset.category === cat);
+
+    const seasons = byCategory("seasons");
+    const dark = byCategory("dark");
+    const daylight = byCategory("daylight");
+    const weather = byCategory("weather");
+    const classic = byCategory("classic");
+
+    expect(seasons).toHaveLength(4);
+    expect(seasons.map((p) => p.id)).toEqual([
+      "spring-blossom",
+      "summer-solstice",
+      "autumn-ember",
+      "winter-frost",
+    ]);
+
+    expect(dark).toHaveLength(3);
+    expect(dark.map((p) => p.id)).toEqual(["dark-brushed-metal", "dark-oled", "kyoto-obsidian"]);
+    for (const preset of dark) {
+      expect(preset.isDark).toBe(true);
+    }
+
+    expect(daylight).toHaveLength(3);
+    expect(daylight.map((p) => p.id)).toEqual([
+      "daylight-brushed-metal",
+      "warm-oled",
+      "botanical-porcelain",
+    ]);
+    for (const preset of daylight) {
+      expect(preset.isDark).toBe(false);
+    }
+
+    expect(weather).toHaveLength(2);
+    expect(weather.map((p) => p.id)).toEqual(["rainy-day", "sunny-day"]);
+
+    expect(classic).toHaveLength(10);
+
+    // Every preset must be retrievable by ID and have valid hex colors & texture
+    for (const preset of BROWSER_THEME_PRESETS) {
+      expect(BROWSER_THEME_PRESET_MAP.get(preset.id)).toBe(preset);
+      expect(preset.barHex).toMatch(/^#[0-9a-f]{6}$/);
+      expect(preset.menuHex).toMatch(/^#[0-9a-f]{6}$/);
+      expect(sanitizeSettings({ surfaceTexture: preset.surfaceTexture }).surfaceTexture).toBe(
+        preset.surfaceTexture,
+      );
+      expect(sanitizeSettings({ accentPreset: preset.suggestedAccent }).accentPreset).toBe(
+        preset.suggestedAccent,
+      );
+    }
+  });
+
+  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 22 themes", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(22);
+
+    for (const preset of BROWSER_THEME_PRESETS) {
+      const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+
+      expect(tokens.isDark, `${preset.id} isDark polarity`).toBe(preset.isDark);
+      expect(tokens.barTextContrast, `${preset.id} barTextContrast`).toBeGreaterThanOrEqual(4.5);
+      expect(tokens.barMutedContrast, `${preset.id} barMutedContrast`).toBeGreaterThanOrEqual(4.5);
+      expect(tokens.menuTextContrast, `${preset.id} menuTextContrast`).toBeGreaterThanOrEqual(4.5);
+      expect(tokens.menuMutedContrast, `${preset.id} menuMutedContrast`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+
+      // Also verify resolveEffectiveSurfaceTokens() resolves every preset identically
+      const effective = resolveEffectiveSurfaceTokens(
+        {
+          ...DEFAULT_SETTINGS,
+          themeSurfaceMode: "preset",
+          themePresetId: preset.id,
+        },
+        null,
+        !preset.isDark,
+      );
+      expect(effective, `${preset.id} effective tokens`).not.toBeNull();
+      expect(effective?.isDark).toBe(preset.isDark);
+      expect(effective?.barBg).toBe(preset.barHex);
+      expect(effective?.barTextContrast).toBeGreaterThanOrEqual(4.5);
+      expect(effective?.barMutedContrast).toBeGreaterThanOrEqual(4.5);
+      expect(effective?.menuTextContrast).toBeGreaterThanOrEqual(4.5);
+      expect(effective?.menuMutedContrast).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

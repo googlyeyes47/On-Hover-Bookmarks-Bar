@@ -824,3 +824,346 @@ test("v2.0 Test 5: Bar Border Style (none/subtle/accent/custom) and Border Thick
     server.close();
   }
 });
+
+test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filters, 4 representative new themes, popup Quick Themes, and strict-CSP live Hover Bar", async () => {
+  const { server, baseUrl } = await startStrictCspServer();
+  const harness = await launchExtension();
+  try {
+    // Seed bookmarks so the live bar renders items cleanly on the strict-CSP page
+    await harness.sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Seasonal Bookmark",
+        url: "https://example.com/",
+      });
+      const folder = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Weather Folder",
+      });
+      await chrome.bookmarks.create({
+        parentId: folder.id,
+        title: "Forecast Docs",
+        url: "https://example.org/",
+      });
+    });
+
+    const optionsPage = await harness.context.newPage();
+    const optionsLog = trackPageErrors(optionsPage);
+    await optionsPage.goto(`chrome-extension://${harness.extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    const ensureCheckboxTabActive = async (page: Page, id: string): Promise<void> => {
+      const selector = `#${id}`;
+      const direct = page.locator(selector).first();
+      const label = page.locator(`label[for="${id}"], label:has(${selector})`).first();
+      const isControlShown = async () =>
+        (await direct.isVisible()) || ((await label.count()) > 0 && (await label.isVisible()));
+      if (await isControlShown()) return;
+      const tabs = page.locator('.tab-list[role="tablist"] [role="tab"]');
+      const tabCount = await tabs.count();
+      for (let i = 0; i < tabCount; i++) {
+        await tabs.nth(i).click();
+        if (await isControlShown()) return;
+      }
+    };
+
+    const setBottomOutlineToggle = async (page: Page, checked: boolean): Promise<void> => {
+      await ensureCheckboxTabActive(page, "hb-bottom-outline-toggle");
+      const toggle = page.locator("#hb-bottom-outline-toggle");
+      await expect(toggle).toBeAttached();
+      if ((await toggle.isChecked()) !== checked) {
+        if (await toggle.isVisible()) {
+          await toggle.click();
+        } else {
+          const label = page
+            .locator('label[for="hb-bottom-outline-toggle"], label:has(#hb-bottom-outline-toggle)')
+            .first();
+          await expect(label).toBeVisible();
+          await label.click();
+        }
+      }
+      if (checked) {
+        await expect(toggle).toBeChecked();
+      } else {
+        await expect(toggle).not.toBeChecked();
+      }
+    };
+
+    // 1. Confirm Bottom Edge Outline toggle is unchecked by default (showBarBottomOutline === false)
+    await ensureCheckboxTabActive(optionsPage, "hb-bottom-outline-toggle");
+    const outlineToggle = optionsPage.locator("#hb-bottom-outline-toggle");
+    await expect(outlineToggle).toBeAttached();
+    await expect(outlineToggle).not.toBeChecked();
+    expect((await getSettingsFromExtPage(optionsPage)).showBarBottomOutline).toBe(false);
+
+    // Toggle ON and verify persistence via GET_SETTINGS + reload
+    await setBottomOutlineToggle(optionsPage, true);
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).showBarBottomOutline)
+      .toBe(true);
+
+    await optionsPage.reload({ waitUntil: "networkidle" });
+    await ensureCheckboxTabActive(optionsPage, "hb-bottom-outline-toggle");
+    await expect(optionsPage.locator("#hb-bottom-outline-toggle")).toBeChecked();
+    expect((await getSettingsFromExtPage(optionsPage)).showBarBottomOutline).toBe(true);
+
+    // Toggle back OFF and verify persistence via GET_SETTINGS
+    await setBottomOutlineToggle(optionsPage, false);
+    await expect
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).showBarBottomOutline)
+      .toBe(false);
+
+    // 2. Exercise theme category filters and verify exact visible chip counts
+    await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-theme-cat-filter="seasons"]');
+    const allFilterCategories = [
+      "all",
+      "seasons",
+      "dark",
+      "daylight",
+      "weather",
+      "classic",
+    ] as const;
+    for (const cat of allFilterCategories) {
+      await expect(optionsPage.locator(`[data-theme-cat-filter="${cat}"]`)).toBeVisible();
+    }
+
+    // "all" shows all 22 themes, "classic" shows 10 themes
+    await optionsPage.locator('[data-theme-cat-filter="all"]').click();
+    await expect(optionsPage.locator("[data-theme-id]:visible")).toHaveCount(22);
+
+    await optionsPage.locator('[data-theme-cat-filter="classic"]').click();
+    await expect(optionsPage.locator("[data-theme-id]:visible")).toHaveCount(10);
+    await expect(
+      optionsPage.locator('[data-theme-id][data-theme-category="classic"]:visible'),
+    ).toHaveCount(10);
+
+    // 3. Exercise seasons (4), dark (3), daylight (3), weather (2) filters & click representative themes
+    const categoryAudit = [
+      {
+        category: "seasons",
+        expectedCount: 4,
+        expectedIds: ["spring-blossom", "summer-solstice", "autumn-ember", "winter-frost"],
+        pickId: "spring-blossom",
+        expectedTexture: "seasonal-spring",
+        expectedAccent: "rose",
+      },
+      {
+        category: "dark",
+        expectedCount: 3,
+        expectedIds: ["dark-brushed-metal", "dark-oled", "kyoto-obsidian"],
+        pickId: "kyoto-obsidian",
+        expectedTexture: "lacquer",
+        expectedAccent: "amber",
+      },
+      {
+        category: "daylight",
+        expectedCount: 3,
+        expectedIds: ["daylight-brushed-metal", "warm-oled", "botanical-porcelain"],
+        pickId: "warm-oled",
+        expectedTexture: "smooth",
+        expectedAccent: "amber",
+      },
+      {
+        category: "weather",
+        expectedCount: 2,
+        expectedIds: ["rainy-day", "sunny-day"],
+        pickId: "rainy-day",
+        expectedTexture: "rain-glass",
+        expectedAccent: "blue",
+      },
+    ] as const;
+
+    for (const step of categoryAudit) {
+      await optionsPage.locator(`[data-theme-cat-filter="${step.category}"]`).click();
+      await expect(optionsPage.locator("[data-theme-id]:visible")).toHaveCount(step.expectedCount);
+      await expect(
+        optionsPage.locator(`[data-theme-id][data-theme-category="${step.category}"]:visible`),
+      ).toHaveCount(step.expectedCount);
+
+      for (const id of step.expectedIds) {
+        await expect(optionsPage.locator(`[data-theme-id="${id}"]`)).toBeVisible();
+      }
+
+      await optionsPage.locator(`[data-theme-id="${step.pickId}"]`).click();
+      await expect
+        .poll(async () => {
+          const s = await getSettingsFromExtPage(optionsPage);
+          return {
+            themeSurfaceMode: s.themeSurfaceMode,
+            themePresetId: s.themePresetId,
+            surfaceTexture: s.surfaceTexture,
+            accentPreset: s.accentPreset,
+          };
+        })
+        .toEqual({
+          themeSurfaceMode: "preset",
+          themePresetId: step.pickId,
+          surfaceTexture: step.expectedTexture,
+          accentPreset: step.expectedAccent,
+        });
+    }
+
+    // 4. Open popup.html and verify #hb-pop-quick-themes displays .pop-theme-chip reflecting active theme
+    const popupPage = await harness.context.newPage();
+    const popupLog = trackPageErrors(popupPage);
+    await popupPage.goto(`chrome-extension://${harness.extId}/popup.html`, {
+      waitUntil: "networkidle",
+    });
+
+    const quickThemes = popupPage.locator("#hb-pop-quick-themes");
+    if (!(await quickThemes.isVisible())) {
+      const drawerToggle = popupPage.locator('[aria-controls="hb-pop-style-drawer"]').first();
+      if ((await drawerToggle.count()) > 0 && (await drawerToggle.isVisible())) {
+        await drawerToggle.click();
+      }
+    }
+    await expect(quickThemes).toBeVisible();
+
+    const popThemeChips = popupPage.locator(
+      "#hb-pop-quick-themes .pop-theme-chip[data-pop-theme-id]",
+    );
+    expect(await popThemeChips.count()).toBeGreaterThanOrEqual(4);
+
+    const rainyChip = popupPage.locator(
+      '#hb-pop-quick-themes .pop-theme-chip[data-pop-theme-id="rainy-day"]',
+    );
+    await expect(rainyChip).toBeVisible();
+
+    const isChipMarkedActive = async (locator: ReturnType<Page["locator"]>): Promise<boolean> => {
+      return locator.evaluate((el) => {
+        return (
+          el.getAttribute("aria-pressed") === "true" ||
+          el.getAttribute("aria-current") === "true" ||
+          el.getAttribute("aria-selected") === "true" ||
+          el.classList.contains("active") ||
+          el.classList.contains("is-active") ||
+          el.classList.contains("selected") ||
+          el.getAttribute("data-active") === "true"
+        );
+      });
+    };
+
+    expect(await isChipMarkedActive(rainyChip)).toBe(true);
+    const otherChip = popupPage
+      .locator('#hb-pop-quick-themes .pop-theme-chip:not([data-pop-theme-id="rainy-day"])')
+      .first();
+    await expect(otherChip).toBeVisible();
+    expect(await isChipMarkedActive(otherChip)).toBe(false);
+
+    // 5. Open strict-CSP page and verify live Hover Bar closed Shadow DOM state, 0 CSP violations, 0 errors
+    const page = await harness.context.newPage();
+    const { pageErrors, consoleErrors } = trackPageErrors(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __cspViolations: string[] };
+      w.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => {
+        w.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+    });
+
+    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(200);
+
+    await page.mouse.move(300, 2);
+    await expect(page.locator("hoverbar-root")).toHaveCount(1, { timeout: 5_000 });
+    await page.waitForTimeout(220);
+
+    const isShadowClosed = await page.evaluate(() => {
+      const host = document.querySelector("hoverbar-root");
+      return Boolean(host) && host?.shadowRoot === null;
+    });
+    expect(isShadowClosed).toBe(true);
+
+    const cdp = await harness.context.newCDPSession(page);
+    const readClosedShadowState = async () => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let shadowBackendId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          shadowBackendId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!shadowBackendId) throw new Error("hoverbar-root closed shadowRoot not found");
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: shadowBackendId });
+      const evalRes = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const root = this.querySelector(".hb-root");
+          const bar = this.querySelector(".hb-bar");
+          const rect = bar ? bar.getBoundingClientRect() : null;
+          return {
+            barOpen: bar?.dataset.open === "true",
+            barWidth: rect ? Math.round(rect.width) : 0,
+            barHeight: rect ? Math.round(rect.height) : 0,
+            itemCount: this.querySelectorAll(".hb-items .hb-item").length,
+            bottomOutline: root?.dataset.bottomOutline ?? null,
+            texture: root?.dataset.texture ?? null,
+          };
+        }`,
+      });
+      return evalRes.result.value as {
+        barOpen: boolean;
+        barWidth: number;
+        barHeight: number;
+        itemCount: number;
+        bottomOutline: string | null;
+        texture: string | null;
+      };
+    };
+
+    const initialShadow = await readClosedShadowState();
+    expect(initialShadow.barOpen).toBe(true);
+    expect(initialShadow.barWidth).toBeGreaterThan(100);
+    expect(initialShadow.barHeight).toBeGreaterThan(20);
+    expect(initialShadow.itemCount).toBeGreaterThanOrEqual(2);
+    expect(initialShadow.bottomOutline).toBe("false");
+    expect(initialShadow.texture).toBe("rain-glass");
+
+    // Confirm live update to data-bottom-outline="true" and back to "false"
+    await popupPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { showBarBottomOutline: true },
+      });
+    });
+    await expect.poll(async () => (await readClosedShadowState()).bottomOutline).toBe("true");
+
+    await popupPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { showBarBottomOutline: false },
+      });
+    });
+    await expect.poll(async () => (await readClosedShadowState()).bottomOutline).toBe("false");
+
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(optionsLog.pageErrors).toEqual([]);
+    expect(optionsLog.consoleErrors).toEqual([]);
+    expect(popupLog.pageErrors).toEqual([]);
+    expect(popupLog.consoleErrors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+    server.close();
+  }
+});

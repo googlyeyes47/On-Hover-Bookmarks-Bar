@@ -172,7 +172,7 @@ body {
 }
 
 /* ============================================================================
-   3-Zone Editorial Settings Studio Shell
+   3-Zone Editorial Settings Shell
    252px Sticky Left Rail · minmax(0, 720px) Inspector Canvas · 410px Live Stage
    ============================================================================ */
 .app-shell {
@@ -3373,11 +3373,61 @@ mark.hb-match {
 }
 
 /* ============================================================================
-   v1.4 Browser Theme Matching Studio (10 Swatches + Eyedropper & Custom Panel)
+   Hover Bar Theme Gallery (22 Categorized Themes + 12 Procedural Surfaces)
    ============================================================================ */
+.theme-cat-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.theme-cat-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.theme-cat-filter-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.theme-cat-filter-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.theme-cat-filter-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.theme-cat-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 .theme-swatch-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 9px;
 }
 
@@ -3402,6 +3452,10 @@ mark.hb-match {
     box-shadow 140ms ease,
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 130ms ease;
+}
+
+.theme-chip[hidden] {
+  display: none;
 }
 
 .theme-chip:hover {
@@ -3458,10 +3512,10 @@ mark.hb-match {
   transform: scale(1);
 }
 
-/* Pure-CSS Procedural Material Preview Swatch (CSP-safe gradients only) */
+/* Pure-CSS Procedural Material & Atmospheric Preview Swatch (CSP-safe gradients only) */
 .theme-chip-preview {
   position: relative;
-  height: 36px;
+  height: 42px;
   border-radius: 7px;
   overflow: hidden;
   border: 1px solid rgba(15, 23, 42, 0.14);
@@ -3470,7 +3524,7 @@ mark.hb-match {
 }
 
 .theme-chip[data-dark="true"] .theme-chip-preview {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.16);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
@@ -3579,13 +3633,132 @@ mark.hb-match {
     );
 }
 
+.theme-chip-preview[data-texture="lacquer"] {
+  background-image:
+    linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.06) 28%,
+      rgba(255, 255, 255, 0) 46%,
+      rgba(212, 165, 76, 0.22) 72%,
+      rgba(212, 165, 76, 0.06) 86%,
+      rgba(0, 0, 0, 0.28) 100%
+    ),
+    linear-gradient(180deg, rgba(255, 232, 186, 0.14) 0%, transparent 38%, rgba(0, 0, 0, 0.26) 100%);
+}
+
+.theme-chip-preview[data-texture="seasonal-spring"] {
+  background-image:
+    radial-gradient(ellipse 52% 68% at 18% 22%, rgba(235, 134, 162, 0.34), transparent 72%),
+    radial-gradient(ellipse 46% 62% at 76% 78%, rgba(128, 184, 152, 0.3), transparent 74%),
+    radial-gradient(circle at 52% 30%, rgba(255, 245, 240, 0.42), transparent 58%),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(244, 185, 198, 0.1) 52%,
+      rgba(164, 206, 178, 0.14) 100%
+    );
+}
+
+.theme-chip-preview[data-texture="seasonal-summer"] {
+  background-image:
+    radial-gradient(ellipse 56% 78% at 16% 18%, rgba(255, 214, 122, 0.44), transparent 70%),
+    radial-gradient(ellipse 48% 64% at 84% 82%, rgba(214, 154, 72, 0.22), transparent 72%),
+    repeating-linear-gradient(
+      168deg,
+      rgba(255, 255, 255, 0.16) 0px,
+      rgba(255, 255, 255, 0.16) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    linear-gradient(180deg, rgba(255, 250, 235, 0.28) 0%, rgba(188, 146, 86, 0.08) 100%);
+}
+
+.theme-chip-preview[data-texture="seasonal-fall"] {
+  background-image:
+    radial-gradient(ellipse 58% 72% at 22% 24%, rgba(218, 114, 48, 0.38), transparent 72%),
+    radial-gradient(ellipse 48% 66% at 80% 76%, rgba(168, 72, 34, 0.28), transparent 74%),
+    repeating-linear-gradient(
+      125deg,
+      rgba(255, 190, 128, 0.07) 0px,
+      rgba(255, 190, 128, 0.07) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(180deg, rgba(255, 186, 120, 0.08) 0%, rgba(0, 0, 0, 0.24) 100%);
+}
+
+.theme-chip-preview[data-texture="seasonal-winter"] {
+  background-image:
+    radial-gradient(ellipse 52% 70% at 24% 20%, rgba(255, 255, 255, 0.56), transparent 68%),
+    radial-gradient(ellipse 54% 68% at 80% 76%, rgba(120, 180, 232, 0.28), transparent 72%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(130, 178, 218, 0.11) 0px,
+      rgba(130, 178, 218, 0.11) 1px,
+      transparent 1px,
+      transparent 9px
+    );
+}
+
+.theme-chip-preview[data-texture="rain-glass"] {
+  background-image:
+    radial-gradient(circle at 26% 36%, rgba(168, 210, 250, 0.24) 0px, transparent 5px),
+    radial-gradient(circle at 58% 24%, rgba(188, 222, 255, 0.22) 0px, transparent 4px),
+    radial-gradient(circle at 74% 60%, rgba(148, 198, 245, 0.2) 0px, transparent 5px),
+    repeating-linear-gradient(
+      112deg,
+      rgba(182, 216, 252, 0.13) 0px,
+      rgba(182, 216, 252, 0.13) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(154, 196, 238, 0.14) 0%,
+      rgba(44, 70, 102, 0.08) 55%,
+      rgba(12, 20, 32, 0.26) 100%
+    );
+}
+
+.theme-chip-preview[data-texture="sunlit"] {
+  background-image:
+    radial-gradient(ellipse 62% 84% at 14% 12%, rgba(255, 224, 118, 0.54), transparent 68%),
+    radial-gradient(ellipse 56% 74% at 88% 26%, rgba(146, 206, 252, 0.34), transparent 72%),
+    linear-gradient(
+      122deg,
+      rgba(255, 246, 204, 0.32) 0%,
+      rgba(255, 255, 255, 0.14) 48%,
+      rgba(166, 214, 250, 0.18) 100%
+    );
+}
+
 .theme-chip-dots {
   position: absolute;
-  top: 6px;
+  top: 7px;
   left: 6px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+.theme-chip-accent-pill {
+  width: 12px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--chip-accent, var(--accent));
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.14);
+}
+
+.theme-chip[data-dark="true"] .theme-chip-accent-pill {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 
 .theme-chip-dot {
@@ -3613,9 +3786,9 @@ mark.hb-match {
 .theme-chip-menu-lip {
   position: absolute;
   right: 5px;
-  bottom: 4px;
-  width: 22px;
-  height: 10px;
+  bottom: 5px;
+  width: 24px;
+  height: 11px;
   border-radius: 3px;
   background: var(--chip-menu, #ffffff);
   border: 1px solid rgba(15, 23, 42, 0.16);
@@ -3627,18 +3800,106 @@ mark.hb-match {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42);
 }
 
+.theme-chip-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+
 .theme-chip-name {
   font-size: 11.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1.25;
   color: var(--text);
+  min-width: 0;
+}
+
+.theme-chip-cat-badge {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-well);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+}
+
+.theme-chip[aria-checked="true"] .theme-chip-cat-badge {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .theme-chip-tag {
   font-size: 10.5px;
   color: var(--muted);
   line-height: 1.25;
+}
+
+/* Grouped Surface Material Finish Selector (Craft + Atmospheric) */
+.texture-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.texture-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.texture-group-label {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.texture-pill-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.texture-pill {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.texture-pill:hover {
+  border-color: var(--border-strong);
+}
+
+.texture-pill[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+.texture-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Custom Theme, Eyedropper & Chrome Manifest Importer Panel */
@@ -4590,6 +4851,8 @@ kbd {
 :root[data-motion="off"] .studio-drawer-body,
 :root[data-motion="off"] .studio-drawer-chevron,
 :root[data-motion="off"] .studio-theme-swatch,
+:root[data-motion="off"] .theme-cat-filter-btn,
+:root[data-motion="off"] .texture-pill,
 :root[data-motion="off"] .telemetry-budget-fill,
 :root[data-motion="off"] .status-action-btn {
   transition: none;
@@ -4609,8 +4872,10 @@ kbd {
   .preset-card,
   .preset-card::before,
   .preset-check,
+  .theme-cat-filter-btn,
   .theme-chip,
   .theme-chip-check,
+  .texture-pill,
   .size-preset-chip,
   .accent-swatch,
   .accent-swatch svg,
@@ -4710,7 +4975,10 @@ kbd {
   .preview-omnibox,
   .preview-stage-tag,
   .preset-card,
+  .theme-cat-filter-btn,
   .theme-chip,
+  .theme-chip-cat-badge,
+  .texture-pill,
   .theme-custom-panel,
   .size-preset-chip,
   .studio-theme-bar,
@@ -4812,7 +5080,9 @@ kbd {
   .ext-kbd-recorder[data-recording="true"],
   .ext-icon-choice[aria-checked="true"],
   .preset-card[aria-checked="true"],
+  .theme-cat-filter-btn[aria-pressed="true"],
   .theme-chip[aria-checked="true"],
+  .texture-pill[aria-checked="true"],
   .size-preset-chip[aria-checked="true"],
   .studio-theme-card[aria-checked="true"],
   .folder-style-card[aria-checked="true"],
@@ -4845,6 +5115,7 @@ kbd {
   .preset-card[aria-checked="true"] .preset-spec,
   .theme-chip[aria-checked="true"] .theme-chip-name,
   .theme-chip[aria-checked="true"] .theme-chip-tag,
+  .theme-chip[aria-checked="true"] .theme-chip-cat-badge,
   .size-preset-chip[aria-checked="true"] .size-preset-name,
   .size-preset-chip[aria-checked="true"] .size-preset-tag,
   .studio-theme-card[aria-checked="true"] .studio-theme-card-tag,

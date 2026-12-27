@@ -1944,6 +1944,7 @@ export class HoverBarUI {
           prev.barBorderWidthPx !== settings.barBorderWidthPx ||
           prev.barBorderCustomHex !== settings.barBorderCustomHex ||
           prev.showHairlineBorder !== settings.showHairlineBorder ||
+          prev.showBarBottomOutline !== settings.showBarBottomOutline ||
           prev.menuItemDensity !== settings.menuItemDensity ||
           prev.menuMaxWidthPx !== settings.menuMaxWidthPx;
         if (menuGeometryChanged) {
@@ -2226,6 +2227,7 @@ export class HoverBarUI {
 
     this.root.dataset.barBorder =
       effectiveBorderWidth === 0 ? "none" : this.settings.barBorderStyle;
+    this.root.dataset.bottomOutline = this.settings.showBarBottomOutline ? "true" : "false";
 
     this.root.style.setProperty("--hb-blur", `${this.settings.glassBlurPx}px`);
     this.root.style.setProperty("--hb-bg-alpha", String(bgAlpha));

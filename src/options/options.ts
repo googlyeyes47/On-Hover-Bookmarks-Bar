@@ -79,6 +79,8 @@ import type {
   SettingsWithZoom,
   SiteRuleMode,
   StudioThemeMode,
+  SurfaceTexture,
+  ThemePresetCategory,
   UndoExtensionProfileResult,
 } from "../shared/types";
 import PREVIEW_LAYOUT_CSS from "./preview.shadow.css";
@@ -218,6 +220,7 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "barBorderStyle",
     "barBorderWidthPx",
     "barBorderCustomHex",
+    "showBarBottomOutline",
     "floatingOffsetYPx",
     "cornerRadiusPx",
     "density",
@@ -373,6 +376,52 @@ const TEXTURE_STAGE_LABELS: Record<Settings["surfaceTexture"], string> = {
   "rain-glass": "Rain Glass",
   sunlit: "Sunlit",
 };
+
+type ThemeCategoryFilter = "all" | ThemePresetCategory;
+
+const THEME_CATEGORY_LABELS: Record<ThemePresetCategory, string> = {
+  seasons: "Seasons",
+  dark: "Dark",
+  daylight: "Daylight",
+  weather: "Weather",
+  classic: "Classic",
+};
+
+const THEME_CATEGORY_FILTER_ORDER: readonly ThemeCategoryFilter[] = [
+  "all",
+  "seasons",
+  "dark",
+  "daylight",
+  "weather",
+  "classic",
+];
+
+const ACCENT_PRESET_MAP = new Map<AccentPreset, (typeof ACCENT_PRESET_OPTIONS)[number]>(
+  ACCENT_PRESET_OPTIONS.map((opt) => [opt.id, opt]),
+);
+
+const CRAFT_TEXTURE_OPTIONS: ReadonlyArray<readonly [SurfaceTexture, string]> = [
+  ["smooth", "Smooth"],
+  ["brushed-metal", "Brushed Metal"],
+  ["anodized", "Anodized"],
+  ["carbon", "Carbon"],
+  ["linen", "Linen"],
+  ["lacquer", "Lacquer"],
+];
+
+const ATMOSPHERIC_TEXTURE_OPTIONS: ReadonlyArray<readonly [SurfaceTexture, string]> = [
+  ["seasonal-spring", "Blossom"],
+  ["seasonal-summer", "Solstice"],
+  ["seasonal-fall", "Harvest"],
+  ["seasonal-winter", "Glacier"],
+  ["rain-glass", "Rain Glass"],
+  ["sunlit", "Sunlit"],
+];
+
+const ALL_TEXTURE_OPTIONS: ReadonlyArray<readonly [SurfaceTexture, string]> = [
+  ...CRAFT_TEXTURE_OPTIONS,
+  ...ATMOSPHERIC_TEXTURE_OPTIONS,
+];
 
 const FALLBACK_PREVIEW_ITEMS: readonly BookmarkNode[] = [
   {
@@ -3071,6 +3120,7 @@ function createLivePreview(
     const effectiveBorderW = effectiveBorderStyle === "none" ? 0 : s.barBorderWidthPx;
 
     previewRoot.dataset.barBorder = effectiveBorderStyle;
+    previewRoot.dataset.bottomOutline = s.showBarBottomOutline ? "true" : "false";
     previewRoot.style.setProperty("--hb-blur", `${s.glassBlurPx}px`);
     previewRoot.style.setProperty("--hb-bg-alpha", String(bgAlpha));
     previewRoot.style.setProperty("--hb-menu-alpha", String(menuAlpha));
@@ -4205,6 +4255,7 @@ async function initOptions(): Promise<void> {
     desc: string,
     key: keyof Settings,
     opts?: {
+      inputId?: string;
       keywords?: string;
       isDimmed?: (s: Settings) => boolean;
       dynamicDesc?: (s: Settings) => string;
@@ -4213,7 +4264,7 @@ async function initOptions(): Promise<void> {
       onBeforeChange?: (nextChecked: boolean, checkbox: HTMLInputElement) => boolean;
     },
   ) => {
-    const id = `hb-opt-${++controlCounter}`;
+    const id = opts?.inputId ?? `hb-opt-${++controlCounter}`;
     const checkbox = el("input", {
       id,
       className: "switch",
@@ -4833,15 +4884,18 @@ async function initOptions(): Promise<void> {
   });
   appearancePanel.appendChild(studioThemeCard);
 
-  // 3A-2. Match Browser Theme & Surface Material Card
+  // 3A-2. Hover Bar Themes & Surface Material Card
   const themeMatchCard = el(
     "section",
     { className: "card" },
     el(
       "div",
       { className: "card-head" },
-      el("h2", { text: "Match Browser Theme & Surface Material" }),
-      el("span", { className: "card-sub", text: "Chrome swatches, eyedropper & procedural grain" }),
+      el("h2", { text: "Hover Bar Themes & Surface Material" }),
+      el("span", {
+        className: "card-sub",
+        text: "Seasons, Dark, Daylight, Weather & Chrome swatches",
+      }),
     ),
   );
   registerCard("appearance", themeMatchCard);
@@ -4871,26 +4925,101 @@ async function initOptions(): Promise<void> {
     ),
   );
 
-  // Block 2 — 10 Curated Browser Theme Swatches (2x5 desktop / 2-col <=760px)
+  // Block 2 — Categorized Hover Bar Theme Gallery (22 Themes: Seasons, Dark, Daylight, Weather, Classic)
   const swatchBlockLabelId = `hb-theme-swatches-${++controlCounter}`;
   const swatchBlockLabel = el("span", {
     id: swatchBlockLabelId,
     className: "row-label",
-    text: "Browser Theme Swatches",
+    text: "Hover Bar Theme Gallery",
   });
   const swatchBlockDesc = el("span", {
     className: "row-desc",
-    text: "One-click Chrome & brushed aluminum palettes with paired procedural textures.",
+    text: "One-click palettes pairing bar surfaces, atmospheric textures, dropdowns & accents.",
   });
+
+  let activeThemeCatFilter: ThemeCategoryFilter = "all";
+  const themeCatFilterBtns = new Map<ThemeCategoryFilter, HTMLButtonElement>();
+  const themeCatFilterBar = el("div", {
+    className: "theme-cat-filter-bar",
+    attrs: { role: "toolbar", "aria-label": "Filter themes by category" },
+  });
+
   const themeSwatchGrid = el("div", {
     className: "theme-swatch-grid",
     attrs: { role: "radiogroup", "aria-labelledby": swatchBlockLabelId },
   });
   const themeChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
 
+  const getVisibleThemePresets = () =>
+    activeThemeCatFilter === "all"
+      ? BROWSER_THEME_PRESETS
+      : BROWSER_THEME_PRESETS.filter((p) => p.category === activeThemeCatFilter);
+
+  const syncThemeChipStates = (s: Settings) => {
+    let anyVisibleChecked = false;
+    let firstVisibleBtn: HTMLButtonElement | undefined;
+    for (const swatch of BROWSER_THEME_PRESETS) {
+      const btn = themeChipBtns.get(swatch.id);
+      if (!btn) continue;
+      const isVisible = activeThemeCatFilter === "all" || swatch.category === activeThemeCatFilter;
+      btn.hidden = !isVisible;
+      if (isVisible && !firstVisibleBtn) {
+        firstVisibleBtn = btn;
+      }
+      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === swatch.id;
+      if (checked && isVisible) {
+        anyVisibleChecked = true;
+      }
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked && isVisible ? 0 : -1;
+    }
+    if (!anyVisibleChecked && firstVisibleBtn) {
+      firstVisibleBtn.tabIndex = 0;
+    }
+  };
+
+  const setThemeCategoryFilter = (nextFilter: ThemeCategoryFilter) => {
+    activeThemeCatFilter = nextFilter;
+    for (const [cat, btn] of themeCatFilterBtns) {
+      btn.setAttribute("aria-pressed", cat === nextFilter ? "true" : "false");
+    }
+    syncThemeChipStates(settings);
+  };
+
+  for (const cat of THEME_CATEGORY_FILTER_ORDER) {
+    const count =
+      cat === "all"
+        ? BROWSER_THEME_PRESETS.length
+        : BROWSER_THEME_PRESETS.filter((p) => p.category === cat).length;
+    const labelText = cat === "all" ? "All" : THEME_CATEGORY_LABELS[cat];
+    const filterBtn = el(
+      "button",
+      {
+        className: "theme-cat-filter-btn",
+        type: "button",
+        dataset: { themeCatFilter: cat },
+        attrs: { "aria-pressed": cat === activeThemeCatFilter ? "true" : "false" },
+        on: {
+          click: () => setThemeCategoryFilter(cat),
+        },
+      },
+      `${labelText} `,
+      el("span", { className: "theme-cat-count", text: `(${count})` }),
+    );
+    themeCatFilterBtns.set(cat, filterBtn);
+    themeCatFilterBar.appendChild(filterBtn);
+  }
+
   for (let i = 0; i < BROWSER_THEME_PRESETS.length; i++) {
     const swatch = BROWSER_THEME_PRESETS[i];
     if (!swatch) continue;
+
+    const accentOpt = ACCENT_PRESET_MAP.get(swatch.suggestedAccent);
+    const chipAccentHex = accentOpt
+      ? swatch.isDark
+        ? accentOpt.dark.accent
+        : accentOpt.light.accent
+      : "#1a73e8";
 
     const previewSwatch = el(
       "div",
@@ -4902,7 +5031,7 @@ async function initOptions(): Promise<void> {
       el(
         "span",
         { className: "theme-chip-dots" },
-        el("span", { className: "theme-chip-dot" }),
+        el("span", { className: "theme-chip-accent-pill" }),
         el("span", { className: "theme-chip-dot-wide" }),
         el("span", { className: "theme-chip-dot" }),
       ),
@@ -4916,6 +5045,7 @@ async function initOptions(): Promise<void> {
         type: "button",
         dataset: {
           themeId: swatch.id,
+          themeCategory: swatch.category,
           texture: swatch.surfaceTexture,
           dark: swatch.isDark ? "true" : "false",
         },
@@ -4931,8 +5061,9 @@ async function initOptions(): Promise<void> {
                 themeSurfaceMode: "preset",
                 themePresetId: swatch.id,
                 surfaceTexture: swatch.surfaceTexture,
+                accentPreset: swatch.suggestedAccent,
               },
-              `Matched "${swatch.name}" theme`,
+              `Applied "${swatch.name}" theme`,
             );
           },
         },
@@ -4943,34 +5074,50 @@ async function initOptions(): Promise<void> {
         makeCheckSvg(10),
       ),
       previewSwatch,
-      el("span", { className: "theme-chip-name", text: swatch.name }),
+      el(
+        "span",
+        { className: "theme-chip-head" },
+        el("span", { className: "theme-chip-name", text: swatch.name }),
+        el("span", {
+          className: "theme-chip-cat-badge",
+          dataset: { category: swatch.category },
+          text: THEME_CATEGORY_LABELS[swatch.category],
+        }),
+      ),
       el("span", { className: "theme-chip-tag", text: swatch.tagline }),
     );
     chipBtn.style.setProperty("--chip-bar", swatch.barHex);
     chipBtn.style.setProperty("--chip-menu", swatch.menuHex);
+    chipBtn.style.setProperty("--chip-accent", chipAccentHex);
 
     chipBtn.addEventListener("keydown", (ev) => {
+      const visible = getVisibleThemePresets();
+      if (visible.length === 0) return;
+      const curIdx = visible.findIndex((p) => p.id === swatch.id);
+      if (curIdx < 0) return;
+
       let nextIdx = -1;
       if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
-        nextIdx = (i + 1) % BROWSER_THEME_PRESETS.length;
+        nextIdx = (curIdx + 1) % visible.length;
       } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
-        nextIdx = (i - 1 + BROWSER_THEME_PRESETS.length) % BROWSER_THEME_PRESETS.length;
+        nextIdx = (curIdx - 1 + visible.length) % visible.length;
       } else if (ev.key === "Home") {
         nextIdx = 0;
       } else if (ev.key === "End") {
-        nextIdx = BROWSER_THEME_PRESETS.length - 1;
+        nextIdx = visible.length - 1;
       }
       if (nextIdx >= 0) {
         ev.preventDefault();
-        const nextSwatch = BROWSER_THEME_PRESETS[nextIdx];
+        const nextSwatch = visible[nextIdx];
         if (nextSwatch) {
           void patch(
             {
               themeSurfaceMode: "preset",
               themePresetId: nextSwatch.id,
               surfaceTexture: nextSwatch.surfaceTexture,
+              accentPreset: nextSwatch.suggestedAccent,
             },
-            `Matched "${nextSwatch.name}" theme`,
+            `Applied "${nextSwatch.name}" theme`,
           );
           themeChipBtns.get(nextSwatch.id)?.focus();
         }
@@ -4985,6 +5132,7 @@ async function initOptions(): Promise<void> {
     "div",
     { className: "row row-stack" },
     el("div", { className: "row-info" }, swatchBlockLabel, swatchBlockDesc),
+    themeCatFilterBar,
     themeSwatchGrid,
   );
   searchableRows.push({
@@ -4992,28 +5140,16 @@ async function initOptions(): Promise<void> {
     cardEl: themeMatchCard,
     rowEl: swatchBlockRow,
     labelEl: swatchBlockLabel,
-    originalLabel: "Browser Theme Swatches",
+    originalLabel: "Hover Bar Theme Gallery",
     descEl: swatchBlockDesc,
-    originalDesc: "One-click Chrome & brushed aluminum palettes with paired procedural textures.",
+    originalDesc:
+      "One-click palettes pairing bar surfaces, atmospheric textures, dropdowns & accents.",
     keywords:
-      `browser theme swatches palette ${BROWSER_THEME_PRESETS.map((p) => `${p.name} ${p.tagline} ${p.surfaceTexture}`).join(" ")}`.toLowerCase(),
+      `hover bar theme gallery browser swatches palette seasons dark daylight weather classic ${BROWSER_THEME_PRESETS.map((p) => `${p.name} ${p.tagline} ${p.category} ${p.surfaceTexture} ${p.suggestedAccent}`).join(" ")}`.toLowerCase(),
   });
   syncControlFns.push((s) => {
     swatchBlockRow.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
-    let anyChecked = false;
-    for (const swatch of BROWSER_THEME_PRESETS) {
-      const btn = themeChipBtns.get(swatch.id);
-      if (!btn) continue;
-      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === swatch.id;
-      if (checked) anyChecked = true;
-      btn.setAttribute("aria-checked", checked ? "true" : "false");
-      btn.tabIndex = checked ? 0 : -1;
-    }
-    if (!anyChecked) {
-      const first = BROWSER_THEME_PRESETS[0];
-      const firstBtn = first ? themeChipBtns.get(first.id) : undefined;
-      if (firstBtn) firstBtn.tabIndex = 0;
-    }
+    syncThemeChipStates(s);
   });
   themeMatchCard.appendChild(swatchBlockRow);
 
@@ -5465,32 +5601,130 @@ async function initOptions(): Promise<void> {
   });
   themeMatchCard.appendChild(customBlockRow);
 
-  // Row 4 — Surface Material Texture
-  themeMatchCard.appendChild(
-    makeSegmentedRow(
-      "appearance",
-      themeMatchCard,
-      "Surface Material Texture",
-      "Layer a pure-CSS procedural finish such as brushed aluminum, anodized matte, carbon, or linen.",
-      "surfaceTexture",
-      [
-        ["smooth", "Smooth"],
-        ["brushed-metal", "Brushed Metal"],
-        ["anodized", "Anodized"],
-        ["carbon", "Carbon"],
-        ["linen", "Linen"],
-      ],
-      {
-        keywords:
-          "surface material texture smooth brushed metal aluminum titanium anodized matte carbon fiber linen fabric grain",
-        isDimmed: (s) => s.visualStyle === "high-contrast",
-        dynamicDesc: (s) =>
-          s.visualStyle === "high-contrast"
-            ? "Disabled while High-Contrast visual style is active."
-            : "Layer a pure-CSS procedural finish such as brushed aluminum, anodized matte, carbon, or linen.",
-      },
-    ),
+  // Row 4 — Surface Material Finish (6 Craft + 6 Atmospheric procedural finishes)
+  const textureLabelId = `hb-surface-texture-${++controlCounter}`;
+  const textureLabelEl = el("span", {
+    id: textureLabelId,
+    className: "row-label",
+    text: "Surface Material Finish",
+  });
+  const textureDefaultDesc =
+    "Layer a pure-CSS procedural finish—classic craft materials or seasonal & weather atmospheres.";
+  const textureDescEl = el("span", {
+    className: "row-desc",
+    text:
+      settings.visualStyle === "high-contrast"
+        ? "Disabled while High-Contrast visual style is active."
+        : textureDefaultDesc,
+  });
+
+  const textureRadioGroup = el("div", {
+    className: "texture-groups",
+    attrs: { role: "radiogroup", "aria-labelledby": textureLabelId },
+  });
+  const texturePillBtns = new Map<SurfaceTexture, HTMLButtonElement>();
+
+  const buildTextureGroup = (
+    groupTitle: string,
+    options: ReadonlyArray<readonly [SurfaceTexture, string]>,
+  ) => {
+    const grid = el("div", { className: "texture-pill-grid" });
+    for (const [val, label] of options) {
+      const flatIdx = ALL_TEXTURE_OPTIONS.findIndex((o) => o[0] === val);
+      const selected = settings.surfaceTexture === val;
+      const pillBtn = el("button", {
+        className: "texture-pill",
+        type: "button",
+        text: label,
+        dataset: { textureOption: val },
+        attrs: {
+          role: "radio",
+          "aria-checked": selected ? "true" : "false",
+          tabindex: selected ? "0" : "-1",
+        },
+        on: {
+          click: () => {
+            void patch({ surfaceTexture: val }, `Surface finish: ${label}`);
+          },
+        },
+      });
+      pillBtn.addEventListener("keydown", (ev) => {
+        let nextIdx = -1;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          nextIdx = (flatIdx + 1) % ALL_TEXTURE_OPTIONS.length;
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          nextIdx = (flatIdx - 1 + ALL_TEXTURE_OPTIONS.length) % ALL_TEXTURE_OPTIONS.length;
+        } else if (ev.key === "Home") {
+          nextIdx = 0;
+        } else if (ev.key === "End") {
+          nextIdx = ALL_TEXTURE_OPTIONS.length - 1;
+        }
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          const nextOpt = ALL_TEXTURE_OPTIONS[nextIdx];
+          if (nextOpt) {
+            void patch({ surfaceTexture: nextOpt[0] }, `Surface finish: ${nextOpt[1]}`);
+            texturePillBtns.get(nextOpt[0])?.focus();
+          }
+        }
+      });
+      texturePillBtns.set(val, pillBtn);
+      grid.appendChild(pillBtn);
+    }
+    return el(
+      "div",
+      { className: "texture-group" },
+      el("span", { className: "texture-group-label", text: groupTitle }),
+      grid,
+    );
+  };
+
+  textureRadioGroup.appendChild(buildTextureGroup("Craft Finishes", CRAFT_TEXTURE_OPTIONS));
+  textureRadioGroup.appendChild(
+    buildTextureGroup("Atmospheric Finishes", ATMOSPHERIC_TEXTURE_OPTIONS),
   );
+
+  const textureRow = el(
+    "div",
+    { className: "row row-stack" },
+    el("div", { className: "row-info" }, textureLabelEl, textureDescEl),
+    textureRadioGroup,
+  );
+  const textureSearchEntry: SearchableRow = {
+    panelId: "appearance",
+    cardEl: themeMatchCard,
+    rowEl: textureRow,
+    labelEl: textureLabelEl,
+    originalLabel: "Surface Material Finish",
+    descEl: textureDescEl,
+    originalDesc: textureDescEl.textContent ?? textureDefaultDesc,
+    keywords:
+      "surface material texture finish smooth brushed metal aluminum titanium anodized matte carbon fiber linen fabric lacquer urushi seasonal spring blossom summer solstice fall harvest winter frost glacier rain glass sunlit atmospheric grain",
+  };
+  searchableRows.push(textureSearchEntry);
+  syncControlFns.push((s) => {
+    const isHc = s.visualStyle === "high-contrast";
+    textureRow.dataset.dimmed = isHc ? "true" : "false";
+    let anyChecked = false;
+    for (const [val, btn] of texturePillBtns) {
+      const checked = s.surfaceTexture === val;
+      if (checked) anyChecked = true;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anyChecked) {
+      const firstBtn = texturePillBtns.get("smooth");
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+    const nextDesc = isHc
+      ? "Disabled while High-Contrast visual style is active."
+      : textureDefaultDesc;
+    textureSearchEntry.originalDesc = nextDesc;
+    if (!searchInput.value.trim()) {
+      textureDescEl.textContent = nextDesc;
+    }
+  });
+  themeMatchCard.appendChild(textureRow);
 
   // Row 5 — Match Dropdown Menus & Dialogs
   themeMatchCard.appendChild(
@@ -6320,6 +6554,21 @@ async function initOptions(): Promise<void> {
     }
   });
   accentGlassCard.appendChild(borderColorRow);
+
+  // Bottom Edge Outline toggle (default OFF for a seamless lower bar edge)
+  accentGlassCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      accentGlassCard,
+      "Bottom Edge Outline",
+      "Add a crisp dark bottom bevel outline along the lower edge of the Hover Bar (off by default for a seamless edge).",
+      "showBarBottomOutline",
+      {
+        inputId: "hb-bottom-outline-toggle",
+        keywords: "bottom edge outline bevel dark line lower border seamless bar stroke",
+      },
+    ),
+  );
 
   const depthFineDrawer = makeDisclosureDrawer(
     "Fine-Tune Float Offset, Shadows & Corners",

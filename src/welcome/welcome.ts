@@ -14,6 +14,7 @@ import {
   svgIcon,
 } from "../shared/dom";
 import type {
+  AccentPreset,
   BarLayout,
   BgPushEvent,
   BgRequest,
@@ -43,13 +44,22 @@ interface FolderStyleOption {
   label: string;
 }
 
-type SurfaceQuickId = "auto" | "brushed-chrome" | "brushed-titanium" | "warm-sand";
+type FlagshipThemePresetId =
+  | "spring-blossom"
+  | "autumn-ember"
+  | "winter-frost"
+  | "dark-oled"
+  | "kyoto-obsidian"
+  | "warm-oled"
+  | "rainy-day";
+
+type SurfaceQuickId = "auto" | FlagshipThemePresetId;
 
 interface SurfaceQuickPatch {
   themeSurfaceMode: ThemeSurfaceMode;
   surfaceTexture: SurfaceTexture;
   themePresetId?: BrowserThemePresetId;
-  matchDropdownTheme?: boolean;
+  accentPreset?: AccentPreset;
 }
 
 interface SurfaceQuickOption {
@@ -115,69 +125,52 @@ const FOLDER_STYLE_CHIP_LABELS: Record<FolderIconStyle, string> = {
   minimal: "Minimal Folders",
 };
 
-function surfacePresetTitle(id: BrowserThemePresetId, fallback: string): string {
-  const preset = BROWSER_THEME_PRESET_MAP.get(id);
-  return preset ? `${preset.name} — ${preset.tagline}` : fallback;
+const FLAGSHIP_THEME_PRESET_IDS: readonly FlagshipThemePresetId[] = [
+  "spring-blossom",
+  "autumn-ember",
+  "winter-frost",
+  "dark-oled",
+  "kyoto-obsidian",
+  "warm-oled",
+  "rainy-day",
+];
+
+function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
+  const options: SurfaceQuickOption[] = [
+    {
+      id: "auto",
+      label: "Auto",
+      title: "Auto — Match your browser light or dark theme automatically",
+      patch: {
+        themeSurfaceMode: "auto",
+        surfaceTexture: "smooth",
+      },
+      matches: (settings) => settings.themeSurfaceMode === "auto",
+    },
+  ];
+
+  for (const id of FLAGSHIP_THEME_PRESET_IDS) {
+    const preset = BROWSER_THEME_PRESET_MAP.get(id);
+    if (!preset) continue;
+    options.push({
+      id,
+      label: preset.name,
+      title: `${preset.name} — ${preset.tagline}`,
+      patch: {
+        themeSurfaceMode: "preset",
+        themePresetId: preset.id,
+        surfaceTexture: preset.surfaceTexture,
+        accentPreset: preset.suggestedAccent,
+      },
+      matches: (settings) =>
+        settings.themeSurfaceMode === "preset" && settings.themePresetId === preset.id,
+    });
+  }
+
+  return options;
 }
 
-const SURFACE_QUICK_OPTIONS: readonly SurfaceQuickOption[] = [
-  {
-    id: "auto",
-    label: "Auto",
-    title: "Auto — Match your browser light or dark theme automatically",
-    patch: {
-      themeSurfaceMode: "auto",
-      surfaceTexture: "smooth",
-    },
-    matches: (settings) =>
-      settings.themeSurfaceMode === "auto" && settings.surfaceTexture === "smooth",
-  },
-  {
-    id: "brushed-chrome",
-    label: "Brushed Chrome",
-    title: surfacePresetTitle("brushed-chrome", "Brushed Chrome — Machined silver aluminum"),
-    patch: {
-      themeSurfaceMode: "preset",
-      themePresetId: "brushed-chrome",
-      surfaceTexture: "brushed-metal",
-      matchDropdownTheme: true,
-    },
-    matches: (settings) =>
-      settings.themeSurfaceMode === "preset" &&
-      settings.themePresetId === "brushed-chrome" &&
-      settings.surfaceTexture === "brushed-metal",
-  },
-  {
-    id: "brushed-titanium",
-    label: "Brushed Titanium",
-    title: surfacePresetTitle("brushed-titanium", "Brushed Titanium — Dark gunmetal finish"),
-    patch: {
-      themeSurfaceMode: "preset",
-      themePresetId: "brushed-titanium",
-      surfaceTexture: "brushed-metal",
-      matchDropdownTheme: true,
-    },
-    matches: (settings) =>
-      settings.themeSurfaceMode === "preset" &&
-      settings.themePresetId === "brushed-titanium" &&
-      settings.surfaceTexture === "brushed-metal",
-  },
-  {
-    id: "warm-sand",
-    label: "Warm Sand",
-    title: surfacePresetTitle("warm-sand", "Warm Sand — Woven sunlit linen"),
-    patch: {
-      themeSurfaceMode: "preset",
-      themePresetId: "warm-sand",
-      surfaceTexture: "linen",
-      matchDropdownTheme: true,
-    },
-    matches: (settings) =>
-      settings.themeSurfaceMode === "preset" &&
-      settings.themePresetId === "warm-sand" &&
-      settings.surfaceTexture === "linen",
-  },
-];
+const SURFACE_QUICK_OPTIONS: readonly SurfaceQuickOption[] = buildSurfaceQuickOptions();
 
 const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
 

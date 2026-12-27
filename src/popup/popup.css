@@ -561,6 +561,130 @@ body {
   outline-offset: 1px;
 }
 
+/* Quick Themes Strip (Quick Style Drawer) */
+.drawer-themes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 0 5px;
+  margin-bottom: 1px;
+  border-bottom: 1px solid var(--border);
+}
+
+.drawer-themes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.drawer-themes-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pop-quick-themes {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 3px 3px 5px;
+  margin: 0 -3px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.pop-quick-themes::-webkit-scrollbar {
+  height: 4px;
+}
+
+.pop-quick-themes::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pop-quick-themes::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.pop-quick-themes::-webkit-scrollbar-thumb:hover {
+  background: var(--control-border);
+}
+
+.pop-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 3px 8px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-control);
+  transition:
+    background-color var(--micro-dur) ease,
+    border-color var(--micro-dur) ease,
+    color var(--micro-dur) ease,
+    box-shadow var(--micro-dur) ease,
+    transform var(--micro-dur) ease;
+}
+
+.pop-theme-chip:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+.pop-theme-chip:active {
+  transform: scale(0.97);
+}
+
+.pop-theme-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pop-theme-chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 600;
+  box-shadow:
+    inset 0 0 0 1px var(--accent-soft),
+    var(--shadow-control);
+}
+
+.pop-theme-chip[aria-pressed="true"]:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.pop-theme-chip-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--chip-bg, var(--accent));
+  border: 1px solid var(--chip-border, var(--control-border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.pop-theme-chip-label {
+  white-space: nowrap;
+}
+
 /* Saved Looks (Quick Style Drawer) */
 .drawer-looks {
   display: flex;
@@ -2131,6 +2255,7 @@ mark.hb-match {
 :root[data-motion="off"] .drawer,
 :root[data-motion="off"] .drawer-row,
 :root[data-motion="off"] .drawer-theme-reset,
+:root[data-motion="off"] .pop-theme-chip,
 :root[data-motion="off"] .drawer-looks-manage,
 :root[data-motion="off"] .pop-look-chip,
 :root[data-motion="off"] .pop-looks-studio-btn,
@@ -2180,6 +2305,7 @@ mark.hb-match {
 :root[data-motion="off"] .ext-opt-btn:active,
 :root[data-motion="off"] .pop-toast-undo:active,
 :root[data-motion="off"] .drawer-theme-reset:active,
+:root[data-motion="off"] .pop-theme-chip:active,
 :root[data-motion="off"] .drawer-looks-manage:active,
 :root[data-motion="off"] .pop-look-chip:active,
 :root[data-motion="off"] .pop-looks-studio-btn:active,
@@ -2205,6 +2331,7 @@ mark.hb-match {
   .collapse-shell .bm-editor,
   .drawer-row,
   .drawer-theme-reset,
+  .pop-theme-chip,
   .drawer-looks-manage,
   .pop-look-chip,
   .pop-looks-studio-btn,
@@ -2253,6 +2380,7 @@ mark.hb-match {
   .ext-opt-btn:active,
   .pop-toast-undo:active,
   .drawer-theme-reset:active,
+  .pop-theme-chip:active,
   .drawer-looks-manage:active,
   .pop-look-chip:active,
   .pop-looks-studio-btn:active,
@@ -2282,6 +2410,7 @@ mark.hb-match {
   .card,
   .drawer-theme-strip,
   .drawer-theme-reset,
+  .pop-theme-chip,
   .pop-looks-empty,
   .pop-look-chip,
   .pop-looks-studio-btn,
@@ -2344,13 +2473,19 @@ mark.hb-match {
   }
 
   .drawer-theme-dot,
+  .pop-theme-chip-dot,
   .pop-look-chip-dot {
     forced-color-adjust: none;
     border: 1px solid CanvasText;
     box-shadow: none;
   }
 
+  .pop-theme-chip[aria-pressed="true"] .pop-theme-chip-dot {
+    border-color: HighlightText;
+  }
+
   .drawer-theme-reset,
+  .pop-theme-chip,
   .drawer-looks-manage,
   .pop-look-chip,
   .pop-looks-studio-btn,
@@ -2394,6 +2529,7 @@ mark.hb-match {
   .action-btn[aria-pressed="true"],
   .action-btn.is-active,
   .seg-btn[aria-pressed="true"],
+  .pop-theme-chip[aria-pressed="true"],
   .pop-look-chip[aria-pressed="true"],
   .mode-tab[aria-selected="true"],
   .ext-crumb-chip[aria-pressed="true"],
@@ -2460,6 +2596,7 @@ mark.hb-match {
   }
 
   .drawer-theme-label,
+  .drawer-themes-label,
   .drawer-looks-label,
   .pop-looks-hint,
   .site-inherited,

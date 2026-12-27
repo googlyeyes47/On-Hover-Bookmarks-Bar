@@ -133,9 +133,9 @@
   --hb-dialog-scale: 1;
 
   /* Orthogonal Contact Occlusion Tokens (never comma-compose "none") */
-  --hb-depth-contact-bar:
-    0 1px 0 rgb(0 0 0 / calc(0.05 * var(--hb-shadow-scale, 1))),
-    0 2px 4px -1px rgb(0 0 0 / calc(0.06 * var(--hb-shadow-scale, 1)));
+  --hb-contact-bar-rim: 0 0 0 0 transparent;
+  --hb-contact-bar-soft: 0 2px 4px -1px rgb(0 0 0 / calc(0.06 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-bar: var(--hb-contact-bar-rim), var(--hb-contact-bar-soft);
   --hb-depth-contact-menu:
     0 1px 1px rgb(0 0 0 / calc(0.07 * var(--hb-shadow-scale, 1))),
     0 3px 6px -2px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1)));
@@ -165,7 +165,9 @@
     0 12px 28px -4px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1)));
 
   /* Specular Bevels, Surface Sheen & Tactile Control Tokens (Light — Subtle) */
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --hb-bevel-bar-bottom: 0 0 0 0 transparent;
+  --hb-bevel-bar: var(--hb-bevel-bar-top), var(--hb-bevel-bar-bottom);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px var(--hb-accent-soft);
   --hb-surface-sheen-grad: linear-gradient(
@@ -256,9 +258,7 @@
   --hb-pill-divider: rgba(255, 255, 255, 0.22);
 
   /* Dark-Mode Specular Bevels, Contact Occlusion & Tactile Depth (Subtle) */
-  --hb-depth-contact-bar:
-    0 1px 0 rgb(0 0 0 / calc(0.36 * var(--hb-shadow-scale, 1))),
-    0 2px 5px -1px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1)));
+  --hb-contact-bar-soft: 0 2px 5px -1px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1)));
   --hb-depth-contact-menu:
     0 1px 2px rgb(0 0 0 / calc(0.44 * var(--hb-shadow-scale, 1))),
     0 4px 8px -2px rgb(0 0 0 / calc(0.38 * var(--hb-shadow-scale, 1)));
@@ -268,7 +268,7 @@
   --hb-depth-contact-submenu:
     0 2px 4px rgb(0 0 0 / calc(0.54 * var(--hb-shadow-scale, 1))),
     0 8px 18px -3px rgb(0 0 0 / calc(0.46 * var(--hb-shadow-scale, 1)));
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px var(--hb-accent-soft);
   --hb-surface-sheen-grad: linear-gradient(
@@ -511,12 +511,397 @@
     );
 }
 
+.hb-root[data-texture="seasonal-spring"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 252, 250, 0.12) 48%,
+      rgba(242, 224, 228, 0.06) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 14% 25%,
+      rgba(232, 162, 178, 0.16) 0%,
+      rgba(232, 162, 178, 0.06) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 86% 78%,
+      rgba(154, 198, 172, 0.14) 0%,
+      rgba(154, 198, 172, 0.05) 48%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 34% 120% at 48% 10%, rgba(255, 255, 255, 0.24) 0%, transparent 70%);
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-spring"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.015) 48%,
+      rgba(0, 0, 0, 0.1) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 14% 25%,
+      rgba(232, 162, 178, 0.13) 0%,
+      rgba(232, 162, 178, 0.04) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 86% 78%,
+      rgba(154, 198, 172, 0.11) 0%,
+      rgba(154, 198, 172, 0.035) 48%,
+      transparent 78%
+    );
+}
+
+.hb-root[data-texture="seasonal-summer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 252, 240, 0.32) 0%,
+      rgba(255, 250, 236, 0.08) 54%,
+      rgba(210, 176, 122, 0.05) 100%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 15% 22%,
+      rgba(244, 186, 86, 0.16) 0%,
+      rgba(244, 186, 86, 0.05) 48%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 40% 130% at 50% 18%, rgba(255, 252, 240, 0.32) 0%, transparent 72%),
+    radial-gradient(
+      ellipse 46% 145% at 88% 72%,
+      rgba(92, 184, 212, 0.1) 0%,
+      rgba(92, 184, 212, 0.03) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      176deg,
+      rgba(168, 132, 78, 0.025) 0px,
+      rgba(168, 132, 78, 0.025) 1px,
+      transparent 1px,
+      transparent 4px,
+      rgba(255, 252, 240, 0.04) 4px,
+      rgba(255, 252, 240, 0.04) 5px,
+      transparent 5px,
+      transparent 9px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-summer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 244, 214, 0.06) 0%,
+      rgba(255, 244, 214, 0.015) 48%,
+      rgba(0, 0, 0, 0.12) 100%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 15% 22%,
+      rgba(244, 186, 86, 0.13) 0%,
+      rgba(244, 186, 86, 0.04) 48%,
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 46% 145% at 88% 72%,
+      rgba(92, 184, 212, 0.09) 0%,
+      rgba(92, 184, 212, 0.025) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      176deg,
+      rgba(255, 232, 186, 0.024) 0px,
+      rgba(255, 232, 186, 0.024) 1px,
+      transparent 1px,
+      transparent 4px,
+      rgba(0, 0, 0, 0.04) 4px,
+      rgba(0, 0, 0, 0.04) 5px,
+      transparent 5px,
+      transparent 9px
+    );
+}
+
+.hb-root[data-texture="seasonal-fall"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 242, 224, 0.24) 0%,
+      rgba(218, 118, 48, 0.03) 52%,
+      rgba(122, 48, 28, 0.05) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 16% 24%,
+      rgba(218, 118, 48, 0.14) 0%,
+      rgba(218, 118, 48, 0.045) 48%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 86% 78%,
+      rgba(158, 56, 38, 0.1) 0%,
+      rgba(158, 56, 38, 0.03) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      168deg,
+      rgba(138, 68, 28, 0.032) 0px,
+      rgba(138, 68, 28, 0.032) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-fall"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 206, 152, 0.065) 0%,
+      rgba(218, 118, 48, 0.02) 46%,
+      rgba(0, 0, 0, 0.16) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 16% 24%,
+      rgba(218, 118, 48, 0.16) 0%,
+      rgba(218, 118, 48, 0.055) 48%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 86% 78%,
+      rgba(158, 56, 38, 0.13) 0%,
+      rgba(158, 56, 38, 0.045) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      168deg,
+      rgba(255, 198, 144, 0.036) 0px,
+      rgba(255, 198, 144, 0.036) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.hb-root[data-texture="seasonal-winter"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(244, 250, 255, 0.14) 44%,
+      rgba(128, 182, 224, 0.08) 100%
+    ),
+    radial-gradient(
+      ellipse 46% 145% at 18% 18%,
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(255, 255, 255, 0.12) 46%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 54% 150% at 84% 78%,
+      rgba(128, 182, 224, 0.14) 0%,
+      rgba(128, 182, 224, 0.05) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.05) 0px,
+      rgba(255, 255, 255, 0.05) 1px,
+      transparent 1px,
+      transparent 7px,
+      rgba(128, 182, 224, 0.045) 7px,
+      rgba(128, 182, 224, 0.045) 8px,
+      transparent 8px,
+      transparent 15px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-winter"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(220, 240, 255, 0.09) 0%,
+      rgba(180, 218, 246, 0.025) 44%,
+      rgba(0, 0, 0, 0.12) 100%
+    ),
+    radial-gradient(ellipse 46% 145% at 18% 18%, rgba(216, 238, 255, 0.12) 0%, transparent 72%),
+    radial-gradient(
+      ellipse 54% 150% at 84% 78%,
+      rgba(128, 182, 224, 0.13) 0%,
+      rgba(128, 182, 224, 0.04) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(225, 242, 255, 0.045) 0px,
+      rgba(225, 242, 255, 0.045) 1px,
+      transparent 1px,
+      transparent 7px,
+      rgba(128, 182, 224, 0.035) 7px,
+      rgba(128, 182, 224, 0.035) 8px,
+      transparent 8px,
+      transparent 15px
+    );
+}
+
+.hb-root[data-texture="lacquer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 250, 240, 0.34) 0%,
+      rgba(255, 250, 240, 0.04) 44%,
+      rgba(0, 0, 0, 0.035) 56%,
+      rgba(0, 0, 0, 0.06) 100%
+    ),
+    linear-gradient(
+      118deg,
+      transparent 0%,
+      rgba(218, 174, 96, 0.11) 28%,
+      rgba(232, 196, 128, 0.03) 48%,
+      rgba(218, 174, 96, 0.1) 70%,
+      transparent 100%
+    ),
+    radial-gradient(ellipse 44% 140% at 78% 20%, rgba(232, 196, 128, 0.11) 0%, transparent 72%);
+}
+
+.hb-root[data-theme="dark"][data-texture="lacquer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 244, 222, 0.075) 0%,
+      rgba(255, 244, 222, 0.015) 42%,
+      rgba(0, 0, 0, 0.1) 58%,
+      rgba(0, 0, 0, 0.22) 100%
+    ),
+    linear-gradient(
+      118deg,
+      transparent 0%,
+      rgba(218, 174, 96, 0.12) 26%,
+      rgba(218, 174, 96, 0.025) 48%,
+      rgba(232, 196, 128, 0.1) 72%,
+      transparent 100%
+    ),
+    radial-gradient(ellipse 42% 145% at 22% 14%, rgba(232, 196, 128, 0.09) 0%, transparent 72%);
+}
+
+.hb-root[data-texture="rain-glass"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(236, 245, 255, 0.34) 0%,
+      rgba(182, 208, 232, 0.09) 52%,
+      rgba(110, 142, 176, 0.08) 100%
+    ),
+    radial-gradient(ellipse 54% 145% at 24% 18%, rgba(220, 236, 250, 0.24) 0%, transparent 74%),
+    radial-gradient(ellipse 52% 150% at 80% 78%, rgba(130, 172, 214, 0.12) 0%, transparent 78%),
+    repeating-linear-gradient(
+      112deg,
+      rgba(112, 148, 184, 0.045) 0px,
+      rgba(112, 148, 184, 0.045) 1px,
+      transparent 1px,
+      transparent 11px
+    ),
+    repeating-linear-gradient(
+      112deg,
+      rgba(255, 255, 255, 0.055) 0px,
+      rgba(255, 255, 255, 0.055) 1px,
+      transparent 1px,
+      transparent 19px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="rain-glass"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(182, 212, 242, 0.08) 0%,
+      rgba(130, 172, 214, 0.03) 48%,
+      rgba(12, 20, 30, 0.18) 100%
+    ),
+    radial-gradient(
+      ellipse 54% 145% at 22% 20%,
+      rgba(176, 208, 238, 0.11) 0%,
+      rgba(130, 172, 214, 0.035) 50%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 50% 150% at 82% 76%, rgba(130, 172, 214, 0.12) 0%, transparent 76%),
+    repeating-linear-gradient(
+      112deg,
+      rgba(190, 218, 245, 0.045) 0px,
+      rgba(190, 218, 245, 0.045) 1px,
+      transparent 1px,
+      transparent 11px
+    ),
+    repeating-linear-gradient(
+      112deg,
+      rgba(190, 218, 245, 0.032) 0px,
+      rgba(190, 218, 245, 0.032) 1px,
+      transparent 1px,
+      transparent 19px
+    );
+}
+
+.hb-root[data-texture="sunlit"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 252, 242, 0.12) 48%,
+      rgba(246, 232, 198, 0.05) 100%
+    ),
+    radial-gradient(
+      ellipse 50% 155% at 12% 14%,
+      rgba(255, 208, 92, 0.2) 0%,
+      rgba(255, 218, 120, 0.075) 46%,
+      transparent 76%
+    ),
+    linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 252, 240, 0.06) 36%,
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 88% 74%,
+      rgba(116, 186, 246, 0.13) 0%,
+      rgba(116, 186, 246, 0.045) 48%,
+      transparent 78%
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="sunlit"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 246, 220, 0.065) 0%,
+      rgba(255, 246, 220, 0.015) 48%,
+      rgba(0, 0, 0, 0.12) 100%
+    ),
+    radial-gradient(
+      ellipse 50% 155% at 12% 14%,
+      rgba(255, 208, 92, 0.14) 0%,
+      rgba(255, 208, 92, 0.045) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 88% 74%,
+      rgba(116, 186, 246, 0.11) 0%,
+      rgba(116, 186, 246, 0.035) 48%,
+      transparent 78%
+    );
+}
+
 /* Raise muted-token contrast on native Dark procedural textures (>= 5.3:1 on worst-case grain) */
 .hb-root[data-theme="dark"]:not([data-style="high-contrast"]):is(
   [data-texture="brushed-metal"],
   [data-texture="anodized"],
   [data-texture="carbon"],
-  [data-texture="linen"]
+  [data-texture="linen"],
+  [data-texture="lacquer"],
+  [data-texture="seasonal-spring"],
+  [data-texture="seasonal-summer"],
+  [data-texture="seasonal-fall"],
+  [data-texture="seasonal-winter"],
+  [data-texture="rain-glass"],
+  [data-texture="sunlit"]
 ) {
   --hb-text-muted: #c4c7cc;
   --hb-menu-text-muted: #c4c7cc;
@@ -583,25 +968,25 @@
 
 /* Glass & Dark-Floating Base Specular Bevels (before Sculpted so Sculpted depth wins) */
 .hb-root[data-style="glass"] {
-  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.52);
+  --hb-bevel-bar-top: 0 0 0 0 transparent;
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 .hb-root[data-style="glass"][data-layout="floating"] {
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(255, 255, 255, 0.32);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .hb-root[data-theme="dark"][data-layout="floating"] {
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.11);
 }
 
 .hb-root[data-theme="dark"][data-style="glass"] {
-  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  --hb-bevel-bar-top: 0 0 0 0 transparent;
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .hb-root[data-theme="dark"][data-style="glass"][data-layout="floating"] {
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 /* ==========================================================================
@@ -617,9 +1002,7 @@
   --hb-bar-closed-transform: perspective(900px) translate3d(0, -100%, 0) rotateX(-14deg);
   --hb-menu-tilt-x: -11deg;
   --hb-menu-tilt-y: 10deg;
-  --hb-depth-contact-bar:
-    0 1px 0 rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
-    0 3px 8px -2px rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
+  --hb-contact-bar-soft: 0 3px 8px -2px rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
   --hb-depth-contact-menu:
     0 1px 2px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1))),
     0 5px 12px -3px rgb(0 0 0 / calc(0.13 * var(--hb-shadow-scale, 1)));
@@ -629,7 +1012,7 @@
   --hb-depth-contact-submenu:
     0 2px 4px rgb(0 0 0 / calc(0.13 * var(--hb-shadow-scale, 1))),
     0 10px 22px -4px rgb(0 0 0 / calc(0.17 * var(--hb-shadow-scale, 1)));
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1.5px 0 rgba(0, 0, 0, 0.07);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1.5px 0 rgba(0, 0, 0, 0.07);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 0 1px var(--hb-accent-glow);
   --hb-surface-sheen-grad: linear-gradient(
@@ -654,9 +1037,7 @@
 
 .hb-root[data-theme="dark"][data-depth="sculpted"],
 .hb-root[data-theme="dark"][data-style="glass"][data-layout="floating"][data-depth="sculpted"] {
-  --hb-depth-contact-bar:
-    0 1px 0 rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
-    0 4px 10px -2px rgb(0 0 0 / calc(0.44 * var(--hb-shadow-scale, 1)));
+  --hb-contact-bar-soft: 0 4px 10px -2px rgb(0 0 0 / calc(0.44 * var(--hb-shadow-scale, 1)));
   --hb-depth-contact-menu:
     0 1px 3px rgb(0 0 0 / calc(0.56 * var(--hb-shadow-scale, 1))),
     0 6px 14px -3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1)));
@@ -666,7 +1047,7 @@
   --hb-depth-contact-submenu:
     0 3px 6px rgb(0 0 0 / calc(0.66 * var(--hb-shadow-scale, 1))),
     0 12px 26px -4px rgb(0 0 0 / calc(0.58 * var(--hb-shadow-scale, 1)));
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 -1.5px 0 rgba(0, 0, 0, 0.34);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.13);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1.5px 0 rgba(0, 0, 0, 0.32);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1px var(--hb-accent-glow);
   --hb-surface-sheen-grad: linear-gradient(
@@ -683,24 +1064,84 @@
   --hb-well-inset: inset 0 1.5px 4px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Machined Top/Bottom Bevels for Brushed Metal (cleared automatically in flat & high-contrast) */
+/* Machined Top Bevels for Brushed Metal (cleared automatically in flat & high-contrast) */
 .hb-root[data-texture="brushed-metal"]:not([data-depth="flat"]):not([data-style="high-contrast"]) {
-  --hb-bevel-bar:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+  --hb-bevel-bar-top:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.22);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.76), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
 }
 
 .hb-root[data-theme="dark"][data-texture="brushed-metal"]:not([data-depth="flat"]):not(
   [data-style="high-contrast"]
 ) {
-  --hb-bevel-bar:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.05),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
+  --hb-bevel-bar-top:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.05);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.38);
 }
 
-/* Flat Depth Mode: Pure 2D motion, zero bevels, zero contact occlusion */
+/* Warm Champagne-Gold Top Lacquer Edge for Kyoto Ink & Gold (cleared in flat & high-contrast) */
+.hb-root[data-texture="lacquer"]:not([data-depth="flat"]):not([data-style="high-contrast"]),
+.hb-root[data-theme="dark"][data-texture="lacquer"]:not([data-depth="flat"]):not(
+  [data-style="high-contrast"]
+) {
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(232, 196, 128, 0.22);
+  --hb-bevel-surface: inset 0 1px 0 rgba(232, 196, 128, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* ==========================================================================
+   Opt-In Bar Bottom Edge Outline ([data-bottom-outline="true" | "false"])
+   Default OFF ("false"): zero dark horizontal bottom bevel or contact rim.
+   ========================================================================== */
+.hb-root[data-bottom-outline="false"],
+.hb-root[data-theme="dark"][data-bottom-outline="false"] {
+  --hb-contact-bar-rim: 0 0 0 0 transparent;
+  --hb-bevel-bar-bottom: 0 0 0 0 transparent;
+}
+
+.hb-root[data-bottom-outline="true"]:not([data-style="high-contrast"]) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.09);
+}
+
+.hb-root[data-theme="dark"][data-bottom-outline="true"]:not([data-style="high-contrast"]) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+.hb-root[data-depth="sculpted"][data-bottom-outline="true"]:not([data-style="high-contrast"]) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.13 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1.5px 0 rgba(0, 0, 0, 0.11);
+}
+
+.hb-root[data-theme="dark"][data-depth="sculpted"][data-bottom-outline="true"]:not(
+  [data-style="high-contrast"]
+) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.52 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1.5px 0 rgba(0, 0, 0, 0.38);
+}
+
+.hb-root[data-texture="brushed-metal"][data-bottom-outline="true"]:not([data-depth="flat"]):not(
+  [data-style="high-contrast"]
+) {
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+}
+
+.hb-root[data-theme="dark"][data-texture="brushed-metal"][data-bottom-outline="true"]:not(
+  [data-depth="flat"]
+):not([data-style="high-contrast"]) {
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.44);
+}
+
+.hb-root[data-texture="lacquer"][data-bottom-outline="true"]:not([data-depth="flat"]):not(
+  [data-style="high-contrast"]
+),
+.hb-root[data-theme="dark"][data-texture="lacquer"][data-bottom-outline="true"]:not(
+  [data-depth="flat"]
+):not([data-style="high-contrast"]) {
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+}
+
+/* Flat Depth Mode: Pure 2D motion, zero top bevels, zero soft contact occlusion */
 .hb-root[data-depth="flat"],
 .hb-root[data-depth="flat"][data-layout="floating"],
 .hb-root[data-theme="dark"][data-depth="flat"],
@@ -712,11 +1153,11 @@
   --hb-bar-closed-transform: translate3d(0, calc(-100% - var(--hb-dock-top) - 24px), 0);
   --hb-menu-tilt-x: 0deg;
   --hb-menu-tilt-y: 0deg;
-  --hb-depth-contact-bar: 0 0 0 0 transparent;
+  --hb-contact-bar-soft: 0 0 0 0 transparent;
   --hb-depth-contact-menu: 0 0 0 0 transparent;
   --hb-depth-contact-search: 0 0 0 0 transparent;
   --hb-depth-contact-submenu: 0 0 0 0 transparent;
-  --hb-bevel-bar: 0 0 0 0 transparent;
+  --hb-bevel-bar-top: 0 0 0 0 transparent;
   --hb-bevel-surface: 0 0 0 0 transparent;
   --hb-bevel-search: 0 0 0 0 transparent;
   --hb-surface-sheen-grad: none;
@@ -739,7 +1180,7 @@
   --hb-shadow-menu: 0 0 0 0 transparent;
   --hb-shadow-submenu: 0 0 0 0 transparent;
   --hb-shadow-toast: 0 0 0 0 transparent;
-  --hb-depth-contact-bar: 0 0 0 0 transparent;
+  --hb-contact-bar-soft: 0 0 0 0 transparent;
   --hb-depth-contact-menu: 0 0 0 0 transparent;
   --hb-depth-contact-search: 0 0 0 0 transparent;
   --hb-depth-contact-submenu: 0 0 0 0 transparent;

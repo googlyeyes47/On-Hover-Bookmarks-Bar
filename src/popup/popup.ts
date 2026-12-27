@@ -25,6 +25,7 @@ import type {
   BgRequest,
   BookmarkNode,
   BrowserThemeColors,
+  BrowserThemePresetId,
   CustomStylePreset,
   Depth3DMode,
   ExtensionProfile,
@@ -384,6 +385,26 @@ interface SegmentedOption<V extends string> {
   label: string;
   dataset?: Record<string, string>;
 }
+
+interface QuickThemeEntry {
+  id: BrowserThemePresetId;
+  shortLabel: string;
+}
+
+const POPUP_QUICK_THEMES: readonly QuickThemeEntry[] = [
+  { id: "spring-blossom", shortLabel: "Spring" },
+  { id: "summer-solstice", shortLabel: "Summer" },
+  { id: "autumn-ember", shortLabel: "Fall" },
+  { id: "winter-frost", shortLabel: "Winter" },
+  { id: "dark-brushed-metal", shortLabel: "Dark Metal" },
+  { id: "dark-oled", shortLabel: "Dark OLED" },
+  { id: "kyoto-obsidian", shortLabel: "Kyoto Ink" },
+  { id: "daylight-brushed-metal", shortLabel: "Metal" },
+  { id: "warm-oled", shortLabel: "Warm OLED" },
+  { id: "botanical-porcelain", shortLabel: "Porcelain" },
+  { id: "rainy-day", shortLabel: "Rainy" },
+  { id: "sunny-day", shortLabel: "Sunny" },
+];
 
 function matchesCustomPreset(settings: Settings, preset: CustomStylePreset): boolean {
   const entries = Object.entries(preset.patch) as Array<[keyof Settings, unknown]>;
@@ -2339,6 +2360,89 @@ async function initPopup(): Promise<void> {
       }
     });
 
+    const quickThemeButtons = new Map<BrowserThemePresetId, HTMLButtonElement>();
+    const quickThemesStrip = el("div", {
+      id: "hb-pop-quick-themes",
+      className: "pop-quick-themes",
+      attrs: { role: "group", "aria-label": "Quick themes" },
+    });
+
+    for (const entry of POPUP_QUICK_THEMES) {
+      const preset = BROWSER_THEME_PRESET_MAP.get(entry.id);
+      if (!preset) continue;
+      const isActive =
+        currentSettings.themeSurfaceMode === "preset" &&
+        currentSettings.themePresetId === preset.id;
+      const chipDot = el("span", {
+        className: "pop-theme-chip-dot",
+        attrs: { "aria-hidden": "true" },
+      });
+      chipDot.style.setProperty("--chip-bg", preset.barHex);
+      chipDot.style.setProperty(
+        "--chip-border",
+        preset.isDark ? "rgba(255, 255, 255, 0.36)" : "rgba(21, 24, 30, 0.3)",
+      );
+      const chip = el(
+        "button",
+        {
+          className: "pop-theme-chip",
+          type: "button",
+          title: `${preset.name} — ${preset.tagline}`,
+          attrs: { "aria-pressed": String(isActive) },
+          dataset: { popThemeId: preset.id },
+          on: {
+            click: () => {
+              void applySettingPatch({
+                themeSurfaceMode: "preset",
+                themePresetId: preset.id,
+                surfaceTexture: preset.surfaceTexture,
+                accentPreset: preset.suggestedAccent,
+              });
+            },
+          },
+        },
+        chipDot,
+        el("span", { className: "pop-theme-chip-label", text: entry.shortLabel }),
+      );
+      quickThemeButtons.set(preset.id, chip);
+      quickThemesStrip.appendChild(chip);
+    }
+
+    quickThemesStrip.addEventListener(
+      "wheel",
+      (e) => {
+        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        const maxScroll = quickThemesStrip.scrollWidth - quickThemesStrip.clientWidth;
+        if (maxScroll <= 0) return;
+        const next = Math.max(0, Math.min(maxScroll, quickThemesStrip.scrollLeft + e.deltaY));
+        if (next !== quickThemesStrip.scrollLeft) {
+          e.preventDefault();
+          quickThemesStrip.scrollLeft = next;
+        }
+      },
+      { passive: false },
+    );
+
+    const quickThemesSection = el(
+      "div",
+      { className: "drawer-themes" },
+      el(
+        "div",
+        { className: "drawer-themes-head" },
+        el("span", { className: "drawer-themes-label", text: "Quick Themes" }),
+      ),
+      quickThemesStrip,
+    );
+
+    const syncQuickThemes = (s: Settings) => {
+      const isPresetMode = s.themeSurfaceMode === "preset";
+      for (const [presetId, btn] of quickThemeButtons.entries()) {
+        btn.setAttribute("aria-pressed", String(isPresetMode && s.themePresetId === presetId));
+      }
+    };
+    syncQuickThemes(currentSettings);
+    drawerSyncFns.push(syncQuickThemes);
+
     const layoutRow = buildSegmentedRow<BarLayout>(
       "Layout",
       [
@@ -2542,6 +2646,7 @@ async function initPopup(): Promise<void> {
 
     styleDrawer.appendChild(themeStrip);
     styleDrawer.appendChild(themeRow.row);
+    styleDrawer.appendChild(quickThemesSection);
     styleDrawer.appendChild(layoutRow.row);
     styleDrawer.appendChild(styleRow.row);
     styleDrawer.appendChild(materialRow.row);
