@@ -1,4 +1,9 @@
 import { isSafeExtensionShortcut } from "./shortcuts";
+import {
+  ALL_THEME_EFFECT_MAP,
+  MAX_EFFECTS_PER_THEME,
+  THEME_EFFECTS_BY_PRESET,
+} from "./theme-effects";
 import type {
   AccentPreset,
   BarAlignment,
@@ -121,6 +126,11 @@ export const DEFAULT_SETTINGS: Settings = {
   barBorderWidthPx: 1,
   barBorderCustomHex: "",
   showBarBottomOutline: false,
+  themeEffectsEnabled: true,
+  themeEffectsAnimated: true,
+  themeEffectIntensityPct: 75,
+  themeEffectsByTheme: {},
+  themeEffectsStaticIds: [],
   floatingOffsetYPx: 8,
   shadowIntensityPct: 100,
   tooltipDelayMs: 400,
@@ -452,8 +462,8 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     name: "Dark Brushed Metal",
     tagline: "CNC-machined dark gunmetal",
     category: "dark",
-    barHex: "#22262d",
-    menuHex: "#2b3039",
+    barHex: "#2d333c",
+    menuHex: "#363d47",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: true,
@@ -485,10 +495,10 @@ export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   {
     id: "daylight-brushed-metal",
     name: "Brushed Metal",
-    tagline: "Bead-blasted satin aluminum",
+    tagline: "Anodized satin silver aluminum",
     category: "daylight",
-    barHex: "#d5dae0",
-    menuHex: "#e7ebf0",
+    barHex: "#cfd5dd",
+    menuHex: "#e4e9ef",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: false,
@@ -1188,6 +1198,51 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? 0
       : clampInt(rawWarn, 3, MAX_OPEN_ALL_TABS, DEFAULT_SETTINGS.bulkOpenWarnThreshold);
 
+  const safeEffectsByTheme: Partial<Record<BrowserThemePresetId, string[]>> = Object.create(null);
+  if (
+    Object.hasOwn(input, "themeEffectsByTheme") &&
+    input.themeEffectsByTheme &&
+    typeof input.themeEffectsByTheme === "object" &&
+    !Array.isArray(input.themeEffectsByTheme)
+  ) {
+    for (const [k, v] of Object.entries(input.themeEffectsByTheme as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(k) || !BROWSER_THEME_PRESET_MAP.has(k as BrowserThemePresetId)) {
+        continue;
+      }
+      if (!Array.isArray(v)) continue;
+      const presetId = k as BrowserThemePresetId;
+      const allowed = new Set(THEME_EFFECTS_BY_PRESET[presetId].map((opt) => opt.id));
+      const cleanIds: string[] = [];
+      for (const entry of v) {
+        if (cleanIds.length >= MAX_EFFECTS_PER_THEME) break;
+        if (typeof entry !== "string") continue;
+        const id = entry.trim();
+        if (allowed.has(id) && !cleanIds.includes(id)) {
+          cleanIds.push(id);
+        }
+      }
+      safeEffectsByTheme[presetId] = cleanIds;
+    }
+  }
+  const plainEffectsByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {};
+  for (const [k, v] of Object.entries(safeEffectsByTheme)) {
+    plainEffectsByTheme[k as BrowserThemePresetId] = v;
+  }
+
+  const themeEffectsStaticIds: string[] = [];
+  if (Object.hasOwn(input, "themeEffectsStaticIds") && Array.isArray(input.themeEffectsStaticIds)) {
+    const seen = new Set<string>();
+    for (const entry of input.themeEffectsStaticIds) {
+      if (themeEffectsStaticIds.length >= ALL_THEME_EFFECT_MAP.size) break;
+      if (typeof entry !== "string") continue;
+      const id = entry.trim();
+      if (ALL_THEME_EFFECT_MAP.has(id) && !seen.has(id)) {
+        seen.add(id);
+        themeEffectsStaticIds.push(id);
+      }
+    }
+  }
+
   return {
     triggerMode:
       typeof input.triggerMode === "string" && TRIGGER_MODES.has(input.triggerMode as TriggerMode)
@@ -1348,6 +1403,20 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.showBarBottomOutline === "boolean"
         ? input.showBarBottomOutline
         : DEFAULT_SETTINGS.showBarBottomOutline,
+    themeEffectsEnabled:
+      Object.hasOwn(input, "themeEffectsEnabled") && typeof input.themeEffectsEnabled === "boolean"
+        ? input.themeEffectsEnabled
+        : DEFAULT_SETTINGS.themeEffectsEnabled,
+    themeEffectsAnimated:
+      Object.hasOwn(input, "themeEffectsAnimated") &&
+      typeof input.themeEffectsAnimated === "boolean"
+        ? input.themeEffectsAnimated
+        : DEFAULT_SETTINGS.themeEffectsAnimated,
+    themeEffectIntensityPct: Object.hasOwn(input, "themeEffectIntensityPct")
+      ? clampInt(input.themeEffectIntensityPct, 25, 100, DEFAULT_SETTINGS.themeEffectIntensityPct)
+      : DEFAULT_SETTINGS.themeEffectIntensityPct,
+    themeEffectsByTheme: plainEffectsByTheme,
+    themeEffectsStaticIds,
     floatingOffsetYPx: Object.hasOwn(input, "floatingOffsetYPx")
       ? clampInt(input.floatingOffsetYPx, 4, 24, DEFAULT_SETTINGS.floatingOffsetYPx)
       : DEFAULT_SETTINGS.floatingOffsetYPx,
@@ -1833,6 +1902,9 @@ export const CUSTOM_PRESET_VISUAL_KEYS = [
   "barBorderWidthPx",
   "barBorderCustomHex",
   "showBarBottomOutline",
+  "themeEffectsEnabled",
+  "themeEffectsAnimated",
+  "themeEffectIntensityPct",
   "floatingOffsetYPx",
   "shadowIntensityPct",
   "tooltipDelayMs",

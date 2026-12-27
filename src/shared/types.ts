@@ -81,6 +81,55 @@ export type FontWeightMode = "normal" | "medium" | "semibold";
 export type FolderIconStyle = "chrome" | "filled" | "minimal";
 export type MenuItemDensity = "compact" | "standard" | "comfortable";
 export type BarBorderStyle = "none" | "subtle" | "accent" | "custom";
+export type ThemeEffectPrimitive =
+  | "snowflakes"
+  | "frost"
+  | "aurora"
+  | "icicles"
+  | "snowdrift"
+  | "petals"
+  | "dew"
+  | "sunbeams"
+  | "pollen"
+  | "breeze"
+  | "caustics"
+  | "shimmer"
+  | "fireflies"
+  | "leaves"
+  | "embers"
+  | "bokeh"
+  | "metal-sheen"
+  | "chamfer"
+  | "sparks"
+  | "vignette"
+  | "starfield"
+  | "edge-halo"
+  | "nebula"
+  | "meteors"
+  | "micro-grid"
+  | "kintsugi"
+  | "goldleaf"
+  | "ripples"
+  | "rain-streaks"
+  | "rain-droplets"
+  | "lightning"
+  | "clouds"
+  | "sparkles"
+  | "crackle"
+  | "parchment"
+  | "mist";
+
+export interface ThemeEffectOption {
+  readonly id: string;
+  readonly name: string;
+  readonly tagline: string;
+  readonly staticDesc: string;
+  readonly animatedDesc: string;
+  readonly primitive: ThemeEffectPrimitive;
+  readonly tint: string;
+  readonly secondaryTint: string;
+  readonly defaultOn?: boolean;
+}
 
 export interface CustomStylePreset {
   id: string;
@@ -183,6 +232,11 @@ export interface Settings {
   barBorderWidthPx: number;
   barBorderCustomHex: string;
   showBarBottomOutline: boolean;
+  themeEffectsEnabled: boolean;
+  themeEffectsAnimated: boolean;
+  themeEffectIntensityPct: number;
+  themeEffectsByTheme: Partial<Record<BrowserThemePresetId, string[]>>;
+  themeEffectsStaticIds: string[];
   floatingOffsetYPx: number;
   shadowIntensityPct: number;
   tooltipDelayMs: number;
