@@ -475,6 +475,15 @@ h1 {
   box-shadow: var(--shadow-control);
 }
 
+.fx-mode-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fx-mode-group[data-dimmed="true"] {
+  opacity: 0.62;
+}
+
 .studio-inline-link {
   border: 1px solid transparent;
   background: transparent;

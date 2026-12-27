@@ -276,7 +276,7 @@ body {
   border-radius: 50%;
   border: 2px solid var(--border-strong);
   background-color: var(--swatch-bg, #141210);
-  background-origin: border-box;
+  background-origin: padding-box;
   background-clip: padding-box;
   padding: 0;
   cursor: pointer;
@@ -308,11 +308,7 @@ body {
 }
 
 .studio-theme-swatch[data-studio-theme-choice="browser"]::after {
-  width: 8px;
-  height: 8px;
   background: #4f8ff7;
-  border: 1px solid var(--card);
-  box-sizing: border-box;
 }
 
 .studio-theme-swatch[data-studio-theme-choice="auto"] {
@@ -320,11 +316,7 @@ body {
 }
 
 .studio-theme-swatch[data-studio-theme-choice="auto"]::after {
-  width: 8px;
-  height: 8px;
   background: var(--accent);
-  border: 1px solid var(--card);
-  box-sizing: border-box;
 }
 
 .studio-theme-swatch:hover {
@@ -4311,10 +4303,11 @@ mark.hb-match {
 .fx-card-check {
   width: 20px;
   height: 20px;
+  box-sizing: border-box;
   border-radius: 50%;
-  border: 1.5px solid var(--border-strong);
+  border: 2px solid var(--border-strong);
   background: var(--card);
-  color: transparent;
+  color: var(--accent-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4328,12 +4321,18 @@ mark.hb-match {
 .fx-card-check svg {
   display: block;
   flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
 .fx-card[data-fx-active="true"] .fx-card-check {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-fg);
+}
+
+:where(.fx-card[data-fx-active="true"]) .fx-card-check svg {
+  opacity: 1;
 }
 
 .fx-card-foot {

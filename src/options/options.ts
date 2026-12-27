@@ -5726,12 +5726,15 @@ async function initOptions(): Promise<void> {
   let renderedFxCards: FxCardRefs[] = [];
 
   const toggleSingleThemeEffect = (opt: ThemeEffectOption) => {
+    if (settings.visualStyle === "high-contrast") {
+      return;
+    }
     const presetId = settings.themePresetId;
     const currentIds = resolveActiveThemeEffectIds({
       ...settings,
       themeSurfaceMode: "preset",
       themeEffectsEnabled: true,
-      visualStyle: settings.visualStyle === "high-contrast" ? "native" : settings.visualStyle,
+      visualStyle: "native",
     });
     const isCurrentlyOn = currentIds.includes(opt.id);
     const nextIds = isCurrentlyOn
@@ -5758,7 +5761,11 @@ async function initOptions(): Promise<void> {
   };
 
   const toggleSingleEffectMotion = (opt: ThemeEffectOption) => {
-    if (!settings.themeEffectsAnimated || settings.motionStyle === "off") {
+    if (
+      settings.visualStyle === "high-contrast" ||
+      !settings.themeEffectsAnimated ||
+      settings.motionStyle === "off"
+    ) {
       return;
     }
     const isStatic = settings.themeEffectsStaticIds.includes(opt.id);
@@ -5860,7 +5867,8 @@ async function initOptions(): Promise<void> {
     const presetName = preset?.name ?? s.themePresetId;
     const isHighContrast = s.visualStyle === "high-contrast";
     const isPresetMode = s.themeSurfaceMode === "preset";
-    const globalMotionLocked = !s.themeEffectsAnimated || s.motionStyle === "off";
+    const isMotionOff = s.motionStyle === "off";
+    const globalMotionLocked = !s.themeEffectsAnimated || isMotionOff;
 
     const configuredIds = resolveActiveThemeEffectIds({
       ...s,
@@ -5880,11 +5888,18 @@ async function initOptions(): Promise<void> {
     fxMasterToggle.checked = s.themeEffectsEnabled;
     fxMasterToggle.disabled = isHighContrast;
 
-    const showAnimatedChecked = s.themeEffectsAnimated && s.motionStyle !== "off";
+    const showAnimatedChecked = s.themeEffectsAnimated && !isMotionOff;
     fxAnimatedBtn.setAttribute("aria-checked", showAnimatedChecked ? "true" : "false");
     fxAnimatedBtn.tabIndex = showAnimatedChecked ? 0 : -1;
+    fxAnimatedBtn.disabled = isHighContrast || isMotionOff;
+    if (isMotionOff) {
+      fxAnimatedBtn.title = "Global Motion Style is Off — enable Motion Style to animate effects";
+    } else {
+      fxAnimatedBtn.removeAttribute("title");
+    }
     fxStaticBtn.setAttribute("aria-checked", showAnimatedChecked ? "false" : "true");
     fxStaticBtn.tabIndex = showAnimatedChecked ? -1 : 0;
+    fxStaticBtn.disabled = isHighContrast;
 
     if (isHighContrast) {
       fxStatusPill.textContent = "Paused in High-Contrast";
@@ -5902,17 +5917,25 @@ async function initOptions(): Promise<void> {
 
     const nextFxDesc = isHighContrast
       ? "Theme Effects are paused while High-Contrast style is active."
-      : s.motionStyle === "off"
+      : isMotionOff
         ? "Global Motion Style is Off — active theme effects render in clean Static mode."
         : `5 curated layers for ${presetName} — combine any number and set Animated or Static independently.`;
-    fxBlockDesc.textContent = nextFxDesc;
     fxSearchEntry.originalDesc = nextFxDesc;
+    const activeSearchQuery = searchInput.value.trim();
+    if (activeSearchQuery) {
+      clearNode(fxBlockDesc);
+      appendQueryHighlightedText(fxBlockDesc, nextFxDesc, activeSearchQuery, "hb-match");
+    } else {
+      fxBlockDesc.textContent = nextFxDesc;
+    }
 
     fxModeNotice.hidden = isHighContrast || isPresetMode;
     fxSwitchPresetBtn.textContent = `Use ${presetName}`;
 
-    fxDefaultsBtn.disabled = matchesDefaultSelection;
-    fxClearBtn.disabled = configuredIds.length === 0;
+    fxDefaultsBtn.disabled = isHighContrast || matchesDefaultSelection;
+    fxClearBtn.disabled = isHighContrast || configuredIds.length === 0;
+    fxIntensityInput.disabled = isHighContrast;
+    fxBody.inert = isHighContrast;
 
     fxBlockRow.dataset.dimmed = isHighContrast ? "true" : "false";
     fxBody.dataset.dimmed =
@@ -5923,6 +5946,7 @@ async function initOptions(): Promise<void> {
       const effectiveAnimated = isThemeEffectAnimated(ref.opt.id, s);
       ref.cardEl.dataset.fxActive = isOn ? "true" : "false";
       ref.toggleBtn.setAttribute("aria-pressed", isOn ? "true" : "false");
+      ref.toggleBtn.disabled = isHighContrast;
       const caption = effectiveAnimated ? ref.opt.animatedDesc : ref.opt.staticDesc;
       ref.descEl.textContent = caption;
       ref.descEl.title = caption;
@@ -5933,9 +5957,9 @@ async function initOptions(): Promise<void> {
         "aria-label",
         `${ref.opt.name} motion mode: ${effectiveAnimated ? "Animated" : "Static"}`,
       );
-      ref.motionBtn.disabled = globalMotionLocked;
+      ref.motionBtn.disabled = isHighContrast || globalMotionLocked;
       ref.motionBtn.title = globalMotionLocked
-        ? s.motionStyle === "off"
+        ? isMotionOff
           ? "Locked to Static while global Motion Style is Off"
           : "Locked to Static while global Theme Effects motion is Static"
         : effectiveAnimated

@@ -2434,6 +2434,7 @@ async function initPopup(): Promise<void> {
 
     const resolvePopupEffectsMode = (s: Settings): PopupEffectsMode => {
       if (!s.themeEffectsEnabled) return "off";
+      if (s.motionStyle === "off") return "static";
       return s.themeEffectsAnimated ? "animated" : "static";
     };
 
@@ -2480,7 +2481,7 @@ async function initPopup(): Promise<void> {
         dataset: { popFxMode: spec.mode },
         on: {
           click: () => {
-            if (btn.getAttribute("aria-pressed") === "true") return;
+            if (btn.disabled || btn.getAttribute("aria-pressed") === "true") return;
             void applySettingPatch(spec.patch);
           },
         },
@@ -2503,8 +2504,17 @@ async function initPopup(): Promise<void> {
 
     const syncEffectsRow = (s: Settings) => {
       const activeFxMode = resolvePopupEffectsMode(s);
+      const isMotionOff = s.motionStyle === "off";
       for (const [mode, btn] of effectsModeButtons.entries()) {
         btn.setAttribute("aria-pressed", String(mode === activeFxMode));
+        if (mode === "animated") {
+          btn.disabled = isMotionOff;
+          if (isMotionOff) {
+            btn.title = "Global Motion Style is Off — effects render in Static mode";
+          } else {
+            btn.removeAttribute("title");
+          }
+        }
       }
       const isPreset = s.themeSurfaceMode === "preset";
       const isHighContrast = s.visualStyle === "high-contrast";

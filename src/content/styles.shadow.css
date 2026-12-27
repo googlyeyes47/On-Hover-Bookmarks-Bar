@@ -4617,6 +4617,7 @@ dialog.hb-dialog::backdrop {
   contain: strict;
 }
 
+.hb-fx-stage[data-fx-count="0"],
 .hb-root[data-style="high-contrast"] .hb-fx-stage {
   display: none;
 }

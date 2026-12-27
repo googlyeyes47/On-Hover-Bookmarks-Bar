@@ -50,7 +50,7 @@ interface EffectsModeOption {
   value: EffectsMode;
   label: string;
   title: string;
-  patch: Pick<Settings, "themeEffectsEnabled" | "themeEffectsAnimated">;
+  patch: Partial<Pick<Settings, "themeEffectsEnabled" | "themeEffectsAnimated">>;
 }
 
 type FlagshipThemePresetId =
@@ -140,7 +140,7 @@ const EFFECTS_MODE_OPTIONS: readonly EffectsModeOption[] = [
     value: "off",
     label: "Off",
     title: "Off — Disable ambient theme effects",
-    patch: { themeEffectsEnabled: false, themeEffectsAnimated: false },
+    patch: { themeEffectsEnabled: false },
   },
 ];
 
@@ -220,6 +220,7 @@ const presetButtons = new Map<string, { preset: CuratedVisualPreset; button: HTM
 
 function resolveEffectsMode(settings: Settings): EffectsMode {
   if (!settings.themeEffectsEnabled) return "off";
+  if (settings.motionStyle === "off") return "static";
   return settings.themeEffectsAnimated ? "animated" : "static";
 }
 
@@ -293,10 +294,33 @@ function syncAllUi(): void {
   }
 
   const activeEffectsMode = resolveEffectsMode(currentSettings);
+  const isMotionOff = currentSettings.motionStyle === "off";
+  const isPreset = currentSettings.themeSurfaceMode === "preset";
+  const isHighContrast = currentSettings.visualStyle === "high-contrast";
   for (const [val, btn] of effectsModeButtons.entries()) {
     const isChecked = val === activeEffectsMode;
     btn.setAttribute("aria-checked", String(isChecked));
     btn.tabIndex = isChecked ? 0 : -1;
+    if (val === "animated") {
+      btn.disabled = isMotionOff;
+      btn.title = isMotionOff
+        ? "Global Motion Style is Off — effects render in Static mode"
+        : (EFFECTS_MODE_OPTIONS[0]?.title ?? "Animated");
+    }
+  }
+  const fxGroupEl = document
+    .getElementById("hb-welcome-fx-mode")
+    ?.closest<HTMLElement>(".fx-mode-group");
+  if (fxGroupEl) {
+    const isDimmed = !isPreset || isHighContrast;
+    fxGroupEl.dataset.dimmed = String(isDimmed);
+    if (!isPreset) {
+      fxGroupEl.title = "Pick a Bar Theme below (such as Winter Frost) to see Theme Effects";
+    } else if (isHighContrast) {
+      fxGroupEl.title = "Theme Effects are paused in Crisp Contrast style";
+    } else {
+      fxGroupEl.removeAttribute("title");
+    }
   }
 
   let matchedSurfaceId: SurfaceQuickId | null = null;
