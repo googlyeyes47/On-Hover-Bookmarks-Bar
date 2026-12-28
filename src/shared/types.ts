@@ -64,50 +64,54 @@ export type MetalFinishId =
   | "burgundy-titanium"
   | "arctic-nickel"
   | "sunburst-slate";
-export type BrowserThemePresetId =
+export type ThemeEditionRank = 1 | 2 | 3;
+export type ThemeEditionTier = "authentic-pure" | "sculpted-tactile" | "collector-atelier";
+
+export type BaseNonMetalThemeId =
   // 4 Seasons
   | "spring-blossom"
   | "summer-solstice"
   | "autumn-ember"
   | "winter-frost"
-  // 3 Curated Dark Themes
-  | "dark-brushed-metal"
+  // 2 Curated Non-Metal Dark Themes
   | "dark-oled"
   | "kyoto-obsidian"
-  // 3 Curated Daylight Themes
-  | "daylight-brushed-metal"
+  // 2 Curated Non-Metal Daylight Themes
   | "warm-oled"
   | "botanical-porcelain"
   // 2 Weather Themes
   | "rainy-day"
   | "sunny-day"
-  // 15 New World-Class Brushed Metal Finishes (combining with 5 upgraded above/classic = 20 Brushed Metals)
-  | "platinum-satin"
-  | "natural-titanium"
-  | "geneva-silver"
-  | "dark-ruthenium"
-  | "forged-damascus"
-  | "black-rhodium-geneva"
-  | "champagne-gold"
-  | "brushed-brass"
-  | "brushed-rose-gold"
-  | "satin-copper"
-  | "aged-bronze"
-  | "emerald-anodized"
-  | "burgundy-titanium"
-  | "arctic-nickel"
-  | "sunburst-slate"
-  // Classic & Studio Swatches
-  | "brushed-chrome"
-  | "brushed-titanium"
+  // 7 Non-Metal Classic & Studio Themes
   | "classic-light"
   | "classic-dark"
   | "nord-frost"
   | "forest-pine"
-  | "cobalt-steel"
   | "warm-sand"
   | "anodized-rose"
   | "midnight-ink";
+
+export type PbrSurfaceFinishId =
+  BaseNonMetalThemeId | `${BaseNonMetalThemeId}-e2` | `${BaseNonMetalThemeId}-e3`;
+
+export type LegacyThemePresetId = `legacy-${BaseNonMetalThemeId}`;
+
+export type PrimaryThemePresetId = MetalFinishId | BaseNonMetalThemeId;
+
+export type BrowserThemePresetId = MetalFinishId | PbrSurfaceFinishId | LegacyThemePresetId;
+
+export type SurfaceFinishDescriptor =
+  | { readonly kind: "metal"; readonly id: MetalFinishId }
+  | { readonly kind: "pbr"; readonly id: PbrSurfaceFinishId };
+
+export interface PbrModuleRenderOpts {
+  readonly widthCss: number;
+  readonly heightCss: number;
+  readonly dpr: number;
+  readonly alphaByte: number;
+  readonly showChamfer: boolean;
+  readonly isSwatch: boolean;
+}
 export type BarAlignment = "left" | "center" | "space-between";
 export type OverflowMode = "menu" | "scroll";
 export type AccentPreset =
@@ -285,6 +289,7 @@ export interface Settings {
   barBorderWidthPx: number;
   barBorderCustomHex: string;
   showBarBottomOutline: boolean;
+  showLegacyThemes: boolean;
   themeEffectsEnabled: boolean;
   themeEffectsAnimated: boolean;
   themeEffectIntensityPct: number;

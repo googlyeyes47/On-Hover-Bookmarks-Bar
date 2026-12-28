@@ -1,5 +1,6 @@
 import type {
   BrowserThemePresetId,
+  PrimaryThemePresetId,
   Settings,
   ThemeEffectOption,
   ThemeEffectPrimitive,
@@ -34,10 +35,10 @@ function fx(
 }
 
 /**
- * Curated 5-effect catalog for every single Hover Bar theme (22 themes × 5 = 110 options).
- * Every effect supports both a GPU-composited Animated mode and a bespoke Static (non-animated) composition.
+ * Curated 5-effect catalog for every primary Hover Bar theme family (37 families × 5 = 185 options).
+ * All 3 PBR editions and legacy variants of a theme inherit their family's 5 Animated/Static effects.
  */
-export const THEME_EFFECTS_BY_PRESET: Record<BrowserThemePresetId, readonly ThemeEffectOption[]> = {
+export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly ThemeEffectOption[]> = {
   // ── 4 Seasons ──────────────────────────────────────────────────────────────
   "winter-frost": [
     fx(
@@ -2061,20 +2062,38 @@ export const THEME_EFFECTS_BY_PRESET: Record<BrowserThemePresetId, readonly Them
 
 export const ALL_THEME_EFFECT_MAP: ReadonlyMap<
   string,
-  { readonly presetId: BrowserThemePresetId; readonly option: ThemeEffectOption }
+  { readonly presetId: PrimaryThemePresetId; readonly option: ThemeEffectOption }
 > = new Map(
   (
     Object.entries(THEME_EFFECTS_BY_PRESET) as [
-      BrowserThemePresetId,
+      PrimaryThemePresetId,
       readonly ThemeEffectOption[],
     ][]
   ).flatMap(([presetId, list]) => list.map((option) => [option.id, { presetId, option }] as const)),
 );
 
+/**
+ * Resolves any preset ID (including `-e2`, `-e3` PBR editions and `legacy-*` variants)
+ * back to its canonical primary family key in `THEME_EFFECTS_BY_PRESET`.
+ */
+export function resolvePrimaryThemePresetId(presetId: BrowserThemePresetId): PrimaryThemePresetId {
+  let base: string = presetId;
+  if (base.startsWith("legacy-")) {
+    base = base.slice(7);
+  } else if (base.endsWith("-e2") || base.endsWith("-e3")) {
+    base = base.slice(0, -3);
+  }
+  if (Object.hasOwn(THEME_EFFECTS_BY_PRESET, base)) {
+    return base as PrimaryThemePresetId;
+  }
+  return "brushed-chrome";
+}
+
 export function getThemeEffectOptions(
   presetId: BrowserThemePresetId,
 ): readonly ThemeEffectOption[] {
-  return THEME_EFFECTS_BY_PRESET[presetId] ?? THEME_EFFECTS_BY_PRESET["brushed-chrome"];
+  const familyId = resolvePrimaryThemePresetId(presetId);
+  return THEME_EFFECTS_BY_PRESET[familyId] ?? THEME_EFFECTS_BY_PRESET["brushed-chrome"];
 }
 
 export function getDefaultThemeEffectIds(presetId: BrowserThemePresetId): string[] {
@@ -2103,18 +2122,22 @@ export function resolveActiveThemeEffectIds(
   const options = getThemeEffectOptions(settings.themePresetId);
   const validIds = new Set(options.map((o) => o.id));
   const byTheme = settings.themeEffectsByTheme;
-  if (byTheme && Object.hasOwn(byTheme, settings.themePresetId)) {
-    const chosen = byTheme[settings.themePresetId];
-    if (Array.isArray(chosen)) {
-      const out: string[] = [];
-      for (const id of chosen) {
-        if (validIds.has(id) && !out.includes(id)) {
-          out.push(id);
-          if (out.length >= MAX_EFFECTS_PER_THEME) break;
-        }
+  const familyId = resolvePrimaryThemePresetId(settings.themePresetId);
+  const rawChosen =
+    byTheme && Object.hasOwn(byTheme, settings.themePresetId)
+      ? byTheme[settings.themePresetId]
+      : byTheme && Object.hasOwn(byTheme, familyId)
+        ? byTheme[familyId]
+        : undefined;
+  if (Array.isArray(rawChosen)) {
+    const out: string[] = [];
+    for (const id of rawChosen) {
+      if (validIds.has(id) && !out.includes(id)) {
+        out.push(id);
+        if (out.length >= MAX_EFFECTS_PER_THEME) break;
       }
-      return out;
     }
+    return out;
   }
   return getDefaultThemeEffectIds(settings.themePresetId);
 }
