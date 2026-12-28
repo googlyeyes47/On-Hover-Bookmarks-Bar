@@ -396,6 +396,7 @@ const TEXTURE_STAGE_LABELS: Record<Settings["surfaceTexture"], string> = {
 type ThemeCategoryFilter = "all" | ThemePresetCategory;
 
 const THEME_CATEGORY_LABELS: Record<ThemePresetCategory, string> = {
+  metals: "Brushed Metals",
   seasons: "Seasons",
   dark: "Dark",
   daylight: "Daylight",

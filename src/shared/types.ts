@@ -26,7 +26,44 @@ export type SurfaceTexture =
   | "seasonal-winter"
   | "rain-glass"
   | "sunlit";
-export type ThemePresetCategory = "seasons" | "dark" | "daylight" | "weather" | "classic";
+export type ThemePresetCategory =
+  "metals" | "seasons" | "dark" | "daylight" | "weather" | "classic";
+export type MetalProcessType =
+  | "linear-fine"
+  | "linear-coarse"
+  | "linear-gunmetal"
+  | "bead-hairline"
+  | "cross-brushed"
+  | "diagonal-brush"
+  | "geneva-stripes"
+  | "sunburst-satin"
+  | "sunburst"
+  | "damascus-brushed";
+export type MetalFinishId =
+  // Architectural Silver & Aluminum (5)
+  | "daylight-brushed-metal"
+  | "brushed-chrome"
+  | "platinum-satin"
+  | "natural-titanium"
+  | "geneva-silver"
+  // Dark Stealth, Gunmetal & Aerospace Alloys (5)
+  | "dark-brushed-metal"
+  | "brushed-titanium"
+  | "dark-ruthenium"
+  | "forged-damascus"
+  | "black-rhodium-geneva"
+  // Warm Precious & Architectural Metals (5)
+  | "champagne-gold"
+  | "brushed-brass"
+  | "brushed-rose-gold"
+  | "satin-copper"
+  | "aged-bronze"
+  // Colored Anodized & Precision Horology (5)
+  | "cobalt-steel"
+  | "emerald-anodized"
+  | "burgundy-titanium"
+  | "arctic-nickel"
+  | "sunburst-slate";
 export type BrowserThemePresetId =
   // 4 Seasons
   | "spring-blossom"
@@ -44,6 +81,22 @@ export type BrowserThemePresetId =
   // 2 Weather Themes
   | "rainy-day"
   | "sunny-day"
+  // 15 New World-Class Brushed Metal Finishes (combining with 5 upgraded above/classic = 20 Brushed Metals)
+  | "platinum-satin"
+  | "natural-titanium"
+  | "geneva-silver"
+  | "dark-ruthenium"
+  | "forged-damascus"
+  | "black-rhodium-geneva"
+  | "champagne-gold"
+  | "brushed-brass"
+  | "brushed-rose-gold"
+  | "satin-copper"
+  | "aged-bronze"
+  | "emerald-anodized"
+  | "burgundy-titanium"
+  | "arctic-nickel"
+  | "sunburst-slate"
   // Classic & Studio Swatches
   | "brushed-chrome"
   | "brushed-titanium"
