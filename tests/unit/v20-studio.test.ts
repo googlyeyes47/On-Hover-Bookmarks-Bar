@@ -2027,4 +2027,113 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     expect(glassMock.stub.height).toBe(36);
     expect(glassMock.putCalls).toHaveLength(2);
   });
+
+  it("maintains exact 1:1 juryScore parity between METAL_FINISH_MAP and BROWSER_THEME_PRESET_MAP across all 20 finishes", () => {
+    for (const id of METAL_FINISH_IDS) {
+      const meta = METAL_FINISH_MAP.get(id);
+      const preset = BROWSER_THEME_PRESET_MAP.get(id);
+      expect(meta, `${id} meta`).toBeDefined();
+      expect(preset, `${id} preset`).toBeDefined();
+      expect(meta?.juryScore, `${id} juryScore parity`).toBe(preset?.juryScore);
+      expect(meta?.juryRank, `${id} juryRank parity`).toBe(preset?.juryRank);
+    }
+  });
+
+  it("aligns customBaseHex polarity with dom.ts (0.17913) and guarantees >= 4.5:1 body contrast on #767676, #969696, platinum-satin, and arctic-nickel", () => {
+    const srgbChannel = (c: number): number => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const relLum = (r: number, g: number, b: number): number =>
+      0.2126 * srgbChannel(r) + 0.7152 * srgbChannel(g) + 0.0722 * srgbChannel(b);
+    const cr = (l1: number, l2: number): number =>
+      (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+
+    const makeBarMock = () => {
+      const putCalls: Array<{
+        imageData: { width: number; height: number; data: Uint8ClampedArray };
+      }> = [];
+      const stub = {
+        width: 0,
+        height: 0,
+        hidden: true,
+        dataset: {} as Record<string, string | undefined>,
+        getContext(kind: string) {
+          if (kind !== "2d") return null;
+          return {
+            createImageData(w: number, h: number) {
+              return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+            },
+            putImageData(imageData: { width: number; height: number; data: Uint8ClampedArray }) {
+              putCalls.push({ imageData });
+            },
+          };
+        },
+      };
+      return { canvas: stub as unknown as HTMLCanvasElement, putCalls };
+    };
+
+    const darkTextY = relLum(13, 17, 23); // #0d1117
+    for (const hex of ["#767676", "#969696"]) {
+      const m = makeBarMock();
+      expect(
+        renderMetalBarToCanvas(m.canvas, "daylight-brushed-metal", {
+          widthCss: 240,
+          heightCss: 36,
+          dpr: 1,
+          customBaseHex: hex,
+          showChamfer: false,
+        }),
+      ).toBe(true);
+      const buf = m.putCalls[0]?.imageData.data;
+      expect(buf).toBeDefined();
+      if (buf) {
+        let minY = 1;
+        for (let i = 0; i < buf.length; i += 4) {
+          const y = relLum(buf[i] ?? 0, buf[i + 1] ?? 0, buf[i + 2] ?? 0);
+          if (y < minY) minY = y;
+        }
+        // Light polarity must produce >= 4.5:1 against dark text (#0d1117), never inverted dark charcoal
+        expect(cr(minY, darkTextY), `${hex} min body CR vs #0d1117`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // Muted bar text on platinum-satin and arctic-nickel stays >= 4.5:1 even on darkest pixels
+    for (const id of ["platinum-satin", "arctic-nickel"] as const) {
+      const preset = BROWSER_THEME_PRESET_MAP.get(id);
+      expect(preset).toBeDefined();
+      if (!preset) continue;
+      const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
+      const mutedMatch = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(tokens.textMuted);
+      expect(mutedMatch).not.toBeNull();
+      const mutedY = mutedMatch
+        ? relLum(
+            Number.parseInt(mutedMatch[1] ?? "0", 16),
+            Number.parseInt(mutedMatch[2] ?? "0", 16),
+            Number.parseInt(mutedMatch[3] ?? "0", 16),
+          )
+        : 0;
+      const m = makeBarMock();
+      expect(
+        renderMetalBarToCanvas(m.canvas, id, {
+          widthCss: 320,
+          heightCss: 36,
+          dpr: 1,
+          showChamfer: false,
+        }),
+      ).toBe(true);
+      const buf = m.putCalls[0]?.imageData.data;
+      expect(buf).toBeDefined();
+      if (buf) {
+        let minY = 1;
+        for (let i = 0; i < buf.length; i += 4) {
+          const y = relLum(buf[i] ?? 0, buf[i + 1] ?? 0, buf[i + 2] ?? 0);
+          if (y < minY) minY = y;
+        }
+        expect(cr(minY, mutedY), `${id} min body CR vs --hb-text-muted`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
+    }
+  });
 });

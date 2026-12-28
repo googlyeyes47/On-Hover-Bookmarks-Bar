@@ -655,19 +655,19 @@ body {
 .pop-theme-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3.5px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
   height: 23px;
-  padding: 0 4px 0 5px;
+  padding: 0 3px 0 4px;
   border-radius: 999px;
   border: 1px solid var(--control-border);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 550;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -2660,19 +2660,24 @@ mark.hb-match {
   }
 
   .drawer-theme-dot,
+  .drawer-theme-dot[data-metallic],
   .pop-theme-chip-dot,
+  .pop-theme-chip-dot[data-metallic],
   .pop-look-chip-dot {
     forced-color-adjust: none;
     border: 1px solid CanvasText;
+    background-image: none;
     box-shadow: none;
   }
 
-  .pop-theme-chip[aria-pressed="true"] .pop-theme-chip-dot {
+  .pop-theme-chip[aria-pressed="true"] .pop-theme-chip-dot,
+  .pop-theme-chip[aria-pressed="true"] .pop-theme-chip-dot[data-metallic] {
     border-color: HighlightText;
   }
 
   .drawer-theme-reset,
   .pop-theme-chip,
+  .pop-theme-chip[data-jury-rank],
   .drawer-looks-manage,
   .pop-look-chip,
   .pop-looks-studio-btn,
@@ -2693,6 +2698,7 @@ mark.hb-match {
   .drawer-footer-btn {
     background: ButtonFace;
     background-image: none;
+    border-color: ButtonBorder;
     color: ButtonText;
     box-shadow: none;
   }

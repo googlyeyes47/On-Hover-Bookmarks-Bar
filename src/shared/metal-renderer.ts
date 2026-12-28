@@ -117,7 +117,7 @@ interface ResolvedPalette {
   readonly midRGB: RgbTuple;
   readonly highRGB: RgbTuple;
   readonly glintRGB: RgbTuple;
-  readonly enforceAaa: boolean;
+  readonly minContrastTarget: number;
 }
 
 interface RigLutPair {
@@ -369,7 +369,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: false,
       barHex: "#cfd5dd",
       menuHex: "#e1e6ec",
-      juryScore: 91,
+      juryScore: 84,
       roundsUsed: 4,
     },
     textHex: "#0d1117",
@@ -420,7 +420,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: false,
       barHex: "#dce1e8",
       menuHex: "#ebeff4",
-      juryScore: 89,
+      juryScore: 87,
       roundsUsed: 7,
     },
     textHex: "#0d1117",
@@ -428,7 +428,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
     chamferRGB: [255, 255, 255],
     chamferDarkRGB: [172, 182, 195],
     chamferCreaseRGB: [122, 134, 150],
-    shadowRGB: [158, 168, 182],
+    shadowRGB: [176, 185, 198],
     midRGB: [190, 199, 211],
     highRGB: [241, 245, 249],
     glintRGB: [254, 255, 255],
@@ -516,7 +516,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: false,
       barHex: "#d7dce2",
       menuHex: "#e7ebf0",
-      juryScore: 90,
+      juryScore: 74,
       roundsUsed: 4,
     },
     textHex: "#0d1117",
@@ -562,7 +562,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#2e343d",
       menuHex: "#252b33",
-      juryScore: 89,
+      juryScore: 88,
       roundsUsed: 5,
     },
     textHex: "#ffffff",
@@ -723,7 +723,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#252a32",
       menuHex: "#1e232a",
-      juryScore: 91,
+      juryScore: 70,
       roundsUsed: 4,
     },
     textHex: "#ffffff",
@@ -774,7 +774,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#1e232a",
       menuHex: "#191e25",
-      juryScore: 90,
+      juryScore: 80,
       roundsUsed: 4,
     },
     textHex: "#ffffff",
@@ -869,7 +869,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: false,
       barHex: "#d4c298",
       menuHex: "#e6d8b6",
-      juryScore: 91,
+      juryScore: 82,
       roundsUsed: 4,
     },
     textHex: "#120d06",
@@ -920,7 +920,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: false,
       barHex: "#dfc8be",
       menuHex: "#efe0d9",
-      juryScore: 89,
+      juryScore: 83,
       roundsUsed: 5,
     },
     textHex: "#140c0a",
@@ -977,7 +977,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#3d241c",
       menuHex: "#321d16",
-      juryScore: 90,
+      juryScore: 86,
       roundsUsed: 5,
     },
     textHex: "#ffffff",
@@ -1086,7 +1086,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#1d2e47",
       menuHex: "#17253a",
-      juryScore: 91,
+      juryScore: 81,
       roundsUsed: 4,
     },
     textHex: "#ffffff",
@@ -1135,7 +1135,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#1a332a",
       menuHex: "#142922",
-      juryScore: 88,
+      juryScore: 85,
       roundsUsed: 5,
     },
     textHex: "#ffffff",
@@ -1188,7 +1188,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       isDark: true,
       barHex: "#391d25",
       menuHex: "#2e171e",
-      juryScore: 88,
+      juryScore: 78,
       roundsUsed: 5,
     },
     textHex: "#ffffff",
@@ -1247,7 +1247,7 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
     chamferRGB: [255, 254, 249],
     chamferDarkRGB: [172, 166, 154],
     chamferCreaseRGB: [122, 117, 106],
-    shadowRGB: [173, 167, 155],
+    shadowRGB: [180, 174, 162],
     midRGB: [204, 199, 189],
     highRGB: [246, 243, 234],
     glintRGB: [254, 253, 249],
@@ -1369,7 +1369,8 @@ const LUT_CACHE = new Map<string, Uint32Array>();
 function buildCustomPalette(baseHex: string): ResolvedPalette {
   const [cR, cG, cB] = hexToRgb(baseHex);
   const cY = relativeLuminance(cR, cG, cB);
-  const isDark = cY < 0.22;
+  // Must match LUMINANCE_POLARITY_CROSSOVER in src/shared/dom.ts so text polarity never diverges.
+  const isDark = cY < 0.179128784747792;
 
   if (isDark) {
     return {
@@ -1397,7 +1398,7 @@ function buildCustomPalette(baseHex: string): ResolvedPalette {
         Math.min(255, Math.round(cG * 1.72 + 30)),
         Math.min(255, Math.round(cB * 1.72 + 30)),
       ],
-      enforceAaa: cY < 0.14,
+      minContrastTarget: cY < 0.14 ? 7.08 : 4.65,
     };
   }
 
@@ -1424,7 +1425,7 @@ function buildCustomPalette(baseHex: string): ResolvedPalette {
       Math.min(255, Math.round(cG + (255 - cG) * 0.88)),
       Math.min(255, Math.round(cB + (255 - cB) * 0.88)),
     ],
-    enforceAaa: false,
+    minContrastTarget: cY >= 0.42 ? 7.08 : 4.65,
   };
 }
 
@@ -1443,7 +1444,7 @@ function resolvePalette(config: MetalFinishConfig, customBaseHex?: string): Reso
     midRGB: config.midRGB,
     highRGB: config.highRGB,
     glintRGB: config.glintRGB,
-    enforceAaa: true,
+    minContrastTarget: 7.08,
   };
 }
 
@@ -1457,17 +1458,17 @@ function buildConductorLut32(
 
   const lut = new Uint32Array(512);
   let [sR, sG, sB] = palette.shadowRGB;
-  const [mR, mG, mB] = palette.midRGB;
+  let [mR, mG, mB] = palette.midRGB;
   let [hR, hG, hB] = palette.highRGB;
   let [gR, gG, gB] = palette.glintRGB;
 
-  if (palette.enforceAaa) {
+  if (palette.minContrastTarget > 0) {
     const [tR, tG, tB] = hexToRgb(palette.textHex);
     const textY = relativeLuminance(tR, tG, tB);
-    const targetCR = 7.08;
+    const targetCR = palette.minContrastTarget;
 
     if (palette.mode === "dark") {
-      const maxSafeY = (textY + 0.05) / targetCR - 0.05;
+      const maxSafeY = Math.max(0.004, (textY + 0.05) / targetCR - 0.05);
       const gY = relativeLuminance(gR, gG, gB);
       if (gY > maxSafeY && gY > 0.001) {
         const k = (maxSafeY / gY) ** (1 / 2.22);
@@ -1484,13 +1485,20 @@ function buildConductorLut32(
         hB *= k;
       }
     } else {
-      const minSafeY = targetCR * (textY + 0.05) - 0.05;
+      const minSafeY = Math.min(0.92, targetCR * (textY + 0.05) - 0.05);
       const sY = relativeLuminance(sR, sG, sB);
       if (sY < minSafeY) {
         const k = (minSafeY / Math.max(sY, 0.01)) ** (1 / 2.22);
         sR = Math.min(255, sR * k);
         sG = Math.min(255, sG * k);
         sB = Math.min(255, sB * k);
+      }
+      const mY = relativeLuminance(mR, mG, mB);
+      if (mY < minSafeY) {
+        const k = (minSafeY / Math.max(mY, 0.01)) ** (1 / 2.22);
+        mR = Math.min(255, mR * k);
+        mG = Math.min(255, mG * k);
+        mB = Math.min(255, mB * k);
       }
     }
   }

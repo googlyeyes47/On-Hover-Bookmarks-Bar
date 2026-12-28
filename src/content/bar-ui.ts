@@ -29,6 +29,7 @@ import {
 import {
   clearMetalCanvas,
   getMetalFinishIdForSettings,
+  isMetalFinishId,
   renderMetalBarToCanvas,
 } from "../shared/metal-renderer";
 import {
@@ -499,6 +500,7 @@ export class HoverBarUI {
   private microHandle: HTMLButtonElement;
   private bar: HTMLElement;
   private metalCanvasEl: HTMLCanvasElement;
+  private lastSurfaceBarHex: string | undefined = undefined;
   private fxStageEl: HTMLElement;
   private barSheenEl: HTMLElement;
   private workspaceBtn: HTMLButtonElement;
@@ -2186,6 +2188,7 @@ export class HoverBarUI {
       : this.settings.themeMode === "dark" ||
         (this.settings.themeMode === "auto" && this.themeMedia.matches);
     this.effectiveDark = isDark;
+    this.lastSurfaceBarHex = surfaceTokens?.barBg;
 
     this.root.dataset.theme = isDark ? "dark" : "light";
     this.root.dataset.style = this.settings.visualStyle;
@@ -2318,6 +2321,11 @@ export class HoverBarUI {
       clearMetalCanvas(this.metalCanvasEl);
       return;
     }
+    // Defer expensive pixel synthesis & scratch allocation until the bar is actually open.
+    // show() always invokes syncMetalCanvas() immediately after revealing and laying out `.hb-bar`.
+    if (!this.isOpen) {
+      return;
+    }
 
     // `.hb-zoom-stage` has CSS width `100% * var(--hb-zoom)` with `transform: scale(1 / var(--hb-zoom))`,
     // so `.hb-bar`'s actual CSS layout box is in stage CSS px (`clientWidth`/`clientHeight`, or
@@ -2341,8 +2349,13 @@ export class HoverBarUI {
     const dpr = Math.min(2, Math.max(1, (window.devicePixelRatio || 1) / zoom));
     const glassAlpha =
       this.settings.visualStyle === "glass" ? this.settings.glassOpacityPct / 100 : undefined;
-    const customBaseHex =
-      this.settings.themeSurfaceMode === "custom" ? this.settings.customBarHex : undefined;
+    const isDirectMetalPreset =
+      this.settings.themeSurfaceMode === "preset" && isMetalFinishId(this.settings.themePresetId);
+    const customBaseHex = isDirectMetalPreset
+      ? undefined
+      : this.settings.themeSurfaceMode === "custom"
+        ? this.settings.customBarHex
+        : this.lastSurfaceBarHex;
 
     renderMetalBarToCanvas(this.metalCanvasEl, finishId, {
       widthCss,
@@ -2350,7 +2363,7 @@ export class HoverBarUI {
       dpr,
       glassAlpha,
       customBaseHex,
-      showChamfer: true,
+      showChamfer: this.settings.depth3d !== "flat",
     });
   }
 

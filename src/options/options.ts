@@ -50,6 +50,7 @@ import {
 import {
   clearMetalCanvas,
   getMetalFinishIdForSettings,
+  isMetalFinishId,
   METAL_FINISH_MAP,
   renderMetalBarToCanvas,
   renderMetalSwatchToCanvas,
@@ -3408,9 +3409,14 @@ function createLivePreview(
   let lastFolderIconStyle: FolderIconStyle = getCurrentSettings().folderIconStyle;
   let lastRenderedSettings: Settings | null = null;
   let lastEffectiveDark = false;
+  let lastSurfaceBarHex: string | undefined;
   let metalResizeRaf: number | null = null;
 
-  const syncPreviewMetalCanvas = (s: Settings, effectiveDark: boolean) => {
+  const syncPreviewMetalCanvas = (s: Settings, effectiveDark: boolean, surfaceBarHex?: string) => {
+    if (s.visualStyle === "high-contrast" || previewRoot.dataset.deadZone === "true") {
+      clearMetalCanvas(previewMetalCanvas);
+      return;
+    }
     const finishId = getMetalFinishIdForSettings(s, effectiveDark);
     if (!finishId) {
       clearMetalCanvas(previewMetalCanvas);
@@ -3432,16 +3438,20 @@ function createLivePreview(
           : s.barHeightPx || 34,
     );
     const bgAlpha = Math.max(0.55, Math.min(0.98, s.glassOpacityPct / 100));
+    const isDirectMetalPreset = s.themeSurfaceMode === "preset" && isMetalFinishId(s.themePresetId);
+    const resolvedFallbackHex = surfaceBarHex ?? lastSurfaceBarHex;
+    const customBaseHex = isDirectMetalPreset
+      ? undefined
+      : s.themeSurfaceMode === "custom"
+        ? sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)
+        : resolvedFallbackHex;
     renderMetalBarToCanvas(previewMetalCanvas, finishId, {
       widthCss,
       heightCss,
       dpr: Math.min(2, window.devicePixelRatio || 1),
       glassAlpha: s.visualStyle === "glass" ? bgAlpha : undefined,
-      customBaseHex:
-        s.themeSurfaceMode === "custom"
-          ? sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)
-          : undefined,
-      showChamfer: true,
+      customBaseHex,
+      showChamfer: s.depth3d !== "flat",
     });
   };
 
@@ -3453,7 +3463,11 @@ function createLivePreview(
       metalResizeRaf = requestAnimationFrame(() => {
         metalResizeRaf = null;
         if (!collapsed && barEl.isConnected) {
-          syncPreviewMetalCanvas(lastRenderedSettings ?? getCurrentSettings(), lastEffectiveDark);
+          syncPreviewMetalCanvas(
+            lastRenderedSettings ?? getCurrentSettings(),
+            lastEffectiveDark,
+            lastSurfaceBarHex,
+          );
         }
       });
     });
@@ -3623,7 +3637,8 @@ function createLivePreview(
     }
 
     syncThemeEffectsStage(previewFxStage, s);
-    syncPreviewMetalCanvas(s, isDarkBar);
+    lastSurfaceBarHex = surfaceTokens?.barBg;
+    syncPreviewMetalCanvas(s, isDarkBar, lastSurfaceBarHex);
 
     workspaceBtn.hidden = !s.showWorkspaceSwitcher;
     extensionsBtn.hidden = !s.showExtensionsButton;
@@ -5444,17 +5459,15 @@ async function initOptions(): Promise<void> {
             ...BROWSER_THEME_PRESETS.filter((p) => !visibleSet.has(p.id)).map((p) => p.id),
           ];
     const nextOrderKey = orderedIds.join(",");
+    let preserveFocus: HTMLElement | null = null;
     if (nextOrderKey !== lastSwatchDomOrderKey) {
       lastSwatchDomOrderKey = nextOrderKey;
       const activeEl = document.activeElement;
-      const preserveFocus =
+      preserveFocus =
         activeEl instanceof HTMLElement && themeSwatchGrid.contains(activeEl) ? activeEl : null;
       for (const id of orderedIds) {
         const btn = themeChipBtns.get(id);
         if (btn) themeSwatchGrid.appendChild(btn);
-      }
-      if (preserveFocus && !preserveFocus.hidden) {
-        preserveFocus.focus();
       }
     }
 
@@ -5477,6 +5490,9 @@ async function initOptions(): Promise<void> {
     }
     if (!anyVisibleChecked && firstVisibleBtn) {
       firstVisibleBtn.tabIndex = 0;
+    }
+    if (preserveFocus && !preserveFocus.hidden) {
+      preserveFocus.focus();
     }
   };
 
