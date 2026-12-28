@@ -1625,7 +1625,7 @@
     visibility var(--hb-dur-dismiss) var(--hb-ease-exit);
 }
 
-/* Dedicated procedural brushed-metal surface canvas (always underneath .hb-fx-stage & .hb-bar-sheen) */
+/* Dedicated procedural PBR surface canvas (20 metals + 51 non-metal editions; always underneath .hb-fx-stage & .hb-bar-sheen) */
 .hb-metal-canvas {
   position: absolute;
   inset: 0;

@@ -26,12 +26,7 @@ import {
   resolveEffectiveSurfaceTokens,
   svgIcon,
 } from "../shared/dom";
-import {
-  clearMetalCanvas,
-  getMetalFinishIdForSettings,
-  isMetalFinishId,
-  renderMetalBarToCanvas,
-} from "../shared/metal-renderer";
+import { isMetalFinishId } from "../shared/metal-renderer";
 import {
   chordFromKeyboardEvent,
   detectShortcutPlatform,
@@ -39,6 +34,11 @@ import {
   isSafeExtensionShortcut,
   parseShortcutChord,
 } from "../shared/shortcuts";
+import {
+  clearSurfaceCanvas,
+  getSurfaceFinishForSettings,
+  renderSurfaceBarToCanvas,
+} from "../shared/surface-renderer";
 import { syncThemeEffectsStage } from "../shared/theme-effects";
 import type {
   ApplyExtensionProfileResult,
@@ -2313,12 +2313,12 @@ export class HoverBarUI {
   private syncMetalCanvas(effectiveDarkOverride?: boolean): void {
     const effectiveDark = effectiveDarkOverride ?? this.effectiveDark;
     if (this.settings.visualStyle === "high-contrast" || this.root.dataset.deadZone === "true") {
-      clearMetalCanvas(this.metalCanvasEl);
+      clearSurfaceCanvas(this.metalCanvasEl);
       return;
     }
-    const finishId = getMetalFinishIdForSettings(this.settings, effectiveDark);
-    if (finishId === null) {
-      clearMetalCanvas(this.metalCanvasEl);
+    const finish = getSurfaceFinishForSettings(this.settings, effectiveDark);
+    if (finish === null) {
+      clearSurfaceCanvas(this.metalCanvasEl);
       return;
     }
     // Defer expensive pixel synthesis & scratch allocation until the bar is actually open.
@@ -2351,13 +2351,14 @@ export class HoverBarUI {
       this.settings.visualStyle === "glass" ? this.settings.glassOpacityPct / 100 : undefined;
     const isDirectMetalPreset =
       this.settings.themeSurfaceMode === "preset" && isMetalFinishId(this.settings.themePresetId);
-    const customBaseHex = isDirectMetalPreset
-      ? undefined
-      : this.settings.themeSurfaceMode === "custom"
-        ? this.settings.customBarHex
-        : this.lastSurfaceBarHex;
+    const customBaseHex =
+      finish.kind === "metal" && !isDirectMetalPreset
+        ? this.settings.themeSurfaceMode === "custom"
+          ? this.settings.customBarHex
+          : this.lastSurfaceBarHex
+        : undefined;
 
-    renderMetalBarToCanvas(this.metalCanvasEl, finishId, {
+    renderSurfaceBarToCanvas(this.metalCanvasEl, finish, {
       widthCss,
       heightCss,
       dpr,
@@ -10376,7 +10377,7 @@ export class HoverBarUI {
 
   destroy(): void {
     this.resizeObserver.disconnect();
-    clearMetalCanvas(this.metalCanvasEl);
+    clearSurfaceCanvas(this.metalCanvasEl);
     this.themeMedia.removeEventListener("change", this.handleThemeChange);
     this.reducedMotionMedia.removeEventListener("change", this.handleReducedMotionChange);
     window.removeEventListener("pointerdown", this.handleGlobalPointerDown, { capture: true });

@@ -76,6 +76,7 @@
   overflow: hidden;
   box-sizing: border-box;
 }
+/* Dedicated procedural PBR surface canvas (20 metals + 51 non-metal editions; underneath .hb-fx-stage & .hb-bar-sheen) */
 .hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas {
   position: absolute;
   inset: 0;
@@ -574,7 +575,8 @@
   }
 }
 @media (forced-colors: active) {
-  .hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas {
+  .hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas,
+  .hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas[data-surface-finish] {
     display: none !important;
   }
   .hb-root[data-preview="true"]:not([data-bar-border="none"]) .hb-bar,

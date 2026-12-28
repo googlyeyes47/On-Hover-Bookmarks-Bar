@@ -1,10 +1,14 @@
 import {
   BROWSER_THEME_PRESET_MAP,
+  type BrowserThemePreset,
   CURATED_VISUAL_PRESETS,
   type CuratedVisualPreset,
   DEFAULT_SETTINGS,
+  getThemeFamilyId,
+  isLegacyThemePresetId,
   matchesVisualPreset,
   sanitizeSettings,
+  UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
   applyStudioThemeToDocument,
@@ -56,13 +60,15 @@ interface EffectsModeOption {
 type FlagshipThemePresetId =
   | "natural-titanium"
   | "sunburst-slate"
+  | "botanical-porcelain"
   | "spring-blossom"
   | "autumn-ember"
   | "winter-frost"
   | "dark-oled"
   | "kyoto-obsidian"
   | "warm-oled"
-  | "rainy-day";
+  | "rainy-day"
+  | "midnight-ink";
 
 type SurfaceQuickId = "auto" | FlagshipThemePresetId;
 
@@ -78,6 +84,7 @@ interface SurfaceQuickOption {
   label: string;
   title: string;
   isMetal?: boolean;
+  isPbr?: boolean;
   patch: SurfaceQuickPatch;
   matches: (settings: Settings) => boolean;
 }
@@ -161,6 +168,7 @@ const FOLDER_STYLE_CHIP_LABELS: Record<FolderIconStyle, string> = {
 const FLAGSHIP_THEME_PRESET_IDS: readonly FlagshipThemePresetId[] = [
   "natural-titanium",
   "sunburst-slate",
+  "botanical-porcelain",
   "spring-blossom",
   "autumn-ember",
   "winter-frost",
@@ -168,12 +176,37 @@ const FLAGSHIP_THEME_PRESET_IDS: readonly FlagshipThemePresetId[] = [
   "kyoto-obsidian",
   "warm-oled",
   "rainy-day",
+  "midnight-ink",
 ];
 
 const FLAGSHIP_QUICK_LABELS: Partial<Record<FlagshipThemePresetId, string>> = {
   "natural-titanium": "Raw Titanium",
   "sunburst-slate": "Sunburst Slate",
 };
+
+function buildSurfaceTooltip(preset: BrowserThemePreset): string {
+  if (preset.juryRank) {
+    return `${preset.name} (Jury #${preset.juryRank} Brushed Metal) — ${preset.tagline}`;
+  }
+
+  const familyEditions = preset.familyId ? UPGRADED_THEME_FAMILIES.get(preset.familyId) : undefined;
+  const editionCount = familyEditions?.length ?? 0;
+
+  if (preset.id === "dark-oled" && editionCount > 1) {
+    return `${preset.name} (Pure 100% #000000 OLED Obsidian + ${editionCount} Jury Editions) — ${preset.tagline}`;
+  }
+
+  if (preset.nonMetalJuryRank && preset.editionName) {
+    const editionNote = editionCount > 1 ? ` · ${editionCount} Jury Editions` : "";
+    return `${preset.name} (Non-Metal Grand Jury #${preset.nonMetalJuryRank} — ${preset.editionName} PBR) — ${preset.tagline}${editionNote}`;
+  }
+
+  if (preset.editionName && editionCount > 1) {
+    return `${preset.name} (Edition #1 — ${preset.editionName} PBR) — ${preset.tagline} · ${editionCount} Jury Editions`;
+  }
+
+  return `${preset.name} — ${preset.tagline}`;
+}
 
 function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
   const options: SurfaceQuickOption[] = [
@@ -193,14 +226,12 @@ function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
     const preset = BROWSER_THEME_PRESET_MAP.get(id);
     if (!preset) continue;
     const label = FLAGSHIP_QUICK_LABELS[id] ?? preset.name;
-    const title = preset.juryRank
-      ? `${preset.name} (Jury #${preset.juryRank} Brushed Metal) — ${preset.tagline}`
-      : `${preset.name} — ${preset.tagline}`;
     options.push({
       id,
       label,
-      title,
+      title: buildSurfaceTooltip(preset),
       isMetal: Boolean(preset.metalFinishId),
+      isPbr: Boolean(preset.pbrFinishId),
       patch: {
         themeSurfaceMode: "preset",
         themePresetId: preset.id,
@@ -208,7 +239,9 @@ function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
         accentPreset: preset.suggestedAccent,
       },
       matches: (settings) =>
-        settings.themeSurfaceMode === "preset" && settings.themePresetId === preset.id,
+        settings.themeSurfaceMode === "preset" &&
+        !isLegacyThemePresetId(settings.themePresetId) &&
+        getThemeFamilyId(settings.themePresetId) === preset.id,
     });
   }
 
@@ -331,7 +364,7 @@ function syncAllUi(): void {
     fxGroupEl.dataset.dimmed = String(isDimmed);
     if (!isPreset) {
       fxGroupEl.title =
-        "Pick a Bar Theme below (such as Raw Titanium or Winter Frost) to see Theme Effects";
+        "Pick a Bar Theme below (such as Raw Titanium, Sage Porcelain, or Winter Frost) to see Theme Effects";
     } else if (isHighContrast) {
       fxGroupEl.title = "Theme Effects are paused in Crisp Contrast style";
     } else {
@@ -347,11 +380,26 @@ function syncAllUi(): void {
     }
   }
 
+  const activePreset =
+    currentSettings.themeSurfaceMode === "preset"
+      ? BROWSER_THEME_PRESET_MAP.get(currentSettings.themePresetId)
+      : undefined;
+
   let firstSurface = true;
   for (const [id, entry] of surfaceButtons.entries()) {
     const isChecked = id === matchedSurfaceId;
     entry.button.setAttribute("aria-checked", String(isChecked));
     entry.button.tabIndex = matchedSurfaceId ? (isChecked ? 0 : -1) : firstSurface ? 0 : -1;
+    if (
+      isChecked &&
+      activePreset?.editionRank &&
+      activePreset.editionRank > 1 &&
+      activePreset.editionName
+    ) {
+      entry.button.title = `${entry.option.title} · Active: Edition #${activePreset.editionRank} (${activePreset.editionName})`;
+    } else {
+      entry.button.title = entry.option.title;
+    }
     firstSurface = false;
   }
 
@@ -616,9 +664,9 @@ function renderSurfaceChips(): void {
   const orderedButtons: HTMLButtonElement[] = [];
 
   for (const option of SURFACE_QUICK_OPTIONS) {
-    const surfaceDataset: Record<string, string> = option.isMetal
-      ? { surface: option.id, surfaceMetal: "true" }
-      : { surface: option.id };
+    const surfaceDataset: Record<string, string> = { surface: option.id };
+    if (option.isMetal) surfaceDataset.surfaceMetal = "true";
+    if (option.isPbr) surfaceDataset.surfacePbr = "true";
     const swatch = el("span", {
       className: "surface-swatch",
       dataset: surfaceDataset,

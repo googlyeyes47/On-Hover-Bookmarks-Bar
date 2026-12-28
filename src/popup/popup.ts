@@ -1,10 +1,13 @@
 import {
   BROWSER_THEME_PRESET_MAP,
   extractHostname,
+  getThemeFamilyId,
   isBookmarkUpdateNewer,
+  isLegacyThemePresetId,
   resolveClickDisposition,
   resolveSiteRuleDetailed,
   sanitizeAccentHex,
+  UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
   ACCENT_PRESET_OPTIONS,
@@ -22,6 +25,7 @@ import { MAX_EFFECTS_PER_THEME, resolveActiveThemeEffectIds } from "../shared/th
 import type {
   ApplyExtensionProfileResult,
   BarLayout,
+  BaseNonMetalThemeId,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
@@ -44,6 +48,7 @@ import type {
   ShadowPreset,
   SiteRuleMode,
   SurfaceTexture,
+  ThemeEditionRank,
   ThemeMode,
   TriggerExtensionShortcutResult,
   UndoExtensionProfileResult,
@@ -414,6 +419,25 @@ const POPUP_QUICK_THEMES: readonly QuickThemeEntry[] = [
   { id: "rainy-day", shortLabel: "Rainy" },
   { id: "sunny-day", shortLabel: "Sunny" },
 ];
+
+function shortEditionWord(editionName?: string): string {
+  if (!editionName) return "";
+  const words = editionName.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "";
+  const last = words[words.length - 1] ?? "";
+  if (last === "Stone" && words.length >= 2) {
+    return words[words.length - 2] ?? last;
+  }
+  return last;
+}
+
+function isQuickThemeActive(settings: Settings, quickThemeId: BrowserThemePresetId): boolean {
+  return (
+    settings.themeSurfaceMode === "preset" &&
+    !isLegacyThemePresetId(settings.themePresetId) &&
+    getThemeFamilyId(settings.themePresetId) === quickThemeId
+  );
+}
 
 function matchesCustomPreset(settings: Settings, preset: CustomStylePreset): boolean {
   const entries = Object.entries(preset.patch) as Array<[keyof Settings, unknown]>;
@@ -2300,6 +2324,71 @@ async function initPopup(): Promise<void> {
       attrs: { "aria-hidden": "true" },
     });
     const themeStripLabel = el("span", { className: "drawer-theme-label" });
+
+    const editionRanks: readonly ThemeEditionRank[] = [1, 2, 3];
+    const editionButtons = new Map<ThemeEditionRank, HTMLButtonElement>();
+    const editionSwitcher = el("div", {
+      id: "hb-pop-edition-switcher",
+      className: "pop-edition-switcher",
+      attrs: { role: "group", "aria-label": "Theme surface edition" },
+    });
+    editionSwitcher.hidden = true;
+
+    for (const rank of editionRanks) {
+      const btn = el("button", {
+        className: "pop-edition-btn",
+        type: "button",
+        text: `#${rank}`,
+        attrs: { "aria-pressed": "false" },
+        dataset: { popEdition: String(rank) },
+        on: {
+          click: () => {
+            if (
+              currentSettings.themeSurfaceMode !== "preset" ||
+              isLegacyThemePresetId(currentSettings.themePresetId)
+            ) {
+              return;
+            }
+            const familyId = getThemeFamilyId(currentSettings.themePresetId);
+            const family = UPGRADED_THEME_FAMILIES.get(familyId as BaseNonMetalThemeId);
+            const target = family?.[rank - 1];
+            if (!target || currentSettings.themePresetId === target.id) return;
+            void applySettingPatch({
+              themeSurfaceMode: "preset",
+              themePresetId: target.id,
+              surfaceTexture: target.surfaceTexture,
+            });
+          },
+        },
+      });
+      editionButtons.set(rank, btn);
+      editionSwitcher.appendChild(btn);
+    }
+
+    editionSwitcher.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") {
+        return;
+      }
+      const active = document.activeElement;
+      if (!(active instanceof HTMLButtonElement)) return;
+      const curRank = Number(active.dataset.popEdition);
+      if (curRank !== 1 && curRank !== 2 && curRank !== 3) return;
+      e.preventDefault();
+      const nextRank: ThemeEditionRank =
+        e.key === "Home"
+          ? 1
+          : e.key === "End"
+            ? 3
+            : e.key === "ArrowRight"
+              ? curRank === 3
+                ? 1
+                : ((curRank + 1) as ThemeEditionRank)
+              : curRank === 1
+                ? 3
+                : ((curRank - 1) as ThemeEditionRank);
+      editionButtons.get(nextRank)?.focus();
+    });
+
     const themeResetBtn = el("button", {
       className: "drawer-theme-reset",
       type: "button",
@@ -2307,25 +2396,69 @@ async function initPopup(): Promise<void> {
       title: "Return bar surface to automatic Light / Dark theme",
       attrs: { "aria-label": "Reset theme match to Auto" },
     });
+    const themeStripActions = el(
+      "div",
+      { className: "drawer-theme-actions" },
+      editionSwitcher,
+      themeResetBtn,
+    );
     const themeStrip = el(
       "div",
       { className: "drawer-theme-strip" },
       el("div", { className: "drawer-theme-info" }, themeDot, themeStripLabel),
-      themeResetBtn,
+      themeStripActions,
     );
 
     const syncThemeStrip = (s: Settings) => {
       if (s.themeSurfaceMode === "auto") {
         themeStrip.hidden = true;
+        editionSwitcher.hidden = true;
         return;
       }
       themeStrip.hidden = false;
       let hex: string;
       let labelText: string;
+      let titleText: string;
+      let showEditionSwitcher = false;
+
       if (s.themeSurfaceMode === "preset") {
         const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
         hex = preset ? preset.barHex : sanitizeAccentHex(s.customBarHex, "#d2d6dc");
-        labelText = preset ? `Theme: ${preset.name}` : "Theme: Preset";
+        const isLegacy = isLegacyThemePresetId(s.themePresetId) || Boolean(preset?.isLegacy);
+        const familyId = getThemeFamilyId(s.themePresetId);
+        const family = !isLegacy
+          ? UPGRADED_THEME_FAMILIES.get(familyId as BaseNonMetalThemeId)
+          : undefined;
+
+        if (preset && family) {
+          showEditionSwitcher = true;
+          const baseName = family[0].name;
+          const activeRank: ThemeEditionRank = preset.editionRank ?? 1;
+          if (activeRank === 1) {
+            labelText = `Theme: ${baseName} · #1`;
+          } else {
+            const shortEdition = shortEditionWord(preset.editionName);
+            labelText = shortEdition
+              ? `Theme: ${baseName} · #${activeRank} ${shortEdition}`
+              : `Theme: ${baseName} · #${activeRank}`;
+          }
+          titleText = preset.editionName
+            ? `Theme: ${baseName} · #${activeRank} ${preset.editionName}`
+            : labelText;
+          for (const rank of editionRanks) {
+            const btn = editionButtons.get(rank);
+            const edPreset = family[rank - 1];
+            if (!btn || !edPreset) continue;
+            const edName = edPreset.editionName ?? edPreset.name;
+            btn.setAttribute("aria-pressed", String(rank === activeRank));
+            btn.title = `#${rank} ${edName} — ${edPreset.tagline}`;
+            btn.setAttribute("aria-label", `${baseName} Edition #${rank}: ${edName}`);
+          }
+        } else {
+          labelText = preset ? `Theme: ${preset.name}` : "Theme: Preset";
+          titleText = preset ? `Theme: ${preset.name} — ${preset.tagline}` : labelText;
+        }
+
         if (
           preset &&
           (Boolean(preset.metalFinishId) || preset.surfaceTexture === "brushed-metal")
@@ -2337,11 +2470,26 @@ async function initPopup(): Promise<void> {
       } else {
         hex = sanitizeAccentHex(s.customBarHex, "#d2d6dc");
         labelText = `Theme: Custom ${hex}`;
+        titleText = labelText;
         delete themeDot.dataset.metallic;
       }
+
+      if (!showEditionSwitcher) {
+        const hadEditionFocus = editionSwitcher.contains(document.activeElement);
+        editionSwitcher.hidden = true;
+        for (const btn of editionButtons.values()) {
+          btn.setAttribute("aria-pressed", "false");
+        }
+        if (hadEditionFocus) {
+          themeResetBtn.focus();
+        }
+      } else {
+        editionSwitcher.hidden = false;
+      }
+
       themeDot.style.setProperty("--dot-bg", hex);
       themeStripLabel.textContent = labelText;
-      themeStripLabel.title = labelText;
+      themeStripLabel.title = titleText;
     };
     syncThemeStrip(currentSettings);
     drawerSyncFns.push(syncThemeStrip);
@@ -2388,9 +2536,7 @@ async function initPopup(): Promise<void> {
     for (const entry of POPUP_QUICK_THEMES) {
       const preset = BROWSER_THEME_PRESET_MAP.get(entry.id);
       if (!preset) continue;
-      const isActive =
-        currentSettings.themeSurfaceMode === "preset" &&
-        currentSettings.themePresetId === preset.id;
+      const isActive = isQuickThemeActive(currentSettings, entry.id);
       const isMetallic = Boolean(preset.metalFinishId);
       const metallicTone = preset.isDark ? "dark" : "light";
       const chipDot = el("span", {
@@ -2413,7 +2559,9 @@ async function initPopup(): Promise<void> {
       const chipTitle =
         preset.juryRank !== undefined
           ? `Top 5 Jury #${preset.juryRank} — ${preset.name}: ${preset.tagline}`
-          : `${preset.name} — ${preset.tagline}`;
+          : preset.nonMetalJuryRank !== undefined
+            ? `Top 5 Studio #${preset.nonMetalJuryRank} — ${preset.name}: ${preset.tagline}`
+            : `${preset.name} — ${preset.tagline}`;
       const chip = el(
         "button",
         {
@@ -2568,9 +2716,8 @@ async function initPopup(): Promise<void> {
     );
 
     const syncQuickThemes = (s: Settings) => {
-      const isPresetMode = s.themeSurfaceMode === "preset";
       for (const [presetId, btn] of quickThemeButtons.entries()) {
-        btn.setAttribute("aria-pressed", String(isPresetMode && s.themePresetId === presetId));
+        btn.setAttribute("aria-pressed", String(isQuickThemeActive(s, presetId)));
       }
     };
     syncQuickThemes(currentSettings);

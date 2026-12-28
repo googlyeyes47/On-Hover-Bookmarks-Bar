@@ -8,7 +8,10 @@ import {
   EXTENSION_PROFILE_ICONS,
   extractVisualStylePatch,
   formatTooltipUrl,
+  getThemeFamilyId,
   isBookmarkUpdateNewer,
+  isLegacyThemePresetId,
+  LEGACY_THEME_PRESETS,
   MAX_CUSTOM_PRESET_NAME_LEN,
   MAX_CUSTOM_PRESETS,
   MAX_EXTENSION_PROFILES,
@@ -20,12 +23,14 @@ import {
   matchesVisualPreset,
   NATIVE_BRIDGE_HOST_NAME,
   normalizeHostnameInput,
+  PRIMARY_THEME_PRESETS,
   parseChromeThemeManifest,
   SIZE_PRESETS,
   sanitizeAccentHex,
   sanitizeCustomPresets,
   sanitizeOptionalHex,
   sanitizeSettings,
+  UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
   ACCENT_PRESET_OPTIONS,
@@ -47,14 +52,7 @@ import {
   sampleScreenHex,
   svgIcon,
 } from "../shared/dom";
-import {
-  clearMetalCanvas,
-  getMetalFinishIdForSettings,
-  isMetalFinishId,
-  METAL_FINISH_MAP,
-  renderMetalBarToCanvas,
-  renderMetalSwatchToCanvas,
-} from "../shared/metal-renderer";
+import { isMetalFinishId, METAL_FINISH_MAP } from "../shared/metal-renderer";
 import {
   chordFromKeyboardEvent,
   detectShortcutPlatform,
@@ -62,6 +60,13 @@ import {
   isSafeExtensionShortcut,
   parseShortcutChord,
 } from "../shared/shortcuts";
+import {
+  clearSurfaceCanvas,
+  getSurfaceFinishDescriptorForPreset,
+  getSurfaceFinishForSettings,
+  renderSurfaceBarToCanvas,
+  renderSurfaceSwatchToCanvas,
+} from "../shared/surface-renderer";
 import {
   getDefaultThemeEffectIds,
   getThemeEffectOptions,
@@ -75,6 +80,7 @@ import type {
   AccentPreset,
   ApplyExtensionProfileResult,
   BarBorderStyle,
+  BaseNonMetalThemeId,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
@@ -93,11 +99,13 @@ import type {
   InstalledExtensionInfo,
   MenuItemDensity,
   NativeBridgePingResult,
+  PrimaryThemePresetId,
   Settings,
   SettingsWithZoom,
   SiteRuleMode,
   StudioThemeMode,
   SurfaceTexture,
+  ThemeEditionTier,
   ThemeEffectOption,
   ThemeEffectPrimitive,
   ThemePresetCategory,
@@ -258,6 +266,7 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "itemRadiusPx",
     "showFavicons",
     "folderIconStyle",
+    "showLegacyThemes",
     "themeEffectsEnabled",
     "themeEffectsAnimated",
     "themeEffectIntensityPct",
@@ -432,8 +441,30 @@ const THEME_CATEGORY_FILTER_ORDER: readonly ThemeCategoryFilter[] = [
   "classic",
 ];
 
+type ThemeGalleryViewMode = "families" | "editions";
+
+const THEME_EDITION_TIER_LABELS: Record<ThemeEditionTier, string> = {
+  "authentic-pure": "Authentic Pure",
+  "sculpted-tactile": "Sculpted Tactile",
+  "collector-atelier": "Collector Atelier",
+};
+
+const THEME_EDITION_MEDAL_LABELS: Record<1 | 2 | 3, string> = {
+  1: "Gold",
+  2: "Silver",
+  3: "Bronze",
+};
+
+const LEGACY_CATEGORY_ORDER: readonly Exclude<ThemePresetCategory, "metals">[] = [
+  "seasons",
+  "dark",
+  "daylight",
+  "weather",
+  "classic",
+];
+
 const BRUSHED_METAL_PRESETS: readonly BrowserThemePreset[] = [
-  ...BROWSER_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId)),
+  ...PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId)),
 ].sort((a, b) => {
   const ra = a.juryRank ?? Number.POSITIVE_INFINITY;
   const rb = b.juryRank ?? Number.POSITIVE_INFINITY;
@@ -443,6 +474,27 @@ const BRUSHED_METAL_PRESETS: readonly BrowserThemePreset[] = [
   if (sa !== sb) return sb - sa;
   return 0;
 });
+
+const ALL_PBR_GALLERY_PRESETS: readonly BrowserThemePreset[] = (() => {
+  const ordered: BrowserThemePreset[] = [];
+  for (const primary of PRIMARY_THEME_PRESETS) {
+    ordered.push(primary);
+    if (primary.familyId && primary.pbrFinishId) {
+      const family = UPGRADED_THEME_FAMILIES.get(primary.familyId);
+      if (family) {
+        ordered.push(family[1], family[2]);
+      }
+    }
+  }
+  return ordered;
+})();
+
+function formatThemePresetDisplayName(preset: BrowserThemePreset): string {
+  if (preset.editionName && !preset.name.includes(preset.editionName)) {
+    return `${preset.name} · ${preset.editionName}`;
+  }
+  return preset.name;
+}
 
 function normalizeThemeSearchText(value: string): string {
   return value
@@ -473,8 +525,52 @@ function buildThemePresetSearchHaystack(p: BrowserThemePreset): string {
       );
     }
   }
+  if (p.editionName) {
+    parts.push(p.editionName, "pbr", "procedural", "edition", "editions");
+  }
+  if (p.editionTier) {
+    parts.push(p.editionTier, THEME_EDITION_TIER_LABELS[p.editionTier]);
+  }
+  if (p.editionRank) {
+    parts.push(
+      `edition ${p.editionRank}`,
+      `edition #${p.editionRank}`,
+      `ed ${p.editionRank}`,
+      `ed #${p.editionRank}`,
+      THEME_EDITION_MEDAL_LABELS[p.editionRank],
+      "top 3",
+      "jury editions",
+    );
+    if (p.editionRank === 1) {
+      parts.push("3 editions");
+    }
+  }
   if (p.juryRank) {
-    parts.push("top 5", "top5", "jury", "jury pick", "winner", "podium", `#${p.juryRank}`);
+    parts.push(
+      "top 5",
+      "top5",
+      "grand jury",
+      "jury",
+      "jury pick",
+      "winner",
+      "podium",
+      `#${p.juryRank}`,
+    );
+  }
+  if (p.nonMetalJuryRank) {
+    parts.push(
+      "top 5",
+      "top5",
+      "grand jury",
+      "jury",
+      "jury pick",
+      "winner",
+      "podium",
+      `#${p.nonMetalJuryRank}`,
+    );
+  }
+  if (p.isLegacy) {
+    parts.push("legacy", "pure css", "pure-css", "pre-pbr", "original", "minimalist");
   }
   const raw = parts.join(" ").toLowerCase();
   const folded = normalizeThemeSearchText(raw);
@@ -3334,6 +3430,7 @@ function createLivePreview(
               syncPreviewMetalCanvas(
                 lastRenderedSettings ?? getCurrentSettings(),
                 lastEffectiveDark,
+                lastSurfaceBarHex,
               );
             }
           });
@@ -3414,12 +3511,12 @@ function createLivePreview(
 
   const syncPreviewMetalCanvas = (s: Settings, effectiveDark: boolean, surfaceBarHex?: string) => {
     if (s.visualStyle === "high-contrast" || previewRoot.dataset.deadZone === "true") {
-      clearMetalCanvas(previewMetalCanvas);
+      clearSurfaceCanvas(previewMetalCanvas);
       return;
     }
-    const finishId = getMetalFinishIdForSettings(s, effectiveDark);
-    if (!finishId) {
-      clearMetalCanvas(previewMetalCanvas);
+    const finish = getSurfaceFinishForSettings(s, effectiveDark);
+    if (!finish) {
+      clearSurfaceCanvas(previewMetalCanvas);
       return;
     }
     const rect = barEl.getBoundingClientRect();
@@ -3440,12 +3537,13 @@ function createLivePreview(
     const bgAlpha = Math.max(0.55, Math.min(0.98, s.glassOpacityPct / 100));
     const isDirectMetalPreset = s.themeSurfaceMode === "preset" && isMetalFinishId(s.themePresetId);
     const resolvedFallbackHex = surfaceBarHex ?? lastSurfaceBarHex;
-    const customBaseHex = isDirectMetalPreset
-      ? undefined
-      : s.themeSurfaceMode === "custom"
-        ? sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)
-        : resolvedFallbackHex;
-    renderMetalBarToCanvas(previewMetalCanvas, finishId, {
+    const customBaseHex =
+      finish.kind === "metal" && !isDirectMetalPreset
+        ? s.themeSurfaceMode === "custom"
+          ? sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)
+          : resolvedFallbackHex
+        : undefined;
+    renderSurfaceBarToCanvas(previewMetalCanvas, finish, {
       widthCss,
       heightCss,
       dpr: Math.min(2, window.devicePixelRatio || 1),
@@ -3715,11 +3813,13 @@ function createLivePreview(
       s.visualStyle === "high-contrast"
         ? SHADOW_LABELS[s.shadowPreset]
         : activeThemePreset
-          ? activeThemePreset.name
+          ? formatThemePresetDisplayName(activeThemePreset)
           : s.themeSurfaceMode === "custom"
             ? `Custom ${sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)}`
             : SHADOW_LABELS[s.shadowPreset];
-    summaryEl.textContent = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${themeTag}`;
+    const summaryText = `Live Preview · ${LAYOUT_LABELS[s.barLayout]} · ${STYLE_LABELS[s.visualStyle]} · ${themeTag}`;
+    summaryEl.textContent = summaryText;
+    summaryEl.title = summaryText;
 
     // Stage Telemetry Strip: live WCAG contrast, active geometry summary, storage.sync byte budget
     const telemetryTokens =
@@ -5354,7 +5454,7 @@ async function initOptions(): Promise<void> {
       el("h2", { text: "Hover Bar Themes & Surface Material" }),
       el("span", {
         className: "card-sub",
-        text: "20 Brushed Metals, Seasons, Dark, Daylight, Weather & Classic",
+        text: "71 Procedural PBR Finishes · 37 Families · 17 Legacy",
       }),
     ),
   );
@@ -5385,7 +5485,7 @@ async function initOptions(): Promise<void> {
     ),
   );
 
-  // Block 2 — Categorized Hover Bar Theme Gallery (37 Themes: 20 Brushed Metals, Seasons, Dark, Daylight, Weather, Classic)
+  // Block 2 — Categorized Hover Bar Theme Gallery (Families 37 / All Editions 71)
   const swatchBlockLabelId = `hb-theme-swatches-${++controlCounter}`;
   const swatchBlockLabel = el("span", {
     id: swatchBlockLabelId,
@@ -5394,16 +5494,32 @@ async function initOptions(): Promise<void> {
   });
   const swatchBlockDesc = el("span", {
     className: "row-desc",
-    text: "One-click palettes pairing brushed metals, atmospheric textures, dropdowns & accents.",
+    text: "Procedural PBR metals & tactile materials pairing surfaces, dropdowns & accents.",
   });
 
+  let activeGalleryViewMode: ThemeGalleryViewMode = "families";
   let activeThemeCatFilter: ThemeCategoryFilter = "all";
   let activeSettingsSearchTokens: string[] = [];
   const themeCatFilterBtns = new Map<ThemeCategoryFilter, HTMLButtonElement>();
+  const themeCatCountEls = new Map<ThemeCategoryFilter, HTMLElement>();
   const themeCatFilterBar = el("div", {
     className: "theme-cat-filter-bar",
     attrs: { role: "group", "aria-label": "Filter themes by category" },
   });
+
+  const themeViewModeBtns = new Map<ThemeGalleryViewMode, HTMLButtonElement>();
+  const themeViewModeBar = el("div", {
+    id: "hb-theme-view-mode",
+    className: "theme-view-mode",
+    attrs: { role: "group", "aria-label": "Theme gallery view mode" },
+  });
+
+  const themeGalleryToolbar = el(
+    "div",
+    { className: "theme-gallery-toolbar" },
+    themeCatFilterBar,
+    themeViewModeBar,
+  );
 
   const themeSwatchGrid = el("div", {
     id: "hb-theme-swatch-grid",
@@ -5411,23 +5527,31 @@ async function initOptions(): Promise<void> {
     attrs: { role: "radiogroup", "aria-labelledby": swatchBlockLabelId },
   });
   const themeChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
+  const themeChipCanvases = new Map<BrowserThemePresetId, HTMLCanvasElement>();
+  const themeChipEditionPills = new Map<BrowserThemePresetId, HTMLElement>();
   const themePresetSearchHaystack = new Map<BrowserThemePresetId, string>(
     BROWSER_THEME_PRESETS.map((p) => [p.id, buildThemePresetSearchHaystack(p)]),
   );
 
-  const getPresetsForCategory = (cat: ThemeCategoryFilter): readonly BrowserThemePreset[] => {
-    if (cat === "all") return BROWSER_THEME_PRESETS;
+  const getActiveGalleryPool = (): readonly BrowserThemePreset[] =>
+    activeGalleryViewMode === "editions" ? ALL_PBR_GALLERY_PRESETS : PRIMARY_THEME_PRESETS;
+
+  const getPresetsForCategory = (
+    cat: ThemeCategoryFilter,
+    pool: readonly BrowserThemePreset[] = getActiveGalleryPool(),
+  ): readonly BrowserThemePreset[] => {
+    if (cat === "all") return pool;
     if (cat === "metals") return BRUSHED_METAL_PRESETS;
-    return BROWSER_THEME_PRESETS.filter((p) => p.category === cat);
+    return pool.filter((p) => p.category === cat);
   };
 
   const getVisibleThemePresets = (): readonly BrowserThemePreset[] => {
     if (activeSettingsSearchTokens.length > 0) {
-      const tokenMatches = BROWSER_THEME_PRESETS.filter((p) => {
+      const tokenMatches = ALL_PBR_GALLERY_PRESETS.filter((p) => {
         const hay = themePresetSearchHaystack.get(p.id) ?? "";
         return activeSettingsSearchTokens.every((tok) => hay.includes(tok));
       });
-      if (tokenMatches.length === 0) return BROWSER_THEME_PRESETS;
+      if (tokenMatches.length === 0) return getActiveGalleryPool();
       if (
         tokenMatches.some((p) => p.juryRank !== undefined) &&
         tokenMatches.every((p) => Boolean(p.metalFinishId))
@@ -5444,19 +5568,35 @@ async function initOptions(): Promise<void> {
     return getPresetsForCategory(activeThemeCatFilter);
   };
 
+  const swatchDpr = Math.min(2, window.devicePixelRatio || 1);
   let lastSwatchDomOrderKey = "";
 
+  const syncThemeCategoryCounts = () => {
+    const pool = getActiveGalleryPool();
+    for (const cat of THEME_CATEGORY_FILTER_ORDER) {
+      const countEl = themeCatCountEls.get(cat);
+      if (countEl) {
+        countEl.textContent = `(${getPresetsForCategory(cat, pool).length})`;
+      }
+    }
+  };
+
   const syncThemeChipStates = (s: Settings) => {
-    themeCatFilterBar.hidden = activeSettingsSearchTokens.length > 0;
+    const isSearching = activeSettingsSearchTokens.length > 0;
+    themeGalleryToolbar.hidden = isSearching;
+    themeCatFilterBar.hidden = isSearching;
+    themeViewModeBar.hidden = isSearching;
+    themeSwatchGrid.dataset.galleryView = activeGalleryViewMode;
+
     const visiblePresets = getVisibleThemePresets();
     const visibleSet = new Set(visiblePresets.map((p) => p.id));
 
     const orderedIds: BrowserThemePresetId[] =
-      activeSettingsSearchTokens.length === 0 && activeThemeCatFilter !== "metals"
-        ? BROWSER_THEME_PRESETS.map((p) => p.id)
+      !isSearching && activeThemeCatFilter !== "metals"
+        ? ALL_PBR_GALLERY_PRESETS.map((p) => p.id)
         : [
             ...visiblePresets.map((p) => p.id),
-            ...BROWSER_THEME_PRESETS.filter((p) => !visibleSet.has(p.id)).map((p) => p.id),
+            ...ALL_PBR_GALLERY_PRESETS.filter((p) => !visibleSet.has(p.id)).map((p) => p.id),
           ];
     const nextOrderKey = orderedIds.join(",");
     let preserveFocus: HTMLElement | null = null;
@@ -5471,22 +5611,95 @@ async function initOptions(): Promise<void> {
       }
     }
 
+    const activePreset =
+      s.themeSurfaceMode === "preset" ? BROWSER_THEME_PRESET_MAP.get(s.themePresetId) : undefined;
+    const isFamiliesMode = !isSearching && activeGalleryViewMode === "families";
+
     let anyVisibleChecked = false;
     let firstVisibleBtn: HTMLButtonElement | undefined;
     for (const id of orderedIds) {
       const btn = themeChipBtns.get(id);
       if (!btn) continue;
+      const preset = BROWSER_THEME_PRESET_MAP.get(id);
       const isVisible = visibleSet.has(id);
       btn.hidden = !isVisible;
       if (isVisible && !firstVisibleBtn) {
         firstVisibleBtn = btn;
       }
-      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === id;
+
+      const isPrimaryUpgraded = Boolean(
+        preset?.familyId && preset.pbrFinishId && preset.editionRank === 1,
+      );
+      const activeEditionInFamily =
+        isFamiliesMode &&
+        isPrimaryUpgraded &&
+        activePreset &&
+        !activePreset.isLegacy &&
+        activePreset.familyId === preset?.familyId
+          ? activePreset
+          : null;
+
+      const checked = isVisible
+        ? isFamiliesMode && isPrimaryUpgraded
+          ? Boolean(activeEditionInFamily)
+          : s.themeSurfaceMode === "preset" && s.themePresetId === id
+        : false;
+
       if (checked && isVisible) {
         anyVisibleChecked = true;
       }
       btn.setAttribute("aria-checked", checked ? "true" : "false");
       btn.tabIndex = checked && isVisible ? 0 : -1;
+
+      // Sync miniature procedural PBR canvas (live-updates family card to active Ed. #2/#3 in Families mode;
+      // lazily paints secondary edition canvases the first time they become visible)
+      if (isVisible && preset) {
+        const chipCanvas = themeChipCanvases.get(id);
+        if (chipCanvas) {
+          const displayPreset = activeEditionInFamily ?? preset;
+          const finish = getSurfaceFinishDescriptorForPreset(displayPreset.id);
+          if (finish) {
+            renderSurfaceSwatchToCanvas(chipCanvas, finish, 160, 44, swatchDpr);
+            if (finish.kind === "pbr") {
+              btn.dataset.pbrFinish = finish.id;
+            }
+          }
+        }
+      }
+
+      // Sync inline 3-Editions / active edition pill inside .theme-chip-meta
+      const editionPill = themeChipEditionPills.get(id);
+      if (editionPill && preset?.editionRank) {
+        if (isPrimaryUpgraded && isFamiliesMode) {
+          if (activeEditionInFamily?.editionRank === 2) {
+            editionPill.textContent = "Ed. #2";
+            editionPill.dataset.activeEdition = "2";
+            editionPill.title = `Edition #2 of 3 active · ${activeEditionInFamily.editionName ?? ""}`;
+          } else if (activeEditionInFamily?.editionRank === 3) {
+            editionPill.textContent = "Ed. #3";
+            editionPill.dataset.activeEdition = "3";
+            editionPill.title = `Edition #3 of 3 active · ${activeEditionInFamily.editionName ?? ""}`;
+          } else if (activeEditionInFamily?.editionRank === 1) {
+            editionPill.textContent = "Ed. 1/3";
+            editionPill.dataset.activeEdition = "1";
+            editionPill.title = `Edition #1 of 3 active · ${activeEditionInFamily.editionName ?? ""}`;
+          } else {
+            editionPill.textContent = "3 Editions";
+            delete editionPill.dataset.activeEdition;
+            editionPill.title = "3 blind-jury PBR editions available";
+          }
+        } else {
+          editionPill.textContent = `Ed. #${preset.editionRank}`;
+          if (checked) {
+            editionPill.dataset.activeEdition = String(preset.editionRank);
+          } else {
+            delete editionPill.dataset.activeEdition;
+          }
+          editionPill.title = preset.editionName
+            ? `Edition #${preset.editionRank} · ${preset.editionName}`
+            : `Edition #${preset.editionRank}`;
+        }
+      }
     }
     if (!anyVisibleChecked && firstVisibleBtn) {
       firstVisibleBtn.tabIndex = 0;
@@ -5504,9 +5717,39 @@ async function initOptions(): Promise<void> {
     syncThemeChipStates(settings);
   };
 
+  const setGalleryViewMode = (nextMode: ThemeGalleryViewMode) => {
+    if (activeGalleryViewMode === nextMode) return;
+    activeGalleryViewMode = nextMode;
+    for (const [mode, btn] of themeViewModeBtns) {
+      btn.setAttribute("aria-pressed", mode === nextMode ? "true" : "false");
+    }
+    syncThemeCategoryCounts();
+    syncThemeChipStates(settings);
+  };
+
+  for (const [mode, label] of [
+    ["families", `Families (${PRIMARY_THEME_PRESETS.length})`],
+    ["editions", `All Editions (${ALL_PBR_GALLERY_PRESETS.length})`],
+  ] as const) {
+    const viewBtn = el("button", {
+      className: "theme-view-mode-btn",
+      type: "button",
+      dataset: { galleryView: mode },
+      attrs: { "aria-pressed": mode === activeGalleryViewMode ? "true" : "false" },
+      text: label,
+      on: {
+        click: () => setGalleryViewMode(mode),
+      },
+    });
+    themeViewModeBtns.set(mode, viewBtn);
+    themeViewModeBar.appendChild(viewBtn);
+  }
+
   for (const cat of THEME_CATEGORY_FILTER_ORDER) {
     const count = getPresetsForCategory(cat).length;
     const labelText = cat === "all" ? "All" : THEME_CATEGORY_LABELS[cat];
+    const countSpan = el("span", { className: "theme-cat-count", text: `(${count})` });
+    themeCatCountEls.set(cat, countSpan);
     const filterBtn = el(
       "button",
       {
@@ -5519,17 +5762,20 @@ async function initOptions(): Promise<void> {
         },
       },
       labelText,
-      el("span", { className: "theme-cat-count", text: `(${count})` }),
+      countSpan,
     );
     themeCatFilterBtns.set(cat, filterBtn);
     themeCatFilterBar.appendChild(filterBtn);
   }
 
-  const swatchDpr = Math.min(2, window.devicePixelRatio || 1);
-
-  for (let i = 0; i < BROWSER_THEME_PRESETS.length; i++) {
-    const swatch = BROWSER_THEME_PRESETS[i];
+  for (let i = 0; i < ALL_PBR_GALLERY_PRESETS.length; i++) {
+    const swatch = ALL_PBR_GALLERY_PRESETS[i];
     if (!swatch) continue;
+
+    const isSecondaryEdition = Boolean(swatch.editionRank && swatch.editionRank > 1);
+    const isUpgradedPrimary = Boolean(
+      swatch.familyId && swatch.pbrFinishId && swatch.editionRank === 1,
+    );
 
     const accentOpt = ACCENT_PRESET_MAP.get(swatch.suggestedAccent);
     const chipAccentHex = accentOpt
@@ -5538,20 +5784,29 @@ async function initOptions(): Promise<void> {
         : accentOpt.light.accent
       : "#1a73e8";
 
-    let metalCanvas: HTMLCanvasElement | null = null;
-    if (swatch.metalFinishId) {
-      metalCanvas = el("canvas", {
+    let surfaceCanvas: HTMLCanvasElement | null = null;
+    const finishDesc = getSurfaceFinishDescriptorForPreset(swatch.id);
+    if (finishDesc) {
+      surfaceCanvas = el("canvas", {
         className: "theme-chip-metal-canvas",
         attrs: { "aria-hidden": "true" },
       });
-      renderMetalSwatchToCanvas(metalCanvas, swatch.metalFinishId, 160, 44, swatchDpr);
+      // Render all 37 primary cards immediately on init; secondary (-e2/-e3) cards paint lazily on reveal
+      if (!isSecondaryEdition) {
+        renderSurfaceSwatchToCanvas(surfaceCanvas, finishDesc, 160, 44, swatchDpr);
+      }
+      themeChipCanvases.set(swatch.id, surfaceCanvas);
     }
 
-    const juryBadge = swatch.juryRank
+    const overallJuryRank = swatch.juryRank ?? swatch.nonMetalJuryRank;
+    const juryBadge = overallJuryRank
       ? el("span", {
           className: "theme-chip-jury-badge",
-          dataset: { rank: String(swatch.juryRank) },
-          text: `Top 5 · #${swatch.juryRank}`,
+          dataset: {
+            rank: String(overallJuryRank),
+            collection: swatch.juryRank ? "metals" : "non-metal",
+          },
+          text: `Top 5 · #${overallJuryRank}`,
         })
       : null;
 
@@ -5561,7 +5816,7 @@ async function initOptions(): Promise<void> {
         className: "theme-chip-preview",
         dataset: { texture: swatch.surfaceTexture },
       },
-      metalCanvas,
+      surfaceCanvas,
       el(
         "span",
         { className: "theme-chip-dots", attrs: { "aria-hidden": "true" } },
@@ -5582,20 +5837,52 @@ async function initOptions(): Promise<void> {
     if (swatch.metalFinishId) {
       chipDataset.metalFinish = swatch.metalFinishId;
     }
+    if (swatch.pbrFinishId) {
+      chipDataset.pbrFinish = swatch.pbrFinishId;
+    }
     if (swatch.juryRank) {
       chipDataset.juryRank = String(swatch.juryRank);
+    }
+    if (swatch.nonMetalJuryRank) {
+      chipDataset.nonMetalJuryRank = String(swatch.nonMetalJuryRank);
+    }
+    if (swatch.editionRank) {
+      chipDataset.editionRank = String(swatch.editionRank);
+    }
+    if (isSecondaryEdition) {
+      chipDataset.secondaryEdition = "true";
+    }
+
+    let editionsPillEl: HTMLElement | null = null;
+    let chipMetaRow: HTMLElement | null = null;
+    if (isUpgradedPrimary || isSecondaryEdition) {
+      editionsPillEl = el("span", {
+        className: "theme-chip-editions-pill",
+        text: isUpgradedPrimary ? "3 Editions" : `Ed. #${swatch.editionRank}`,
+      });
+      themeChipEditionPills.set(swatch.id, editionsPillEl);
+      const tierTag =
+        isSecondaryEdition && swatch.editionTier
+          ? el("span", {
+              className: "theme-chip-tier-micro",
+              text: THEME_EDITION_TIER_LABELS[swatch.editionTier],
+            })
+          : null;
+      chipMetaRow = el("span", { className: "theme-chip-meta" }, editionsPillEl, tierTag);
     }
 
     const chipBtn = el(
       "button",
       {
-        className: "theme-chip",
+        // Strictly keep `.theme-chip` on the 37 canonical family cards; secondary editions use `.theme-sub-chip`
+        className: isSecondaryEdition ? "theme-sub-chip" : "theme-chip",
         type: "button",
         dataset: chipDataset,
         attrs: {
           role: "radio",
           "aria-checked": "false",
           tabindex: i === 0 ? "0" : "-1",
+          ...(isSecondaryEdition ? { hidden: "" } : {}),
         },
         on: {
           click: () => {
@@ -5606,7 +5893,7 @@ async function initOptions(): Promise<void> {
                 surfaceTexture: swatch.surfaceTexture,
                 accentPreset: swatch.suggestedAccent,
               },
-              `Applied "${swatch.name}" theme`,
+              `Applied "${formatThemePresetDisplayName(swatch)}" theme`,
             );
           },
         },
@@ -5628,6 +5915,7 @@ async function initOptions(): Promise<void> {
         }),
       ),
       el("span", { className: "theme-chip-tag", text: swatch.tagline }),
+      chipMetaRow,
     );
     chipBtn.style.setProperty("--chip-bar", swatch.barHex);
     chipBtn.style.setProperty("--chip-menu", swatch.menuHex);
@@ -5660,7 +5948,7 @@ async function initOptions(): Promise<void> {
               surfaceTexture: nextSwatch.surfaceTexture,
               accentPreset: nextSwatch.suggestedAccent,
             },
-            `Applied "${nextSwatch.name}" theme`,
+            `Applied "${formatThemePresetDisplayName(nextSwatch)}" theme`,
           );
           themeChipBtns.get(nextSwatch.id)?.focus();
         }
@@ -5670,14 +5958,236 @@ async function initOptions(): Promise<void> {
     themeChipBtns.set(swatch.id, chipBtn);
     themeSwatchGrid.appendChild(chipBtn);
   }
-  lastSwatchDomOrderKey = BROWSER_THEME_PRESETS.map((p) => p.id).join(",");
+  lastSwatchDomOrderKey = ALL_PBR_GALLERY_PRESETS.map((p) => p.id).join(",");
+
+  // Block 2A — Museum-Grade "Top 3 Jury Editions" Picker (shown directly below swatch grid for all 17 upgraded families)
+  const editionsTitleId = `hb-theme-editions-title-${++controlCounter}`;
+  const editionsTitleEl = el("span", {
+    id: editionsTitleId,
+    className: "editions-title",
+    text: "Top 3 Jury Editions",
+  });
+  const editionsBadgeEl = el("span", {
+    className: "editions-header-pill",
+    attrs: { hidden: "" },
+  });
+  const editionsDescEl = el("span", {
+    className: "row-desc",
+    text: "Blind World-Class Jury picks — compare Authentic Pure, Sculpted Tactile & Collector Atelier craft",
+  });
+  const editionsGrid = el("div", {
+    className: "edition-card-grid",
+    attrs: { role: "radiogroup", "aria-labelledby": editionsTitleId },
+  });
+  const editionsBlock = el(
+    "div",
+    {
+      id: "hb-theme-editions-block",
+      className: "theme-editions-block",
+      attrs: { hidden: "" },
+    },
+    el(
+      "div",
+      { className: "editions-header" },
+      el("div", { className: "editions-title-row" }, editionsTitleEl, editionsBadgeEl),
+      editionsDescEl,
+    ),
+    editionsGrid,
+  );
+
+  let renderedEditionsFamilyId: BaseNonMetalThemeId | null = null;
+  let renderedEditionBtns: Array<{
+    preset: BrowserThemePreset;
+    btn: HTMLButtonElement;
+  }> = [];
+
+  const buildEditionCardsForFamily = (familyId: BaseNonMetalThemeId) => {
+    clearNode(editionsGrid);
+    renderedEditionBtns = [];
+    const familyEditions = UPGRADED_THEME_FAMILIES.get(familyId);
+    if (!familyEditions) {
+      renderedEditionsFamilyId = null;
+      return;
+    }
+
+    const familyName = familyEditions[0].name;
+    editionsTitleEl.textContent = `Top 3 Jury Editions · ${familyName}`;
+
+    for (let idx = 0; idx < familyEditions.length; idx++) {
+      const ed = familyEditions[idx];
+      if (!ed?.pbrFinishId || !ed.editionRank) continue;
+
+      const canvas = el("canvas", {
+        className: "edition-card-canvas",
+        attrs: { "aria-hidden": "true" },
+      });
+      renderSurfaceSwatchToCanvas(canvas, { kind: "pbr", id: ed.pbrFinishId }, 200, 52, swatchDpr);
+
+      const medalText = `#${ed.editionRank} ${THEME_EDITION_MEDAL_LABELS[ed.editionRank]}${ed.juryScore !== undefined ? ` · ${ed.juryScore}` : ""}`;
+      const medalBadge = el("span", {
+        className: "edition-medal-badge",
+        dataset: { rank: String(ed.editionRank) },
+        text: medalText,
+      });
+
+      const checkEl = el(
+        "span",
+        { className: "edition-card-check", attrs: { "aria-hidden": "true" } },
+        makeCheckSvg(10),
+      );
+
+      const previewEl = el(
+        "div",
+        {
+          className: "edition-card-preview",
+          dataset: { texture: ed.surfaceTexture },
+        },
+        canvas,
+        medalBadge,
+        checkEl,
+      );
+
+      const tierPill = ed.editionTier
+        ? el("span", {
+            className: "edition-tier-pill",
+            dataset: { tier: ed.editionTier },
+            text: THEME_EDITION_TIER_LABELS[ed.editionTier],
+          })
+        : null;
+
+      const cardBtn = el(
+        "button",
+        {
+          className: "edition-card",
+          type: "button",
+          dataset: {
+            editionCard: ed.id,
+            editionRank: String(ed.editionRank),
+            ...(ed.editionTier ? { editionTier: ed.editionTier } : {}),
+            dark: ed.isDark ? "true" : "false",
+          },
+          attrs: {
+            role: "radio",
+            "aria-checked": "false",
+            tabindex: idx === 0 ? "0" : "-1",
+          },
+          on: {
+            click: () => {
+              void patch(
+                {
+                  themeSurfaceMode: "preset",
+                  themePresetId: ed.id,
+                  surfaceTexture: ed.surfaceTexture,
+                  accentPreset: ed.suggestedAccent,
+                },
+                `Applied "${formatThemePresetDisplayName(ed)}"`,
+              );
+            },
+          },
+        },
+        previewEl,
+        el(
+          "span",
+          { className: "edition-card-body" },
+          tierPill,
+          el("span", { className: "edition-card-name", text: ed.editionName ?? ed.name }),
+          el("span", {
+            className: "edition-card-tagline",
+            text: ed.tagline,
+            title: ed.tagline,
+          }),
+        ),
+      );
+      cardBtn.style.setProperty("--chip-bar", ed.barHex);
+
+      cardBtn.addEventListener("keydown", (ev) => {
+        if (renderedEditionBtns.length === 0) return;
+        let nextIdx = -1;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          nextIdx = (idx + 1) % renderedEditionBtns.length;
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          nextIdx = (idx - 1 + renderedEditionBtns.length) % renderedEditionBtns.length;
+        } else if (ev.key === "Home") {
+          nextIdx = 0;
+        } else if (ev.key === "End") {
+          nextIdx = renderedEditionBtns.length - 1;
+        }
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          const target = renderedEditionBtns[nextIdx];
+          if (target) {
+            void patch(
+              {
+                themeSurfaceMode: "preset",
+                themePresetId: target.preset.id,
+                surfaceTexture: target.preset.surfaceTexture,
+                accentPreset: target.preset.suggestedAccent,
+              },
+              `Applied "${formatThemePresetDisplayName(target.preset)}"`,
+            );
+            target.btn.focus();
+          }
+        }
+      });
+
+      editionsGrid.appendChild(cardBtn);
+      renderedEditionBtns.push({ preset: ed, btn: cardBtn });
+    }
+    renderedEditionsFamilyId = familyId;
+  };
+
+  const syncThemeEditionsUi = (s: Settings) => {
+    const familyId = getThemeFamilyId(s.themePresetId);
+    const familyEditions =
+      s.themeSurfaceMode === "preset"
+        ? UPGRADED_THEME_FAMILIES.get(familyId as BaseNonMetalThemeId)
+        : undefined;
+
+    if (!familyEditions) {
+      editionsBlock.hidden = true;
+      return;
+    }
+
+    editionsBlock.hidden = false;
+    editionsBlock.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
+
+    if (renderedEditionsFamilyId !== familyId) {
+      buildEditionCardsForFamily(familyId as BaseNonMetalThemeId);
+    }
+
+    const activeIsLegacy = isLegacyThemePresetId(s.themePresetId);
+    const nonMetalRank = familyEditions[0].nonMetalJuryRank;
+    if (activeIsLegacy) {
+      editionsBadgeEl.textContent = "Legacy Pure CSS Active";
+      editionsBadgeEl.dataset.state = "muted";
+      editionsBadgeEl.hidden = false;
+    } else if (nonMetalRank) {
+      editionsBadgeEl.textContent = `Grand Jury Top 5 · #${nonMetalRank}`;
+      editionsBadgeEl.dataset.state = "jury";
+      editionsBadgeEl.hidden = false;
+    } else {
+      editionsBadgeEl.hidden = true;
+    }
+
+    let anyChecked = false;
+    for (const ref of renderedEditionBtns) {
+      const checked = s.themePresetId === ref.preset.id;
+      if (checked) anyChecked = true;
+      ref.btn.setAttribute("aria-checked", checked ? "true" : "false");
+      ref.btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anyChecked && renderedEditionBtns[0]) {
+      renderedEditionBtns[0].btn.tabIndex = 0;
+    }
+  };
 
   const swatchBlockRow = el(
     "div",
     { className: "row row-stack" },
     el("div", { className: "row-info" }, swatchBlockLabel, swatchBlockDesc),
-    themeCatFilterBar,
+    themeGalleryToolbar,
     themeSwatchGrid,
+    editionsBlock,
   );
   searchableRows.push({
     panelId: "appearance",
@@ -5687,13 +6197,14 @@ async function initOptions(): Promise<void> {
     originalLabel: "Hover Bar Theme Gallery",
     descEl: swatchBlockDesc,
     originalDesc:
-      "One-click palettes pairing brushed metals, atmospheric textures, dropdowns & accents.",
+      "Procedural PBR metals & tactile materials pairing surfaces, dropdowns & accents.",
     keywords:
-      `hover bar theme gallery browser swatches palette brushed metals seasons dark daylight weather classic top 5 jury ${BROWSER_THEME_PRESETS.map((p) => themePresetSearchHaystack.get(p.id) ?? "").join(" ")}`.toLowerCase(),
+      `hover bar theme gallery browser swatches palette families all editions brushed metals seasons dark daylight weather classic top 5 top 3 grand jury editions authentic pure sculpted tactile collector atelier pbr procedural ${ALL_PBR_GALLERY_PRESETS.map((p) => themePresetSearchHaystack.get(p.id) ?? "").join(" ")}`.toLowerCase(),
   });
   syncControlFns.push((s) => {
     swatchBlockRow.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
     syncThemeChipStates(s);
+    syncThemeEditionsUi(s);
   });
   themeMatchCard.appendChild(swatchBlockRow);
 
@@ -5808,15 +6319,22 @@ async function initOptions(): Promise<void> {
     on: {
       click: () => {
         const presetId = settings.themePresetId;
+        const familyId = getThemeFamilyId(presetId);
         const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
           ...settings.themeEffectsByTheme,
         };
         delete nextByTheme[presetId];
+        if (familyId !== presetId) {
+          delete nextByTheme[familyId];
+        }
         const presetOptionIds = new Set(getThemeEffectOptions(presetId).map((o) => o.id));
         const nextStaticIds = settings.themeEffectsStaticIds.filter(
           (id) => !presetOptionIds.has(id),
         );
-        const presetName = BROWSER_THEME_PRESET_MAP.get(presetId)?.name ?? presetId;
+        const presetName =
+          BROWSER_THEME_PRESET_MAP.get(familyId)?.name ??
+          BROWSER_THEME_PRESET_MAP.get(presetId)?.name ??
+          presetId;
         void patch(
           {
             themeEffectsByTheme: nextByTheme,
@@ -5836,11 +6354,18 @@ async function initOptions(): Promise<void> {
     on: {
       click: () => {
         const presetId = settings.themePresetId;
+        const familyId = getThemeFamilyId(presetId);
         const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
           ...settings.themeEffectsByTheme,
-          [presetId]: [],
+          [familyId]: [],
         };
-        const presetName = BROWSER_THEME_PRESET_MAP.get(presetId)?.name ?? presetId;
+        if (familyId !== presetId) {
+          delete nextByTheme[presetId];
+        }
+        const presetName =
+          BROWSER_THEME_PRESET_MAP.get(familyId)?.name ??
+          BROWSER_THEME_PRESET_MAP.get(presetId)?.name ??
+          presetId;
         void patch({ themeEffectsByTheme: nextByTheme }, `Cleared effects for ${presetName}`);
       },
     },
@@ -5959,7 +6484,7 @@ async function initOptions(): Promise<void> {
     motionBtn: HTMLButtonElement;
   }
 
-  let renderedEffectsPresetId: BrowserThemePresetId | null = null;
+  let renderedEffectsFamilyId: PrimaryThemePresetId | null = null;
   let renderedFxCards: FxCardRefs[] = [];
 
   const toggleSingleThemeEffect = (opt: ThemeEffectOption) => {
@@ -5967,6 +6492,7 @@ async function initOptions(): Promise<void> {
       return;
     }
     const presetId = settings.themePresetId;
+    const familyId = getThemeFamilyId(presetId);
     const currentIds = resolveActiveThemeEffectIds({
       ...settings,
       themeSurfaceMode: "preset",
@@ -5979,8 +6505,11 @@ async function initOptions(): Promise<void> {
       : [...currentIds, opt.id].slice(0, MAX_EFFECTS_PER_THEME);
     const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
       ...settings.themeEffectsByTheme,
-      [presetId]: nextIds,
+      [familyId]: nextIds,
     };
+    if (familyId !== presetId) {
+      delete nextByTheme[presetId];
+    }
     const nextPatch: Partial<Settings> = {
       themeEffectsByTheme: nextByTheme,
     };
@@ -6018,7 +6547,8 @@ async function initOptions(): Promise<void> {
   const buildFxCardsForPreset = (presetId: BrowserThemePresetId) => {
     clearNode(fxCardGrid);
     renderedFxCards = [];
-    const options = getThemeEffectOptions(presetId);
+    const familyId = getThemeFamilyId(presetId);
+    const options = getThemeEffectOptions(familyId);
 
     for (const opt of options) {
       const emblem = el(
@@ -6092,16 +6622,20 @@ async function initOptions(): Promise<void> {
       fxCardGrid.appendChild(cardEl);
       renderedFxCards.push({ opt, cardEl, toggleBtn, descEl, motionBtn });
     }
-    renderedEffectsPresetId = presetId;
+    renderedEffectsFamilyId = familyId;
   };
 
   const syncThemeEffectsUi = (s: Settings, force: boolean) => {
-    if (renderedEffectsPresetId !== s.themePresetId) {
+    const familyId = getThemeFamilyId(s.themePresetId);
+    if (renderedEffectsFamilyId !== familyId) {
       buildFxCardsForPreset(s.themePresetId);
     }
 
     const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
-    const presetName = preset?.name ?? s.themePresetId;
+    const familyPreset = BROWSER_THEME_PRESET_MAP.get(familyId);
+    const presetName = preset?.isLegacy
+      ? preset.name
+      : (familyPreset?.name ?? preset?.name ?? s.themePresetId);
     const isHighContrast = s.visualStyle === "high-contrast";
     const isPresetMode = s.themeSurfaceMode === "preset";
     const isMotionOff = s.motionStyle === "off";
@@ -6234,6 +6768,286 @@ async function initOptions(): Promise<void> {
     syncThemeEffectsUi(s, force);
   });
   themeMatchCard.appendChild(fxBlockRow);
+
+  // Block 2C — Dedicated Toggleable "Legacy Themes (17)" Section (Pure-CSS Pre-PBR Themes)
+  const legacyBlockLabelId = `hb-legacy-themes-label-${++controlCounter}`;
+  const legacyBlockLabel = el("span", {
+    id: legacyBlockLabelId,
+    className: "row-label",
+    text: `Legacy Themes (${LEGACY_THEME_PRESETS.length})`,
+  });
+  const legacyBlockDesc = el("span", {
+    className: "row-desc",
+    text: "Original pre-PBR pure-CSS themes preserved for classic minimalists",
+  });
+
+  const legacyToggleBtn = el("button", {
+    id: "hb-toggle-legacy-themes",
+    className: "switch-btn",
+    type: "button",
+    attrs: {
+      role: "switch",
+      "aria-checked": settings.showLegacyThemes ? "true" : "false",
+      "aria-labelledby": legacyBlockLabelId,
+    },
+    on: {
+      click: () => {
+        const next = !settings.showLegacyThemes;
+        void patch(
+          { showLegacyThemes: next },
+          next ? "Legacy Themes (17) shown" : "Legacy Themes (17) hidden",
+        );
+      },
+    },
+  });
+
+  const legacyActiveNoticeText = el("span", {
+    className: "legacy-active-notice-text",
+    text: "",
+  });
+  const legacyUpgradePbrBtn = el("button", {
+    className: "btn btn-sm",
+    type: "button",
+    text: "Switch to PBR Edition #1",
+    on: {
+      click: () => {
+        const familyId = getThemeFamilyId(settings.themePresetId);
+        const pbrEdition1 = BROWSER_THEME_PRESET_MAP.get(familyId);
+        if (!pbrEdition1) return;
+        void patch(
+          {
+            themeSurfaceMode: "preset",
+            themePresetId: pbrEdition1.id,
+            surfaceTexture: pbrEdition1.surfaceTexture,
+            accentPreset: pbrEdition1.suggestedAccent,
+          },
+          `Switched to "${formatThemePresetDisplayName(pbrEdition1)}"`,
+        );
+      },
+    },
+  });
+  const legacyActiveNotice = el(
+    "div",
+    {
+      className: "legacy-active-notice",
+      attrs: { hidden: "" },
+    },
+    legacyActiveNoticeText,
+    legacyUpgradePbrBtn,
+  );
+
+  const legacyThemeGrid = el("div", {
+    id: "hb-legacy-theme-grid",
+    className: "legacy-theme-grid",
+    attrs: {
+      role: "radiogroup",
+      "aria-labelledby": legacyBlockLabelId,
+      ...(settings.showLegacyThemes ? {} : { hidden: "" }),
+    },
+  });
+
+  const orderedLegacyPresets: BrowserThemePreset[] = [];
+  const legacyChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
+
+  for (const cat of LEGACY_CATEGORY_ORDER) {
+    const groupPresets = LEGACY_THEME_PRESETS.filter((p) => p.category === cat);
+    if (groupPresets.length === 0) continue;
+
+    const catGrid = el("div", { className: "legacy-cat-grid" });
+    for (const p of groupPresets) {
+      const idx = orderedLegacyPresets.length;
+      orderedLegacyPresets.push(p);
+
+      const accentOpt = ACCENT_PRESET_MAP.get(p.suggestedAccent);
+      const chipAccentHex = accentOpt
+        ? p.isDark
+          ? accentOpt.dark.accent
+          : accentOpt.light.accent
+        : "#1a73e8";
+
+      // Pure-CSS preview swatch — strictly ZERO PBR <canvas>
+      const previewEl = el(
+        "div",
+        {
+          className: "theme-chip-preview",
+          dataset: { texture: p.surfaceTexture },
+        },
+        el(
+          "span",
+          { className: "theme-chip-dots", attrs: { "aria-hidden": "true" } },
+          el("span", { className: "theme-chip-accent-pill" }),
+          el("span", { className: "theme-chip-dot-wide" }),
+          el("span", { className: "theme-chip-dot" }),
+        ),
+        el("span", { className: "theme-chip-menu-lip", attrs: { "aria-hidden": "true" } }),
+      );
+
+      const displayName = p.name.replace(/\s*\(Legacy\)$/, "");
+      const displayTag = p.tagline.replace(/^Original pure-CSS\s*·\s*/i, "");
+
+      const legacyBtn = el(
+        "button",
+        {
+          className: "theme-legacy-chip",
+          type: "button",
+          dataset: {
+            legacyThemeId: p.id,
+            themeId: p.id,
+            themeCategory: p.category,
+            texture: p.surfaceTexture,
+            dark: p.isDark ? "true" : "false",
+            legacy: "true",
+          },
+          attrs: {
+            role: "radio",
+            "aria-checked": "false",
+            "aria-label": `${p.name} — Pure CSS`,
+            tabindex: idx === 0 ? "0" : "-1",
+            title: p.name,
+          },
+          on: {
+            click: () => {
+              void patch(
+                {
+                  themeSurfaceMode: "preset",
+                  themePresetId: p.id,
+                  surfaceTexture: p.surfaceTexture,
+                  accentPreset: p.suggestedAccent,
+                },
+                `Applied "${p.name}" theme`,
+              );
+            },
+          },
+        },
+        el(
+          "span",
+          { className: "theme-legacy-check", attrs: { "aria-hidden": "true" } },
+          makeCheckSvg(10),
+        ),
+        previewEl,
+        el(
+          "span",
+          { className: "theme-chip-head" },
+          el("span", { className: "theme-chip-name", text: displayName }),
+          el("span", { className: "legacy-pure-css-badge", text: "Pure CSS" }),
+        ),
+        el("span", { className: "theme-chip-tag", text: displayTag }),
+      );
+      legacyBtn.style.setProperty("--chip-bar", p.barHex);
+      legacyBtn.style.setProperty("--chip-menu", p.menuHex);
+      legacyBtn.style.setProperty("--chip-accent", chipAccentHex);
+
+      legacyBtn.addEventListener("keydown", (ev) => {
+        if (orderedLegacyPresets.length === 0) return;
+        let nextIdx = -1;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          nextIdx = (idx + 1) % orderedLegacyPresets.length;
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          nextIdx = (idx - 1 + orderedLegacyPresets.length) % orderedLegacyPresets.length;
+        } else if (ev.key === "Home") {
+          nextIdx = 0;
+        } else if (ev.key === "End") {
+          nextIdx = orderedLegacyPresets.length - 1;
+        }
+        if (nextIdx >= 0) {
+          ev.preventDefault();
+          const nextLegacy = orderedLegacyPresets[nextIdx];
+          if (nextLegacy) {
+            void patch(
+              {
+                themeSurfaceMode: "preset",
+                themePresetId: nextLegacy.id,
+                surfaceTexture: nextLegacy.surfaceTexture,
+                accentPreset: nextLegacy.suggestedAccent,
+              },
+              `Applied "${nextLegacy.name}" theme`,
+            );
+            legacyChipBtns.get(nextLegacy.id)?.focus();
+          }
+        }
+      });
+
+      legacyChipBtns.set(p.id, legacyBtn);
+      catGrid.appendChild(legacyBtn);
+    }
+
+    legacyThemeGrid.appendChild(
+      el(
+        "div",
+        { className: "legacy-cat-group", dataset: { legacyCategory: cat } },
+        el("div", {
+          className: "legacy-cat-heading",
+          text: `${THEME_CATEGORY_LABELS[cat]} · ${groupPresets.length}`,
+        }),
+        catGrid,
+      ),
+    );
+  }
+
+  const legacyBlockRow = el(
+    "div",
+    {
+      id: "hb-legacy-themes-block",
+      className: "row row-stack legacy-themes-block",
+    },
+    el(
+      "div",
+      { className: "legacy-header" },
+      el("div", { className: "row-info" }, legacyBlockLabel, legacyBlockDesc),
+      legacyToggleBtn,
+    ),
+    legacyActiveNotice,
+    legacyThemeGrid,
+  );
+
+  const syncLegacyThemesUi = (s: Settings) => {
+    const isHighContrast = s.visualStyle === "high-contrast";
+    legacyBlockRow.dataset.dimmed = isHighContrast ? "true" : "false";
+    legacyToggleBtn.setAttribute("aria-checked", s.showLegacyThemes ? "true" : "false");
+    legacyThemeGrid.hidden = !s.showLegacyThemes;
+
+    const activeLegacyPreset =
+      s.themeSurfaceMode === "preset" && isLegacyThemePresetId(s.themePresetId)
+        ? BROWSER_THEME_PRESET_MAP.get(s.themePresetId)
+        : undefined;
+
+    if (!s.showLegacyThemes && activeLegacyPreset) {
+      legacyActiveNoticeText.textContent = `Active: ${activeLegacyPreset.name} · Pure CSS`;
+      legacyActiveNotice.hidden = false;
+    } else {
+      legacyActiveNotice.hidden = true;
+    }
+
+    let anyChecked = false;
+    for (const p of orderedLegacyPresets) {
+      const btn = legacyChipBtns.get(p.id);
+      if (!btn) continue;
+      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === p.id;
+      if (checked) anyChecked = true;
+      btn.setAttribute("aria-checked", checked ? "true" : "false");
+      btn.tabIndex = checked ? 0 : -1;
+    }
+    if (!anyChecked && orderedLegacyPresets[0]) {
+      const firstBtn = legacyChipBtns.get(orderedLegacyPresets[0].id);
+      if (firstBtn) firstBtn.tabIndex = 0;
+    }
+  };
+
+  searchableRows.push({
+    panelId: "appearance",
+    cardEl: themeMatchCard,
+    rowEl: legacyBlockRow,
+    labelEl: legacyBlockLabel,
+    originalLabel: `Legacy Themes (${LEGACY_THEME_PRESETS.length})`,
+    descEl: legacyBlockDesc,
+    originalDesc: "Original pre-PBR pure-CSS themes preserved for classic minimalists",
+    keywords:
+      `legacy themes pure css pure-css pre-pbr original classic minimalists toggle show hide ${LEGACY_THEME_PRESETS.map((p) => themePresetSearchHaystack.get(p.id) ?? "").join(" ")}`.toLowerCase(),
+  });
+  syncControlFns.push((s) => {
+    syncLegacyThemesUi(s);
+  });
+  themeMatchCard.appendChild(legacyBlockRow);
 
   // Block 3 — Toolbar Eyedropper, Chrome Theme manifest.json Importer & Custom Colors
   const barColorInput = el("input", {
