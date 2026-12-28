@@ -1625,6 +1625,25 @@
     visibility var(--hb-dur-dismiss) var(--hb-ease-exit);
 }
 
+/* Dedicated procedural brushed-metal surface canvas (always underneath .hb-fx-stage & .hb-bar-sheen) */
+.hb-metal-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+}
+
+.hb-metal-canvas[hidden],
+.hb-root[data-style="high-contrast"] .hb-metal-canvas,
+.hb-root[data-dead-zone="true"] .hb-metal-canvas {
+  display: none;
+}
+
 /* Dedicated pointer-reactive sheen layer (never collides with .hb-bar::before/::after hover-bridges) */
 .hb-bar-sheen {
   position: absolute;
@@ -1659,7 +1678,7 @@
   display: none;
 }
 
-.hb-bar > :not(.hb-fx-stage):not(.hb-bar-sheen):not(.hb-grip-strip) {
+.hb-bar > :not(.hb-metal-canvas):not(.hb-fx-stage):not(.hb-bar-sheen):not(.hb-grip-strip) {
   position: relative;
   z-index: 1;
 }
@@ -7035,6 +7054,7 @@ dialog.hb-dialog::backdrop {
 }
 
 @media (forced-colors: active) {
+  .hb-metal-canvas,
   .hb-fx-stage,
   .hb-bar-sheen,
   .hb-hover-pill,

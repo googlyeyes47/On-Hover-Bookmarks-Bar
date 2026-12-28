@@ -76,6 +76,27 @@
   overflow: hidden;
   box-sizing: border-box;
 }
+.hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+}
+.hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas[hidden],
+.hb-root[data-preview="true"][data-style="high-contrast"] .hb-bar > canvas.hb-metal-canvas {
+  display: none;
+}
+.hb-root[data-preview="true"]
+  .hb-bar
+  > :not(.hb-metal-canvas):not(.hb-fx-stage):not(.hb-bar-sheen):not(.hb-grip-strip) {
+  position: relative;
+  z-index: 1;
+}
 .hb-root[data-preview="true"] .hb-items {
   min-width: 0;
   overflow: hidden;
@@ -552,6 +573,9 @@
   }
 }
 @media (forced-colors: active) {
+  .hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas {
+    display: none !important;
+  }
   .hb-root[data-preview="true"]:not([data-bar-border="none"]) .hb-bar,
   .hb-root[data-preview="true"]:not([data-bar-border="none"]) .hb-bar[data-pinned="true"] {
     border-color: CanvasText;

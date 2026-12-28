@@ -54,6 +54,8 @@ interface EffectsModeOption {
 }
 
 type FlagshipThemePresetId =
+  | "natural-titanium"
+  | "sunburst-slate"
   | "spring-blossom"
   | "autumn-ember"
   | "winter-frost"
@@ -75,6 +77,7 @@ interface SurfaceQuickOption {
   id: SurfaceQuickId;
   label: string;
   title: string;
+  isMetal?: boolean;
   patch: SurfaceQuickPatch;
   matches: (settings: Settings) => boolean;
 }
@@ -156,6 +159,8 @@ const FOLDER_STYLE_CHIP_LABELS: Record<FolderIconStyle, string> = {
 };
 
 const FLAGSHIP_THEME_PRESET_IDS: readonly FlagshipThemePresetId[] = [
+  "natural-titanium",
+  "sunburst-slate",
   "spring-blossom",
   "autumn-ember",
   "winter-frost",
@@ -164,6 +169,11 @@ const FLAGSHIP_THEME_PRESET_IDS: readonly FlagshipThemePresetId[] = [
   "warm-oled",
   "rainy-day",
 ];
+
+const FLAGSHIP_QUICK_LABELS: Partial<Record<FlagshipThemePresetId, string>> = {
+  "natural-titanium": "Raw Titanium",
+  "sunburst-slate": "Sunburst Slate",
+};
 
 function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
   const options: SurfaceQuickOption[] = [
@@ -182,10 +192,15 @@ function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
   for (const id of FLAGSHIP_THEME_PRESET_IDS) {
     const preset = BROWSER_THEME_PRESET_MAP.get(id);
     if (!preset) continue;
+    const label = FLAGSHIP_QUICK_LABELS[id] ?? preset.name;
+    const title = preset.juryRank
+      ? `${preset.name} (Jury #${preset.juryRank} Brushed Metal) — ${preset.tagline}`
+      : `${preset.name} — ${preset.tagline}`;
     options.push({
       id,
-      label: preset.name,
-      title: `${preset.name} — ${preset.tagline}`,
+      label,
+      title,
+      isMetal: Boolean(preset.metalFinishId),
       patch: {
         themeSurfaceMode: "preset",
         themePresetId: preset.id,
@@ -315,7 +330,8 @@ function syncAllUi(): void {
     const isDimmed = !isPreset || isHighContrast;
     fxGroupEl.dataset.dimmed = String(isDimmed);
     if (!isPreset) {
-      fxGroupEl.title = "Pick a Bar Theme below (such as Winter Frost) to see Theme Effects";
+      fxGroupEl.title =
+        "Pick a Bar Theme below (such as Raw Titanium or Winter Frost) to see Theme Effects";
     } else if (isHighContrast) {
       fxGroupEl.title = "Theme Effects are paused in Crisp Contrast style";
     } else {
@@ -600,9 +616,12 @@ function renderSurfaceChips(): void {
   const orderedButtons: HTMLButtonElement[] = [];
 
   for (const option of SURFACE_QUICK_OPTIONS) {
+    const surfaceDataset: Record<string, string> = option.isMetal
+      ? { surface: option.id, surfaceMetal: "true" }
+      : { surface: option.id };
     const swatch = el("span", {
       className: "surface-swatch",
-      dataset: { surface: option.id },
+      dataset: surfaceDataset,
       attrs: { "aria-hidden": "true" },
     });
     const label = el("span", {
@@ -615,7 +634,7 @@ function renderSurfaceChips(): void {
         className: "surface-pill",
         type: "button",
         title: option.title,
-        dataset: { surface: option.id },
+        dataset: surfaceDataset,
         attrs: {
           role: "radio",
           "aria-checked": "false",

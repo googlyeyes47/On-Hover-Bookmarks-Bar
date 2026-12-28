@@ -922,6 +922,7 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
     await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-theme-cat-filter="seasons"]');
     const allFilterCategories = [
       "all",
+      "metals",
       "seasons",
       "dark",
       "daylight",
@@ -932,9 +933,9 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
       await expect(optionsPage.locator(`[data-theme-cat-filter="${cat}"]`)).toBeVisible();
     }
 
-    // "all" shows all 22 themes, "classic" shows 10 themes
+    // "all" shows all 37 themes, "classic" shows 10 themes
     await optionsPage.locator('[data-theme-cat-filter="all"]').click();
-    await expect(optionsPage.locator("[data-theme-id]:visible")).toHaveCount(22);
+    await expect(optionsPage.locator("[data-theme-id]:visible")).toHaveCount(37);
 
     await optionsPage.locator('[data-theme-cat-filter="classic"]').click();
     await expect(optionsPage.locator("[data-theme-id]:visible")).toHaveCount(10);
@@ -1235,7 +1236,7 @@ test("v2.0 Test 7: Settings Alignment & Zero White-Gap Regression Guard in archi
         return optionsPage.evaluate(() => {
           const checks = Array.from(document.querySelectorAll(".theme-chip-check"));
           const all18Computed =
-            checks.length >= 22 &&
+            checks.length >= 37 &&
             checks.every((el) => {
               const cs = window.getComputedStyle(el);
               return cs.width === "18px" && cs.height === "18px";
@@ -1865,6 +1866,559 @@ test("v2.0 Test 8: Theme Effects (Animated & Static) End-to-End Flow across Sett
     expect(optionsLog.consoleErrors).toEqual([]);
     expect(popupLog.pageErrors).toEqual([]);
     expect(popupLog.consoleErrors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+    server.close();
+  }
+});
+
+test("Brushed Metals (20): Settings filter, Top 5 Jury ordering, procedural swatch canvases, Live Preview & strict-CSP Shadow DOM bar", async () => {
+  const { server, baseUrl } = await startStrictCspServer();
+  const harness = await launchExtension();
+  try {
+    // Seed bookmarks so the live strict-CSP Hover Bar renders at full width
+    await harness.sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Titanium Spec",
+        url: "https://example.com/titanium",
+      });
+      const folder = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Metals Folder",
+      });
+      await chrome.bookmarks.create({
+        parentId: folder.id,
+        title: "Horology Dial",
+        url: "https://example.org/dial",
+      });
+    });
+
+    interface MetalCanvasSnapshot {
+      found: boolean;
+      barOpen: boolean;
+      hidden: boolean;
+      width: number;
+      height: number;
+      metalFinish: string | null;
+      luminanceVariance: number;
+      distinctRgbCount: number;
+      minAlpha: number;
+      maxAlpha: number;
+      meanLuminance: number;
+    }
+
+    const inspectMetalCanvasFnSource = `function() {
+      const bar = this.querySelector(".hb-bar");
+      const canvas = this.querySelector("canvas.hb-metal-canvas");
+      const barOpen = bar ? bar.dataset.open === "true" : false;
+      if (!canvas) {
+        return {
+          found: false,
+          barOpen,
+          hidden: true,
+          width: 0,
+          height: 0,
+          metalFinish: null,
+          luminanceVariance: 0,
+          distinctRgbCount: 0,
+          minAlpha: 0,
+          maxAlpha: 0,
+          meanLuminance: 0,
+        };
+      }
+      const w = canvas.width;
+      const h = canvas.height;
+      let luminanceVariance = 0;
+      let distinctRgbCount = 0;
+      let minAlpha = 0;
+      let maxAlpha = 0;
+      let meanLuminance = 0;
+      if (w > 0 && h > 0) {
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          const data = ctx.getImageData(0, 0, w, h).data;
+          const stepY = Math.max(1, Math.floor(h / 24));
+          const stepX = Math.max(1, Math.floor(w / 120));
+          let count = 0;
+          let sumL = 0;
+          let sumL2 = 0;
+          minAlpha = 255;
+          maxAlpha = 0;
+          const rgbSet = new Set();
+          for (let y = 0; y < h; y += stepY) {
+            const row = y * w;
+            for (let x = 0; x < w; x += stepX) {
+              const idx = (row + x) * 4;
+              const r = data[idx];
+              const g = data[idx + 1];
+              const b = data[idx + 2];
+              const a = data[idx + 3];
+              const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+              sumL += lum;
+              sumL2 += lum * lum;
+              if (a < minAlpha) minAlpha = a;
+              if (a > maxAlpha) maxAlpha = a;
+              rgbSet.add((r << 16) | (g << 8) | b);
+              count++;
+            }
+          }
+          if (count > 0) {
+            meanLuminance = sumL / count;
+            luminanceVariance = sumL2 / count - meanLuminance * meanLuminance;
+            distinctRgbCount = rgbSet.size;
+          }
+        }
+      }
+      return {
+        found: true,
+        barOpen,
+        hidden: Boolean(canvas.hidden),
+        width: w,
+        height: h,
+        metalFinish: canvas.dataset.metalFinish ?? null,
+        luminanceVariance,
+        distinctRgbCount,
+        minAlpha,
+        maxAlpha,
+        meanLuminance,
+      };
+    }`;
+
+    const readMetalCanvasFromHost = async (
+      page: Page,
+      target: "preview" | "hoverbar",
+    ): Promise<MetalCanvasSnapshot> => {
+      // Attempt direct open Shadow DOM inspection first (Settings Live Preview)
+      const direct = await page.evaluate((mode) => {
+        const host =
+          mode === "preview"
+            ? document.querySelector(".preview-shadow-host")
+            : document.querySelector("hoverbar-root");
+        const sr = host?.shadowRoot;
+        if (!sr) return null;
+        const bar = sr.querySelector(".hb-bar") as HTMLElement | null;
+        const canvas = sr.querySelector("canvas.hb-metal-canvas") as HTMLCanvasElement | null;
+        const barOpen = bar ? bar.dataset.open === "true" : false;
+        if (!canvas) {
+          return {
+            found: false,
+            barOpen,
+            hidden: true,
+            width: 0,
+            height: 0,
+            metalFinish: null,
+            luminanceVariance: 0,
+            distinctRgbCount: 0,
+            minAlpha: 0,
+            maxAlpha: 0,
+            meanLuminance: 0,
+          };
+        }
+        const w = canvas.width;
+        const h = canvas.height;
+        let luminanceVariance = 0;
+        let distinctRgbCount = 0;
+        let minAlpha = 0;
+        let maxAlpha = 0;
+        let meanLuminance = 0;
+        if (w > 0 && h > 0) {
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            const data = ctx.getImageData(0, 0, w, h).data;
+            const stepY = Math.max(1, Math.floor(h / 24));
+            const stepX = Math.max(1, Math.floor(w / 120));
+            let count = 0;
+            let sumL = 0;
+            let sumL2 = 0;
+            minAlpha = 255;
+            maxAlpha = 0;
+            const rgbSet = new Set<number>();
+            for (let y = 0; y < h; y += stepY) {
+              const row = y * w;
+              for (let x = 0; x < w; x += stepX) {
+                const idx = (row + x) * 4;
+                const r = data[idx] ?? 0;
+                const g = data[idx + 1] ?? 0;
+                const b = data[idx + 2] ?? 0;
+                const a = data[idx + 3] ?? 0;
+                const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                sumL += lum;
+                sumL2 += lum * lum;
+                if (a < minAlpha) minAlpha = a;
+                if (a > maxAlpha) maxAlpha = a;
+                rgbSet.add((r << 16) | (g << 8) | b);
+                count++;
+              }
+            }
+            if (count > 0) {
+              meanLuminance = sumL / count;
+              luminanceVariance = sumL2 / count - meanLuminance * meanLuminance;
+              distinctRgbCount = rgbSet.size;
+            }
+          }
+        }
+        return {
+          found: true,
+          barOpen,
+          hidden: Boolean(canvas.hidden),
+          width: w,
+          height: h,
+          metalFinish: canvas.dataset.metalFinish ?? null,
+          luminanceVariance,
+          distinctRgbCount,
+          minAlpha,
+          maxAlpha,
+          meanLuminance,
+        };
+      }, target);
+      if (direct) return direct;
+
+      // Fallback to CDP shadow-root piercing for closed Shadow DOM (hoverbar-root)
+      const cdp = await harness.context.newCDPSession(page);
+      try {
+        const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+        type CdpNode = {
+          nodeName?: string;
+          attributes?: string[];
+          backendNodeId?: number;
+          children?: CdpNode[];
+          shadowRoots?: CdpNode[];
+        };
+        const hasClass = (node: CdpNode, cls: string): boolean => {
+          const attrs = node.attributes ?? [];
+          for (let i = 0; i < attrs.length; i += 2) {
+            if (attrs[i] === "class" && (attrs[i + 1] ?? "").split(/\s+/).includes(cls)) {
+              return true;
+            }
+          }
+          return false;
+        };
+        let shadowBackendId = 0;
+        const walk = (n: CdpNode) => {
+          if (shadowBackendId) return;
+          const isMatch =
+            target === "hoverbar"
+              ? n.nodeName === "HOVERBAR-ROOT"
+              : hasClass(n, "preview-shadow-host");
+          if (isMatch && n.shadowRoots?.[0]?.backendNodeId) {
+            shadowBackendId = n.shadowRoots[0].backendNodeId;
+            return;
+          }
+          for (const c of n.children ?? []) walk(c);
+          for (const sr of n.shadowRoots ?? []) walk(sr);
+        };
+        walk(doc.root as CdpNode);
+        if (!shadowBackendId) {
+          return {
+            found: false,
+            barOpen: false,
+            hidden: true,
+            width: 0,
+            height: 0,
+            metalFinish: null,
+            luminanceVariance: 0,
+            distinctRgbCount: 0,
+            minAlpha: 0,
+            maxAlpha: 0,
+            meanLuminance: 0,
+          };
+        }
+        const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: shadowBackendId });
+        const evalRes = await cdp.send("Runtime.callFunctionOn", {
+          objectId: resolved.object.objectId,
+          returnByValue: true,
+          functionDeclaration: inspectMetalCanvasFnSource,
+        });
+        return evalRes.result.value as MetalCanvasSnapshot;
+      } finally {
+        await cdp.detach();
+      }
+    };
+
+    const optionsPage = await harness.context.newPage();
+    const optionsLog = trackPageErrors(optionsPage);
+    await optionsPage.goto(`chrome-extension://${harness.extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    // 1. Click "metals" filter and verify all 20 brushed-metal chips & procedural swatch canvases
+    await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-theme-cat-filter="metals"]');
+    await optionsPage.locator('[data-theme-cat-filter="metals"]').click();
+
+    const visibleMetalChips = optionsPage.locator("[data-theme-id]:visible");
+    await expect(visibleMetalChips).toHaveCount(20);
+
+    await expect
+      .poll(async () => {
+        return optionsPage.evaluate(() => {
+          const chips = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-theme-id]"),
+          ).filter((el) => {
+            const cs = window.getComputedStyle(el);
+            return (
+              !el.hidden &&
+              cs.display !== "none" &&
+              cs.visibility !== "hidden" &&
+              el.getClientRects().length > 0
+            );
+          });
+          let allHaveMetalFinish = chips.length === 20;
+          let allCanvasesPainted = chips.length === 20;
+          for (const chip of chips) {
+            const themeId = chip.dataset.themeId ?? "";
+            const metalFinish = chip.getAttribute("data-metal-finish") ?? "";
+            if (!metalFinish || metalFinish !== themeId) {
+              allHaveMetalFinish = false;
+            }
+            const canvas = chip.querySelector<HTMLCanvasElement>("canvas.theme-chip-metal-canvas");
+            if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+              chip.scrollIntoView({ block: "nearest" });
+              allCanvasesPainted = false;
+            }
+          }
+          return { count: chips.length, allHaveMetalFinish, allCanvasesPainted };
+        });
+      })
+      .toEqual({ count: 20, allHaveMetalFinish: true, allCanvasesPainted: true });
+
+    // 2. Verify Top 5 Jury ordering, data-jury-rank="1".."5", and visible .theme-chip-jury-badge
+    const expectedTop5Ids = [
+      "natural-titanium",
+      "sunburst-slate",
+      "dark-ruthenium",
+      "aged-bronze",
+      "daylight-brushed-metal",
+    ] as const;
+
+    const top5DomOrder = await optionsPage.evaluate(() => {
+      const chips = Array.from(document.querySelectorAll<HTMLElement>("[data-theme-id]")).filter(
+        (el) => {
+          const cs = window.getComputedStyle(el);
+          return (
+            !el.hidden &&
+            cs.display !== "none" &&
+            cs.visibility !== "hidden" &&
+            el.getClientRects().length > 0
+          );
+        },
+      );
+      return chips.slice(0, 5).map((el) => ({
+        themeId: el.dataset.themeId ?? "",
+        juryRank: el.getAttribute("data-jury-rank") ?? "",
+      }));
+    });
+    expect(top5DomOrder).toEqual(
+      expectedTop5Ids.map((themeId, idx) => ({ themeId, juryRank: String(idx + 1) })),
+    );
+
+    for (let i = 0; i < expectedTop5Ids.length; i++) {
+      const chip = visibleMetalChips.nth(i);
+      await expect(chip).toHaveAttribute("data-theme-id", expectedTop5Ids[i] ?? "");
+      await expect(chip).toHaveAttribute("data-jury-rank", String(i + 1));
+      await expect(chip.locator(".theme-chip-jury-badge")).toBeVisible();
+    }
+
+    // 3. Click natural-titanium & sunburst-slate and verify live non-empty .hb-metal-canvas in Settings Live Preview Shadow DOM
+    await optionsPage.locator('[data-theme-id="natural-titanium"]').click();
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(optionsPage);
+        return {
+          mode: s.themeSurfaceMode,
+          preset: s.themePresetId,
+          texture: s.surfaceTexture,
+        };
+      })
+      .toEqual({
+        mode: "preset",
+        preset: "natural-titanium",
+        texture: "brushed-metal",
+      });
+
+    await expect
+      .poll(async () => {
+        const snap = await readMetalCanvasFromHost(optionsPage, "preview");
+        return {
+          found: snap.found,
+          hidden: snap.hidden,
+          metalFinish: snap.metalFinish,
+          hasSize: snap.width > 0 && snap.height > 0,
+          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount > 5,
+          opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
+        };
+      })
+      .toEqual({
+        found: true,
+        hidden: false,
+        metalFinish: "natural-titanium",
+        hasSize: true,
+        nonUniform: true,
+        opaque: true,
+      });
+    const natTiPreview = await readMetalCanvasFromHost(optionsPage, "preview");
+
+    await optionsPage.locator('[data-theme-id="sunburst-slate"]').click();
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(optionsPage);
+        return {
+          mode: s.themeSurfaceMode,
+          preset: s.themePresetId,
+          texture: s.surfaceTexture,
+        };
+      })
+      .toEqual({
+        mode: "preset",
+        preset: "sunburst-slate",
+        texture: "brushed-metal",
+      });
+
+    await expect
+      .poll(async () => {
+        const snap = await readMetalCanvasFromHost(optionsPage, "preview");
+        return {
+          found: snap.found,
+          hidden: snap.hidden,
+          metalFinish: snap.metalFinish,
+          hasSize: snap.width > 0 && snap.height > 0,
+          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount > 5,
+          opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
+        };
+      })
+      .toEqual({
+        found: true,
+        hidden: false,
+        metalFinish: "sunburst-slate",
+        hasSize: true,
+        nonUniform: true,
+        opaque: true,
+      });
+    const sunburstPreview = await readMetalCanvasFromHost(optionsPage, "preview");
+    expect(natTiPreview.meanLuminance).toBeGreaterThan(sunburstPreview.meanLuminance);
+
+    // 4. Open strict-CSP page and verify closed Shadow DOM .hb-metal-canvas in native, glass, and high-contrast modes
+    const page = await harness.context.newPage();
+    const webLog = trackPageErrors(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __cspViolations: string[] };
+      w.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => {
+        w.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+    });
+
+    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(200);
+    await page.mouse.move(300, 2);
+    await expect(page.locator("hoverbar-root")).toHaveCount(1, { timeout: 5_000 });
+    await page.waitForTimeout(220);
+
+    // Closed Shadow DOM invariant must hold
+    const isShadowClosed = await page.evaluate(() => {
+      const host = document.querySelector("hoverbar-root");
+      return Boolean(host) && host?.shadowRoot === null;
+    });
+    expect(isShadowClosed).toBe(true);
+
+    // Native sunburst-slate rendered onto .hb-metal-canvas with non-uniform RGB pixels
+    await expect
+      .poll(async () => {
+        const snap = await readMetalCanvasFromHost(page, "hoverbar");
+        return {
+          barOpen: snap.barOpen,
+          found: snap.found,
+          hidden: snap.hidden,
+          metalFinish: snap.metalFinish,
+          hasSize: snap.width > 0 && snap.height > 0,
+          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount > 5,
+          opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
+        };
+      })
+      .toEqual({
+        barOpen: true,
+        found: true,
+        hidden: false,
+        metalFinish: "sunburst-slate",
+        hasSize: true,
+        nonUniform: true,
+        opaque: true,
+      });
+
+    // Switch to visualStyle: "glass" -> translucent pixels (alpha < 255)
+    const glassRes = await optionsPage.evaluate(async () => {
+      return (await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { visualStyle: "glass" },
+      })) as { ok: boolean };
+    });
+    expect(glassRes.ok).toBe(true);
+
+    await expect
+      .poll(async () => {
+        const snap = await readMetalCanvasFromHost(page, "hoverbar");
+        return {
+          barOpen: snap.barOpen,
+          found: snap.found,
+          hidden: snap.hidden,
+          metalFinish: snap.metalFinish,
+          hasSize: snap.width > 0 && snap.height > 0,
+          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount > 5,
+          translucent: snap.minAlpha > 0 && snap.maxAlpha < 255,
+        };
+      })
+      .toEqual({
+        barOpen: true,
+        found: true,
+        hidden: false,
+        metalFinish: "sunburst-slate",
+        hasSize: true,
+        nonUniform: true,
+        translucent: true,
+      });
+
+    // Switch to visualStyle: "high-contrast" -> hides & clears .hb-metal-canvas (hidden === true, width === 0)
+    const hcRes = await optionsPage.evaluate(async () => {
+      return (await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { visualStyle: "high-contrast" },
+      })) as { ok: boolean };
+    });
+    expect(hcRes.ok).toBe(true);
+
+    await expect
+      .poll(async () => {
+        const snap = await readMetalCanvasFromHost(page, "hoverbar");
+        return {
+          barOpen: snap.barOpen,
+          found: snap.found,
+          hidden: snap.hidden,
+          width: snap.width,
+          height: snap.height,
+          metalFinish: snap.metalFinish,
+        };
+      })
+      .toEqual({
+        barOpen: true,
+        found: true,
+        hidden: true,
+        width: 0,
+        height: 0,
+        metalFinish: null,
+      });
+
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(webLog.pageErrors).toEqual([]);
+    expect(webLog.consoleErrors).toEqual([]);
+    expect(optionsLog.pageErrors).toEqual([]);
+    expect(optionsLog.consoleErrors).toEqual([]);
   } finally {
     await harness.cleanup();
     server.close();

@@ -2,6 +2,7 @@ import HOVER_BAR_CSS from "../content/styles.shadow.css";
 import {
   BROWSER_THEME_PRESET_MAP,
   BROWSER_THEME_PRESETS,
+  type BrowserThemePreset,
   CURATED_VISUAL_PRESETS,
   DEFAULT_SETTINGS,
   EXTENSION_PROFILE_ICONS,
@@ -46,6 +47,13 @@ import {
   sampleScreenHex,
   svgIcon,
 } from "../shared/dom";
+import {
+  clearMetalCanvas,
+  getMetalFinishIdForSettings,
+  METAL_FINISH_MAP,
+  renderMetalBarToCanvas,
+  renderMetalSwatchToCanvas,
+} from "../shared/metal-renderer";
 import {
   chordFromKeyboardEvent,
   detectShortcutPlatform,
@@ -404,14 +412,73 @@ const THEME_CATEGORY_LABELS: Record<ThemePresetCategory, string> = {
   classic: "Classic",
 };
 
+const THEME_CATEGORY_BADGE_LABELS: Record<ThemePresetCategory, string> = {
+  metals: "Metal",
+  seasons: "Seasons",
+  dark: "Dark",
+  daylight: "Daylight",
+  weather: "Weather",
+  classic: "Classic",
+};
+
 const THEME_CATEGORY_FILTER_ORDER: readonly ThemeCategoryFilter[] = [
   "all",
+  "metals",
   "seasons",
   "dark",
   "daylight",
   "weather",
   "classic",
 ];
+
+const BRUSHED_METAL_PRESETS: readonly BrowserThemePreset[] = [
+  ...BROWSER_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId)),
+].sort((a, b) => {
+  const ra = a.juryRank ?? Number.POSITIVE_INFINITY;
+  const rb = b.juryRank ?? Number.POSITIVE_INFINITY;
+  if (ra !== rb) return ra - rb;
+  const sa = a.juryScore ?? 0;
+  const sb = b.juryScore ?? 0;
+  if (sa !== sb) return sb - sa;
+  return 0;
+});
+
+function normalizeThemeSearchText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function buildThemePresetSearchHaystack(p: BrowserThemePreset): string {
+  const parts: string[] = [
+    p.id,
+    p.name,
+    p.tagline,
+    p.category,
+    THEME_CATEGORY_LABELS[p.category],
+    p.surfaceTexture,
+    p.suggestedAccent,
+  ];
+  if (p.metalFinishId) {
+    const metalMeta = METAL_FINISH_MAP.get(p.metalFinishId);
+    parts.push("brushed metal", "brushed metals", "metal", "metallic", "alloy", p.metalFinishId);
+    if (metalMeta) {
+      parts.push(
+        metalMeta.name,
+        metalMeta.tagline,
+        metalMeta.process,
+        metalMeta.process.replace(/-/g, " "),
+      );
+    }
+  }
+  if (p.juryRank) {
+    parts.push("top 5", "top5", "jury", "jury pick", "winner", "podium", `#${p.juryRank}`);
+  }
+  const raw = parts.join(" ").toLowerCase();
+  const folded = normalizeThemeSearchText(raw);
+  return folded === raw ? raw : `${raw} ${folded}`;
+}
 
 const ACCENT_PRESET_MAP = new Map<AccentPreset, (typeof ACCENT_PRESET_OPTIONS)[number]>(
   ACCENT_PRESET_OPTIONS.map((opt) => [opt.id, opt]),
@@ -1725,6 +1792,10 @@ function createLivePreview(
     pinBtn,
     settingsBtn,
   );
+  const previewMetalCanvas = el("canvas", {
+    className: "hb-metal-canvas",
+    attrs: { "aria-hidden": "true", hidden: "" },
+  });
   const previewFxStage = el("div", {
     className: "hb-fx-stage",
     attrs: { "aria-hidden": "true" },
@@ -1742,6 +1813,7 @@ function createLivePreview(
       dataset: { open: "true", pinned: "false" },
       attrs: { role: "toolbar", "aria-label": "Live Hover Bar preview" },
     },
+    previewMetalCanvas,
     previewFxStage,
     barSheen,
     workspaceBtn,
@@ -3255,6 +3327,15 @@ function createLivePreview(
         if (collapsed) {
           hidePreviewTooltip(false);
           closePreviewMenu(true);
+        } else {
+          requestAnimationFrame(() => {
+            if (!collapsed && barEl.isConnected) {
+              syncPreviewMetalCanvas(
+                lastRenderedSettings ?? getCurrentSettings(),
+                lastEffectiveDark,
+              );
+            }
+          });
         }
       },
     },
@@ -3325,12 +3406,79 @@ function createLivePreview(
   };
 
   let lastFolderIconStyle: FolderIconStyle = getCurrentSettings().folderIconStyle;
+  let lastRenderedSettings: Settings | null = null;
+  let lastEffectiveDark = false;
+  let metalResizeRaf: number | null = null;
+
+  const syncPreviewMetalCanvas = (s: Settings, effectiveDark: boolean) => {
+    const finishId = getMetalFinishIdForSettings(s, effectiveDark);
+    if (!finishId) {
+      clearMetalCanvas(previewMetalCanvas);
+      return;
+    }
+    const rect = barEl.getBoundingClientRect();
+    const widthCss = Math.round(
+      barEl.clientWidth > 16
+        ? barEl.clientWidth
+        : rect.width > 16
+          ? rect.width
+          : clipWrap.clientWidth || 360,
+    );
+    const heightCss = Math.round(
+      barEl.clientHeight > 12
+        ? barEl.clientHeight
+        : rect.height > 12
+          ? rect.height
+          : s.barHeightPx || 34,
+    );
+    const bgAlpha = Math.max(0.55, Math.min(0.98, s.glassOpacityPct / 100));
+    renderMetalBarToCanvas(previewMetalCanvas, finishId, {
+      widthCss,
+      heightCss,
+      dpr: Math.min(2, window.devicePixelRatio || 1),
+      glassAlpha: s.visualStyle === "glass" ? bgAlpha : undefined,
+      customBaseHex:
+        s.themeSurfaceMode === "custom"
+          ? sanitizeAccentHex(s.customBarHex, DEFAULT_SETTINGS.customBarHex)
+          : undefined,
+      showChamfer: true,
+    });
+  };
+
+  let barResizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver === "function") {
+    barResizeObserver = new ResizeObserver(() => {
+      if (collapsed || !barEl.isConnected) return;
+      if (metalResizeRaf !== null) return;
+      metalResizeRaf = requestAnimationFrame(() => {
+        metalResizeRaf = null;
+        if (!collapsed && barEl.isConnected) {
+          syncPreviewMetalCanvas(lastRenderedSettings ?? getCurrentSettings(), lastEffectiveDark);
+        }
+      });
+    });
+    barResizeObserver.observe(barEl);
+    window.addEventListener(
+      "pagehide",
+      () => {
+        if (metalResizeRaf !== null) {
+          cancelAnimationFrame(metalResizeRaf);
+          metalResizeRaf = null;
+        }
+        barResizeObserver?.disconnect();
+        barResizeObserver = null;
+      },
+      { once: true },
+    );
+  }
 
   const update = (s: Settings) => {
     const surfaceTokens = resolveEffectiveSurfaceTokens(s, getBrowserTheme(), getPrefersDark());
     const isDarkBar = surfaceTokens
       ? surfaceTokens.isDark
       : s.themeMode === "dark" || (s.themeMode === "auto" && getPrefersDark());
+    lastRenderedSettings = s;
+    lastEffectiveDark = isDarkBar;
     if (surfaceTokens) {
       applySurfaceTokensToElement(previewRoot, surfaceTokens, s.matchDropdownTheme);
     } else {
@@ -3475,6 +3623,7 @@ function createLivePreview(
     }
 
     syncThemeEffectsStage(previewFxStage, s);
+    syncPreviewMetalCanvas(s, isDarkBar);
 
     workspaceBtn.hidden = !s.showWorkspaceSwitcher;
     extensionsBtn.hidden = !s.showExtensionsButton;
@@ -5190,7 +5339,7 @@ async function initOptions(): Promise<void> {
       el("h2", { text: "Hover Bar Themes & Surface Material" }),
       el("span", {
         className: "card-sub",
-        text: "Seasons, Dark, Daylight, Weather & Chrome swatches",
+        text: "20 Brushed Metals, Seasons, Dark, Daylight, Weather & Classic",
       }),
     ),
   );
@@ -5221,7 +5370,7 @@ async function initOptions(): Promise<void> {
     ),
   );
 
-  // Block 2 — Categorized Hover Bar Theme Gallery (22 Themes: Seasons, Dark, Daylight, Weather, Classic)
+  // Block 2 — Categorized Hover Bar Theme Gallery (37 Themes: 20 Brushed Metals, Seasons, Dark, Daylight, Weather, Classic)
   const swatchBlockLabelId = `hb-theme-swatches-${++controlCounter}`;
   const swatchBlockLabel = el("span", {
     id: swatchBlockLabelId,
@@ -5230,7 +5379,7 @@ async function initOptions(): Promise<void> {
   });
   const swatchBlockDesc = el("span", {
     className: "row-desc",
-    text: "One-click palettes pairing bar surfaces, atmospheric textures, dropdowns & accents.",
+    text: "One-click palettes pairing brushed metals, atmospheric textures, dropdowns & accents.",
   });
 
   let activeThemeCatFilter: ThemeCategoryFilter = "all";
@@ -5242,39 +5391,84 @@ async function initOptions(): Promise<void> {
   });
 
   const themeSwatchGrid = el("div", {
+    id: "hb-theme-swatch-grid",
     className: "theme-swatch-grid",
     attrs: { role: "radiogroup", "aria-labelledby": swatchBlockLabelId },
   });
   const themeChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
+  const themePresetSearchHaystack = new Map<BrowserThemePresetId, string>(
+    BROWSER_THEME_PRESETS.map((p) => [p.id, buildThemePresetSearchHaystack(p)]),
+  );
 
-  const getVisibleThemePresets = () => {
+  const getPresetsForCategory = (cat: ThemeCategoryFilter): readonly BrowserThemePreset[] => {
+    if (cat === "all") return BROWSER_THEME_PRESETS;
+    if (cat === "metals") return BRUSHED_METAL_PRESETS;
+    return BROWSER_THEME_PRESETS.filter((p) => p.category === cat);
+  };
+
+  const getVisibleThemePresets = (): readonly BrowserThemePreset[] => {
     if (activeSettingsSearchTokens.length > 0) {
       const tokenMatches = BROWSER_THEME_PRESETS.filter((p) => {
-        const hay =
-          `${p.id} ${p.name} ${p.tagline} ${p.category} ${p.surfaceTexture} ${p.suggestedAccent}`.toLowerCase();
+        const hay = themePresetSearchHaystack.get(p.id) ?? "";
         return activeSettingsSearchTokens.every((tok) => hay.includes(tok));
       });
-      return tokenMatches.length > 0 ? tokenMatches : BROWSER_THEME_PRESETS;
+      if (tokenMatches.length === 0) return BROWSER_THEME_PRESETS;
+      if (
+        tokenMatches.some((p) => p.juryRank !== undefined) &&
+        tokenMatches.every((p) => Boolean(p.metalFinishId))
+      ) {
+        return [...tokenMatches].sort((a, b) => {
+          const ra = a.juryRank ?? Number.POSITIVE_INFINITY;
+          const rb = b.juryRank ?? Number.POSITIVE_INFINITY;
+          if (ra !== rb) return ra - rb;
+          return (b.juryScore ?? 0) - (a.juryScore ?? 0);
+        });
+      }
+      return tokenMatches;
     }
-    return activeThemeCatFilter === "all"
-      ? BROWSER_THEME_PRESETS
-      : BROWSER_THEME_PRESETS.filter((p) => p.category === activeThemeCatFilter);
+    return getPresetsForCategory(activeThemeCatFilter);
   };
+
+  let lastSwatchDomOrderKey = "";
 
   const syncThemeChipStates = (s: Settings) => {
     themeCatFilterBar.hidden = activeSettingsSearchTokens.length > 0;
-    const visibleSet = new Set(getVisibleThemePresets().map((p) => p.id));
+    const visiblePresets = getVisibleThemePresets();
+    const visibleSet = new Set(visiblePresets.map((p) => p.id));
+
+    const orderedIds: BrowserThemePresetId[] =
+      activeSettingsSearchTokens.length === 0 && activeThemeCatFilter !== "metals"
+        ? BROWSER_THEME_PRESETS.map((p) => p.id)
+        : [
+            ...visiblePresets.map((p) => p.id),
+            ...BROWSER_THEME_PRESETS.filter((p) => !visibleSet.has(p.id)).map((p) => p.id),
+          ];
+    const nextOrderKey = orderedIds.join(",");
+    if (nextOrderKey !== lastSwatchDomOrderKey) {
+      lastSwatchDomOrderKey = nextOrderKey;
+      const activeEl = document.activeElement;
+      const preserveFocus =
+        activeEl instanceof HTMLElement && themeSwatchGrid.contains(activeEl) ? activeEl : null;
+      for (const id of orderedIds) {
+        const btn = themeChipBtns.get(id);
+        if (btn) themeSwatchGrid.appendChild(btn);
+      }
+      if (preserveFocus && !preserveFocus.hidden) {
+        preserveFocus.focus();
+      }
+    }
+
     let anyVisibleChecked = false;
     let firstVisibleBtn: HTMLButtonElement | undefined;
-    for (const swatch of BROWSER_THEME_PRESETS) {
-      const btn = themeChipBtns.get(swatch.id);
+    for (const id of orderedIds) {
+      const btn = themeChipBtns.get(id);
       if (!btn) continue;
-      const isVisible = visibleSet.has(swatch.id);
+      const isVisible = visibleSet.has(id);
       btn.hidden = !isVisible;
       if (isVisible && !firstVisibleBtn) {
         firstVisibleBtn = btn;
       }
-      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === swatch.id;
+      const checked = s.themeSurfaceMode === "preset" && s.themePresetId === id;
       if (checked && isVisible) {
         anyVisibleChecked = true;
       }
@@ -5295,10 +5489,7 @@ async function initOptions(): Promise<void> {
   };
 
   for (const cat of THEME_CATEGORY_FILTER_ORDER) {
-    const count =
-      cat === "all"
-        ? BROWSER_THEME_PRESETS.length
-        : BROWSER_THEME_PRESETS.filter((p) => p.category === cat).length;
+    const count = getPresetsForCategory(cat).length;
     const labelText = cat === "all" ? "All" : THEME_CATEGORY_LABELS[cat];
     const filterBtn = el(
       "button",
@@ -5318,6 +5509,8 @@ async function initOptions(): Promise<void> {
     themeCatFilterBar.appendChild(filterBtn);
   }
 
+  const swatchDpr = Math.min(2, window.devicePixelRatio || 1);
+
   for (let i = 0; i < BROWSER_THEME_PRESETS.length; i++) {
     const swatch = BROWSER_THEME_PRESETS[i];
     if (!swatch) continue;
@@ -5329,34 +5522,60 @@ async function initOptions(): Promise<void> {
         : accentOpt.light.accent
       : "#1a73e8";
 
+    let metalCanvas: HTMLCanvasElement | null = null;
+    if (swatch.metalFinishId) {
+      metalCanvas = el("canvas", {
+        className: "theme-chip-metal-canvas",
+        attrs: { "aria-hidden": "true" },
+      });
+      renderMetalSwatchToCanvas(metalCanvas, swatch.metalFinishId, 160, 44, swatchDpr);
+    }
+
+    const juryBadge = swatch.juryRank
+      ? el("span", {
+          className: "theme-chip-jury-badge",
+          dataset: { rank: String(swatch.juryRank) },
+          text: `Top 5 · #${swatch.juryRank}`,
+        })
+      : null;
+
     const previewSwatch = el(
       "div",
       {
         className: "theme-chip-preview",
         dataset: { texture: swatch.surfaceTexture },
-        attrs: { "aria-hidden": "true" },
       },
+      metalCanvas,
       el(
         "span",
-        { className: "theme-chip-dots" },
+        { className: "theme-chip-dots", attrs: { "aria-hidden": "true" } },
         el("span", { className: "theme-chip-accent-pill" }),
         el("span", { className: "theme-chip-dot-wide" }),
         el("span", { className: "theme-chip-dot" }),
       ),
-      el("span", { className: "theme-chip-menu-lip" }),
+      el("span", { className: "theme-chip-menu-lip", attrs: { "aria-hidden": "true" } }),
+      juryBadge,
     );
+
+    const chipDataset: Record<string, string> = {
+      themeId: swatch.id,
+      themeCategory: swatch.category,
+      texture: swatch.surfaceTexture,
+      dark: swatch.isDark ? "true" : "false",
+    };
+    if (swatch.metalFinishId) {
+      chipDataset.metalFinish = swatch.metalFinishId;
+    }
+    if (swatch.juryRank) {
+      chipDataset.juryRank = String(swatch.juryRank);
+    }
 
     const chipBtn = el(
       "button",
       {
         className: "theme-chip",
         type: "button",
-        dataset: {
-          themeId: swatch.id,
-          themeCategory: swatch.category,
-          texture: swatch.surfaceTexture,
-          dark: swatch.isDark ? "true" : "false",
-        },
+        dataset: chipDataset,
         attrs: {
           role: "radio",
           "aria-checked": "false",
@@ -5389,7 +5608,7 @@ async function initOptions(): Promise<void> {
         el("span", {
           className: "theme-chip-cat-badge",
           dataset: { category: swatch.category },
-          text: THEME_CATEGORY_LABELS[swatch.category],
+          text: THEME_CATEGORY_BADGE_LABELS[swatch.category],
         }),
       ),
       el("span", { className: "theme-chip-tag", text: swatch.tagline }),
@@ -5435,6 +5654,7 @@ async function initOptions(): Promise<void> {
     themeChipBtns.set(swatch.id, chipBtn);
     themeSwatchGrid.appendChild(chipBtn);
   }
+  lastSwatchDomOrderKey = BROWSER_THEME_PRESETS.map((p) => p.id).join(",");
 
   const swatchBlockRow = el(
     "div",
@@ -5451,9 +5671,9 @@ async function initOptions(): Promise<void> {
     originalLabel: "Hover Bar Theme Gallery",
     descEl: swatchBlockDesc,
     originalDesc:
-      "One-click palettes pairing bar surfaces, atmospheric textures, dropdowns & accents.",
+      "One-click palettes pairing brushed metals, atmospheric textures, dropdowns & accents.",
     keywords:
-      `hover bar theme gallery browser swatches palette seasons dark daylight weather classic ${BROWSER_THEME_PRESETS.map((p) => `${p.name} ${p.tagline} ${p.category} ${p.surfaceTexture} ${p.suggestedAccent}`).join(" ")}`.toLowerCase(),
+      `hover bar theme gallery browser swatches palette brushed metals seasons dark daylight weather classic top 5 jury ${BROWSER_THEME_PRESETS.map((p) => themePresetSearchHaystack.get(p.id) ?? "").join(" ")}`.toLowerCase(),
   });
   syncControlFns.push((s) => {
     swatchBlockRow.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";

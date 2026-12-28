@@ -27,6 +27,11 @@ import {
   svgIcon,
 } from "../shared/dom";
 import {
+  clearMetalCanvas,
+  getMetalFinishIdForSettings,
+  renderMetalBarToCanvas,
+} from "../shared/metal-renderer";
+import {
   chordFromKeyboardEvent,
   detectShortcutPlatform,
   formatShortcutChord,
@@ -493,6 +498,7 @@ export class HoverBarUI {
   private stage: HTMLElement;
   private microHandle: HTMLButtonElement;
   private bar: HTMLElement;
+  private metalCanvasEl: HTMLCanvasElement;
   private fxStageEl: HTMLElement;
   private barSheenEl: HTMLElement;
   private workspaceBtn: HTMLButtonElement;
@@ -525,6 +531,7 @@ export class HoverBarUI {
   private isOpen = false;
   private isPinned = false;
   private disabledOrSuppressed = false;
+  private effectiveDark = false;
   private zoom = 1;
   private stateRevision = 0;
   private stateEpoch: string | undefined = undefined;
@@ -1081,6 +1088,12 @@ export class HoverBarUI {
       }
     });
 
+    this.metalCanvasEl = el("canvas", {
+      className: "hb-metal-canvas",
+      attrs: { "aria-hidden": "true" },
+    });
+    this.metalCanvasEl.hidden = true;
+
     this.fxStageEl = el("div", {
       className: "hb-fx-stage",
       attrs: { "aria-hidden": "true" },
@@ -1102,6 +1115,7 @@ export class HoverBarUI {
           tabindex: "-1",
         },
       },
+      this.metalCanvasEl,
       this.fxStageEl,
       this.barSheenEl,
       this.workspaceBtn,
@@ -1232,7 +1246,11 @@ export class HoverBarUI {
       if (this.isOpen && this.state) {
         this.scheduleLayout(false);
       }
+      if (this.isOpen) {
+        this.syncMetalCanvas();
+      }
     });
+    this.resizeObserver.observe(this.bar);
     this.resizeObserver.observe(this.itemsEl);
     this.resizeObserver.observe(this.stage);
 
@@ -2013,6 +2031,7 @@ export class HoverBarUI {
     this.barRect = null;
     this.root.style.setProperty("--hb-zoom", String(this.zoom));
     this.root.dataset.zoomed = String(Math.abs(this.zoom - 1) > 0.005);
+    this.syncMetalCanvas();
     if (triggerLayout && this.isOpen && this.state) {
       this.scheduleLayout(true);
     }
@@ -2166,6 +2185,7 @@ export class HoverBarUI {
       ? surfaceTokens.isDark
       : this.settings.themeMode === "dark" ||
         (this.settings.themeMode === "auto" && this.themeMedia.matches);
+    this.effectiveDark = isDark;
 
     this.root.dataset.theme = isDark ? "dark" : "light";
     this.root.dataset.style = this.settings.visualStyle;
@@ -2283,7 +2303,55 @@ export class HoverBarUI {
     this.syncActionsVisibility();
 
     syncThemeEffectsStage(this.fxStageEl, this.settings);
+    this.syncMetalCanvas(isDark);
     this.syncMotionSensitiveState();
+  }
+
+  private syncMetalCanvas(effectiveDarkOverride?: boolean): void {
+    const effectiveDark = effectiveDarkOverride ?? this.effectiveDark;
+    if (this.settings.visualStyle === "high-contrast" || this.root.dataset.deadZone === "true") {
+      clearMetalCanvas(this.metalCanvasEl);
+      return;
+    }
+    const finishId = getMetalFinishIdForSettings(this.settings, effectiveDark);
+    if (finishId === null) {
+      clearMetalCanvas(this.metalCanvasEl);
+      return;
+    }
+
+    // `.hb-zoom-stage` has CSS width `100% * var(--hb-zoom)` with `transform: scale(1 / var(--hb-zoom))`,
+    // so `.hb-bar`'s actual CSS layout box is in stage CSS px (`clientWidth`/`clientHeight`, or
+    // `rect * zoom` if client box is 0, falling back to `window.innerWidth * zoom`).
+    const zoom = Math.max(0.25, this.zoom);
+    const rect = this.bar.getBoundingClientRect();
+    const layoutW =
+      this.bar.clientWidth > 0
+        ? this.bar.clientWidth
+        : rect.width > 0
+          ? rect.width * zoom
+          : window.innerWidth * zoom;
+    const layoutH =
+      this.bar.clientHeight > 0
+        ? this.bar.clientHeight
+        : rect.height > 0
+          ? rect.height * zoom
+          : this.settings.barHeightPx;
+    const widthCss = Math.max(120, Math.round(layoutW));
+    const heightCss = Math.max(24, Math.round(layoutH));
+    const dpr = Math.min(2, Math.max(1, (window.devicePixelRatio || 1) / zoom));
+    const glassAlpha =
+      this.settings.visualStyle === "glass" ? this.settings.glassOpacityPct / 100 : undefined;
+    const customBaseHex =
+      this.settings.themeSurfaceMode === "custom" ? this.settings.customBarHex : undefined;
+
+    renderMetalBarToCanvas(this.metalCanvasEl, finishId, {
+      widthCss,
+      heightCss,
+      dpr,
+      glassAlpha,
+      customBaseHex,
+      showChamfer: true,
+    });
   }
 
   private hasAnyVisibleNonOverflowAction(): boolean {
@@ -2308,6 +2376,7 @@ export class HoverBarUI {
     // Always re-promote to top of Top Layer when revealing so we beat newer host popovers
     this.ensureTopLayerOpen(true);
     this.bar.dataset.open = "true";
+    this.syncMetalCanvas();
 
     if (this.settings.showPinnedExtensionsOnBar) {
       void this.ensureExtensionsStateForBar();
@@ -10294,6 +10363,7 @@ export class HoverBarUI {
 
   destroy(): void {
     this.resizeObserver.disconnect();
+    clearMetalCanvas(this.metalCanvasEl);
     this.themeMedia.removeEventListener("change", this.handleThemeChange);
     this.reducedMotionMedia.removeEventListener("change", this.handleReducedMotionChange);
     window.removeEventListener("pointerdown", this.handleGlobalPointerDown, { capture: true });

@@ -285,9 +285,9 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(reducedState.animationName).toBe("none");
     await optionsPage.emulateMedia({ reducedMotion: "no-preference" });
 
-    // v1.4 + v2.0: Verify 22 curated Hover Bar theme swatches (12 Seasons/Dark/Daylight/Weather + 10 Classic), Brushed Chrome Metal + pinned dropdown Menu match, and Size Presets
-    await expect(optionsPage.locator(".theme-chip")).toHaveCount(22);
-    await optionsPage.getByRole("radio", { name: /Brushed Chrome/i }).click();
+    // v1.4 + v2.0: Verify 37 curated Hover Bar theme swatches (15 Brushed Metals + 12 Seasons/Dark/Daylight/Weather + 10 Classic), Brushed Stainless #4 (brushed-chrome) Metal + pinned dropdown Menu match, and Size Presets
+    await expect(optionsPage.locator(".theme-chip")).toHaveCount(37);
+    await optionsPage.locator('.theme-chip[role="radio"][data-theme-id="brushed-chrome"]').click();
     await optionsPage.locator(".preview-menu-btn").click();
     await optionsPage.waitForTimeout(200);
     const brushedState = await optionsPage.evaluate(() => {

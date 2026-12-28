@@ -147,7 +147,7 @@ body {
 }
 
 .playground {
-  max-width: 860px;
+  max-width: 880px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -336,7 +336,7 @@ h1 {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 26px 30px 28px;
+  padding: 26px 28px 28px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -723,27 +723,29 @@ h1 {
   color: var(--accent-text);
 }
 
-/* Flagship Bar Themes 4x2 Grid (4x2 desktop, 2x4 mobile) */
+/* Flagship Bar Themes 5x2 Grid (5x2 desktop, 2x5 tablet/mobile) */
 .surface-track {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .surface-pill {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px 11px;
+  min-height: 36px;
+  padding: 8px 10px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 560;
-  letter-spacing: -0.005em;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   text-align: left;
   cursor: pointer;
   transition:
@@ -798,6 +800,84 @@ h1 {
 .surface-swatch[data-surface="auto"] {
   background-color: #f1f3f4;
   background-image: linear-gradient(120deg, #f6f7f9 0%, #e5e8ed 49%, #202124 51%, #2c2e33 100%);
+}
+
+/* Jury #1: Raw Grade-5 Titanium — bead-hairline Ti-6Al-4V metallic finish */
+.surface-swatch[data-surface="natural-titanium"] {
+  background-color: #cbc7bf;
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      rgba(254, 252, 247, 0.24) 0px,
+      rgba(254, 252, 247, 0.24) 1px,
+      rgba(116, 114, 108, 0.13) 1px,
+      rgba(116, 114, 108, 0.13) 2px
+    ),
+    linear-gradient(
+      96deg,
+      #a5a29c 0%,
+      #dad6cd 16%,
+      #b9b6af 31%,
+      #f8f5ee 52%,
+      #b7b4ac 71%,
+      #ddd9d0 85%,
+      #a29f99 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(254, 252, 247, 0.78),
+    inset 0 -1px 0 rgba(116, 114, 108, 0.42);
+}
+
+.surface-swatch[data-surface="natural-titanium"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 52% 45%,
+    rgba(254, 252, 247, 0.52) 0%,
+    rgba(254, 252, 247, 0) 56%
+  );
+  pointer-events: none;
+}
+
+/* Jury #2: Sunburst Slate Dial — Swiss horology radial sunray rhodium-slate */
+.surface-swatch[data-surface="sunburst-slate"] {
+  background-color: #2b3440;
+  background-image:
+    radial-gradient(
+      circle at 50% 48%,
+      rgba(210, 228, 250, 0.36) 0%,
+      rgba(94, 118, 148, 0.14) 44%,
+      rgba(19, 26, 37, 0) 78%
+    ),
+    conic-gradient(
+      from 18deg at 50% 50%,
+      #161f2b 0deg,
+      #5c7491 34deg,
+      #253142 78deg,
+      #131a25 132deg,
+      #546b87 212deg,
+      #222e3e 260deg,
+      #141c28 316deg,
+      #161f2b 360deg
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(210, 228, 250, 0.46),
+    inset 0 -1px 0 rgba(12, 17, 25, 0.68);
+}
+
+.surface-swatch[data-surface="sunburst-slate"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(210, 228, 250, 0.12) 0px,
+    rgba(210, 228, 250, 0.12) 1px,
+    transparent 1px,
+    transparent 2px
+  );
+  pointer-events: none;
 }
 
 .surface-swatch[data-surface="spring-blossom"] {
@@ -1216,6 +1296,12 @@ kbd {
 /* ============================================================================
    Responsive Breakpoints
    ============================================================================ */
+@media (max-width: 860px) {
+  .surface-track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 760px) {
   body {
     padding: 52px 14px 36px;

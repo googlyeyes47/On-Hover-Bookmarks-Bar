@@ -22,6 +22,16 @@ import {
   resolveStudioTheme,
 } from "../../src/shared/dom";
 import {
+  clearMetalCanvas,
+  getMetalFinishIdForSettings,
+  isMetalFinishId,
+  METAL_FINISH_IDS,
+  METAL_FINISH_MAP,
+  renderMetalBarToCanvas,
+  renderMetalSwatchToCanvas,
+  TOP_5_JURY_METAL_IDS,
+} from "../../src/shared/metal-renderer";
+import {
   ALL_THEME_EFFECT_MAP,
   getDefaultThemeEffectIds,
   getThemeEffectOptions,
@@ -38,6 +48,7 @@ import type {
   FolderIconStyle,
   FontWeightMode,
   MenuItemDensity,
+  MetalFinishId,
   ResolvedStudioTheme,
   Settings,
   StudioThemeMode,
@@ -813,19 +824,21 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     );
   });
 
-  it("contains all 22 themes in BROWSER_THEME_PRESETS with exact category counts and IDs", () => {
-    expect(BROWSER_THEME_PRESETS).toHaveLength(22);
-    expect(BROWSER_THEME_PRESET_MAP.size).toBe(22);
+  it("contains all 37 themes in BROWSER_THEME_PRESETS with exact category counts, 20 brushed metals, and IDs", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(37);
+    expect(BROWSER_THEME_PRESET_MAP.size).toBe(37);
 
     const byCategory = (cat: ThemePresetCategory) =>
       BROWSER_THEME_PRESETS.filter((preset) => preset.category === cat);
 
+    const metals = byCategory("metals");
     const seasons = byCategory("seasons");
     const dark = byCategory("dark");
     const daylight = byCategory("daylight");
     const weather = byCategory("weather");
     const classic = byCategory("classic");
 
+    expect(metals).toHaveLength(15);
     expect(seasons).toHaveLength(4);
     expect(seasons.map((p) => p.id)).toEqual([
       "spring-blossom",
@@ -855,9 +868,37 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
 
     expect(classic).toHaveLength(10);
 
-    // Every preset must be retrievable by ID and have valid hex colors & texture
+    expect(
+      metals.length +
+        seasons.length +
+        dark.length +
+        daylight.length +
+        weather.length +
+        classic.length,
+    ).toBe(37);
+
+    // Total presets backed by the procedural brushed-metal engine = 20 (15 in "metals" + 5 upgraded across dark/daylight/classic)
+    const metalBackedPresets = BROWSER_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId));
+    expect(metalBackedPresets).toHaveLength(20);
+    for (const preset of metals) {
+      expect(Boolean(preset.metalFinishId), `${preset.id} must have metalFinishId`).toBe(true);
+    }
+    const nonMetalsCategoryMetalIds = metalBackedPresets
+      .filter((p) => p.category !== "metals")
+      .map((p) => p.id)
+      .sort();
+    expect(nonMetalsCategoryMetalIds).toEqual([
+      "brushed-chrome",
+      "brushed-titanium",
+      "cobalt-steel",
+      "dark-brushed-metal",
+      "daylight-brushed-metal",
+    ]);
+
+    // Every preset must be retrievable by ID and have valid hex colors, texture, and sanitizer support
     for (const preset of BROWSER_THEME_PRESETS) {
       expect(BROWSER_THEME_PRESET_MAP.get(preset.id)).toBe(preset);
+      expect(sanitizeSettings({ themePresetId: preset.id }).themePresetId).toBe(preset.id);
       expect(preset.barHex).toMatch(/^#[0-9a-f]{6}$/);
       expect(preset.menuHex).toMatch(/^#[0-9a-f]{6}$/);
       expect(sanitizeSettings({ surfaceTexture: preset.surfaceTexture }).surfaceTexture).toBe(
@@ -869,8 +910,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     }
   });
 
-  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 22 themes", () => {
-    expect(BROWSER_THEME_PRESETS).toHaveLength(22);
+  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 37 themes", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(37);
 
     for (const preset of BROWSER_THEME_PRESETS) {
       const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
@@ -1072,12 +1113,12 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
     };
   }
 
-  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 22 themes (110 globally unique valid IDs)", () => {
+  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 37 themes (185 globally unique valid IDs)", () => {
     expect(MAX_EFFECTS_PER_THEME).toBe(5);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(22);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(37);
 
     const catalogKeys = Object.keys(THEME_EFFECTS_BY_PRESET);
-    expect(catalogKeys).toHaveLength(22);
+    expect(catalogKeys).toHaveLength(37);
 
     const globalIds = new Set<string>();
     const hex6Re = /^#[0-9a-f]{6}$/;
@@ -1114,8 +1155,8 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
       expect(perThemeIds.size).toBe(5);
     }
 
-    expect(globalIds.size).toBe(110);
-    expect(ALL_THEME_EFFECT_MAP.size).toBe(110);
+    expect(globalIds.size).toBe(185);
+    expect(ALL_THEME_EFFECT_MAP.size).toBe(185);
   });
 
   it("enables winter-snowflakes & winter-frost by default, sets sensible defaults on all 12 curated themes, and keeps brushed-metal WCAG AA/AAA text contrast", () => {
@@ -1432,5 +1473,558 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
     const countsAfterClear = getCounts();
     syncThemeEffectsStage(stageEl, { ...winterMixed, themeEffectsEnabled: false });
     expect(getCounts()).toEqual(countsAfterClear);
+  });
+});
+
+describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Canvas 2D synthesis)", () => {
+  interface RecordedPutImageData {
+    imageData: ImageData;
+    dx: number;
+    dy: number;
+  }
+
+  function makeMockCanvas(mode: "mock-2d" | "null-2d" | "throw-2d" = "mock-2d") {
+    const dataset: Record<string, string> = {};
+    const putCalls: RecordedPutImageData[] = [];
+    let createImageDataCalls = 0;
+
+    const ctx =
+      mode === "mock-2d"
+        ? ({
+            createImageData(width: number, height: number): ImageData {
+              createImageDataCalls++;
+              return {
+                width,
+                height,
+                data: new Uint8ClampedArray(width * height * 4),
+                colorSpace: "srgb",
+              } as ImageData;
+            },
+            putImageData(imageData: ImageData, dx: number, dy: number): void {
+              putCalls.push({ imageData, dx, dy });
+            },
+          } as unknown as CanvasRenderingContext2D)
+        : null;
+
+    const stub = {
+      width: 0,
+      height: 0,
+      hidden: true,
+      dataset,
+      getContext(contextId: string) {
+        if (contextId !== "2d") return null;
+        if (mode === "throw-2d") {
+          throw new Error("Canvas 2D unavailable");
+        }
+        return ctx;
+      },
+    };
+
+    return {
+      canvas: stub as unknown as HTMLCanvasElement,
+      stub,
+      putCalls,
+      getCreateImageDataCalls: () => createImageDataCalls,
+    };
+  }
+
+  function analyzePixelBuffer(data: Uint8ClampedArray): {
+    luminanceVariance: number;
+    distinctLuminances: number;
+    minAlpha: number;
+    maxAlpha: number;
+    meanLuminance: number;
+  } {
+    const pixelCount = data.length / 4;
+    let sumL = 0;
+    let sumL2 = 0;
+    let minAlpha = 255;
+    let maxAlpha = 0;
+    const lumBuckets = new Set<number>();
+
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i] ?? 0;
+      const g = data[i + 1] ?? 0;
+      const b = data[i + 2] ?? 0;
+      const a = data[i + 3] ?? 0;
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sumL += lum;
+      sumL2 += lum * lum;
+      if (a < minAlpha) minAlpha = a;
+      if (a > maxAlpha) maxAlpha = a;
+      lumBuckets.add(Math.round(lum));
+    }
+
+    const meanLuminance = sumL / Math.max(1, pixelCount);
+    const luminanceVariance = sumL2 / Math.max(1, pixelCount) - meanLuminance * meanLuminance;
+    return {
+      luminanceVariance,
+      distinctLuminances: lumBuckets.size,
+      minAlpha,
+      maxAlpha,
+      meanLuminance,
+    };
+  }
+
+  it("aligns all 20 METAL_FINISH_IDS across METAL_FINISH_MAP and BROWSER_THEME_PRESET_MAP with brushed-metal texture", () => {
+    expect(METAL_FINISH_IDS).toHaveLength(20);
+    expect(METAL_FINISH_MAP.size).toBe(20);
+    expect(new Set(METAL_FINISH_IDS).size).toBe(20);
+
+    for (const id of METAL_FINISH_IDS) {
+      const meta = METAL_FINISH_MAP.get(id);
+      const preset = BROWSER_THEME_PRESET_MAP.get(id);
+
+      expect(meta, `${id} exists in METAL_FINISH_MAP`).toBeDefined();
+      expect(preset, `${id} exists in BROWSER_THEME_PRESET_MAP`).toBeDefined();
+      if (!meta || !preset) continue;
+
+      expect(meta.id).toBe(id);
+      expect(preset.metalFinishId).toBe(id);
+      expect(preset.surfaceTexture).toBe("brushed-metal");
+      expect(meta.isDark).toBe(preset.isDark);
+      expect(meta.barHex).toBe(preset.barHex);
+      expect(meta.barHex).toMatch(/^#[0-9a-f]{6}$/);
+      expect(meta.menuHex).toMatch(/^#[0-9a-f]{6}$/);
+      expect(sanitizeSettings({ themePresetId: id }).themePresetId).toBe(id);
+    }
+
+    // Keeps serialized DEFAULT_SETTINGS comfortably under 2400 chars
+    const serialized = JSON.stringify(DEFAULT_SETTINGS);
+    expect(serialized.length).toBeLessThan(2400);
+    expect(Buffer.byteLength(serialized, "utf8")).toBeLessThan(2400);
+  });
+
+  it("enforces exact TOP_5_JURY_METAL_IDS ordering, juryRank 1..5, and strictly descending juryScore (98, 96, 95, 93, 92)", () => {
+    const expectedTop5: readonly MetalFinishId[] = [
+      "natural-titanium",
+      "sunburst-slate",
+      "dark-ruthenium",
+      "aged-bronze",
+      "daylight-brushed-metal",
+    ];
+    const expectedScores = [98, 96, 95, 93, 92] as const;
+
+    expect(TOP_5_JURY_METAL_IDS).toEqual(expectedTop5);
+
+    const metalScores: number[] = [];
+    const presetScores: number[] = [];
+    for (let i = 0; i < expectedTop5.length; i++) {
+      const id = expectedTop5[i];
+      const expectedRank = i + 1;
+      const expectedScore = expectedScores[i];
+      if (!id || expectedScore === undefined) continue;
+
+      const meta = METAL_FINISH_MAP.get(id);
+      const preset = BROWSER_THEME_PRESET_MAP.get(id);
+
+      expect(meta?.juryRank, `METAL_FINISH_MAP ${id} juryRank`).toBe(expectedRank);
+      expect(preset?.juryRank, `BROWSER_THEME_PRESET_MAP ${id} juryRank`).toBe(expectedRank);
+      expect(meta?.juryScore, `METAL_FINISH_MAP ${id} juryScore`).toBe(expectedScore);
+      expect(preset?.juryScore, `BROWSER_THEME_PRESET_MAP ${id} juryScore`).toBe(expectedScore);
+
+      metalScores.push(meta?.juryScore ?? 0);
+      presetScores.push(preset?.juryScore ?? 0);
+    }
+
+    for (let i = 1; i < expectedTop5.length; i++) {
+      expect(metalScores[i] ?? 0).toBeLessThan(metalScores[i - 1] ?? 0);
+      expect(presetScores[i] ?? 0).toBeLessThan(presetScores[i - 1] ?? 0);
+    }
+
+    // No non-Top-5 metal may claim a juryRank
+    const top5Set = new Set<string>(expectedTop5);
+    for (const id of METAL_FINISH_IDS) {
+      if (top5Set.has(id)) continue;
+      expect(METAL_FINISH_MAP.get(id)?.juryRank, `${id} non-top5 meta juryRank`).toBeUndefined();
+      expect(
+        BROWSER_THEME_PRESET_MAP.get(id)?.juryRank,
+        `${id} non-top5 preset juryRank`,
+      ).toBeUndefined();
+    }
+  });
+
+  it("validates isMetalFinishId() for all 20 metals and rejects non-metals & prototype keys", () => {
+    for (const id of METAL_FINISH_IDS) {
+      expect(isMetalFinishId(id), `isMetalFinishId(${id})`).toBe(true);
+    }
+
+    const nonMetals = [
+      "winter-frost",
+      "dark-oled",
+      "classic-light",
+      "kyoto-obsidian",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "",
+      "natural-titanium ",
+      "unknown-metal",
+    ];
+    for (const candidate of nonMetals) {
+      expect(isMetalFinishId(candidate), `isMetalFinishId(${candidate})`).toBe(false);
+    }
+  });
+
+  it("resolves getMetalFinishIdForSettings() across high-contrast, presets, texture overrides, and custom/auto fallbacks", () => {
+    // 1. High-contrast always returns null, even on natural-titanium with brushed-metal texture
+    expect(
+      getMetalFinishIdForSettings(
+        {
+          ...DEFAULT_SETTINGS,
+          visualStyle: "high-contrast",
+          themeSurfaceMode: "preset",
+          themePresetId: "natural-titanium",
+          surfaceTexture: "brushed-metal",
+        },
+        false,
+      ),
+    ).toBeNull();
+    expect(
+      getMetalFinishIdForSettings(
+        {
+          ...DEFAULT_SETTINGS,
+          visualStyle: "high-contrast",
+          themeSurfaceMode: "custom",
+          surfaceTexture: "brushed-metal",
+        },
+        true,
+      ),
+    ).toBeNull();
+
+    // 2. Exact metal preset ID returned for all 20 metals when preset mode + brushed-metal texture
+    for (const id of METAL_FINISH_IDS) {
+      for (const visualStyle of ["native", "glass"] as const) {
+        expect(
+          getMetalFinishIdForSettings(
+            {
+              ...DEFAULT_SETTINGS,
+              visualStyle,
+              themeSurfaceMode: "preset",
+              themePresetId: id,
+              surfaceTexture: "brushed-metal",
+            },
+            false,
+          ),
+          `${id} (${visualStyle}, light)`,
+        ).toBe(id);
+        expect(
+          getMetalFinishIdForSettings(
+            {
+              ...DEFAULT_SETTINGS,
+              visualStyle,
+              themeSurfaceMode: "preset",
+              themePresetId: id,
+              surfaceTexture: "brushed-metal",
+            },
+            true,
+          ),
+          `${id} (${visualStyle}, dark)`,
+        ).toBe(id);
+      }
+    }
+
+    // 3. Returns null when user overrides surfaceTexture to smooth (or another non-metal texture) on a metal preset
+    expect(
+      getMetalFinishIdForSettings(
+        {
+          ...DEFAULT_SETTINGS,
+          visualStyle: "native",
+          themeSurfaceMode: "preset",
+          themePresetId: "natural-titanium",
+          surfaceTexture: "smooth",
+        },
+        false,
+      ),
+    ).toBeNull();
+    expect(
+      getMetalFinishIdForSettings(
+        {
+          ...DEFAULT_SETTINGS,
+          visualStyle: "glass",
+          themeSurfaceMode: "preset",
+          themePresetId: "sunburst-slate",
+          surfaceTexture: "anodized",
+        },
+        true,
+      ),
+    ).toBeNull();
+
+    // 4. Returns dark-brushed-metal / daylight-brushed-metal fallback in custom/auto (and non-metal preset) based on effectiveDark
+    for (const themeSurfaceMode of ["custom", "auto"] as const) {
+      expect(
+        getMetalFinishIdForSettings(
+          {
+            ...DEFAULT_SETTINGS,
+            visualStyle: "native",
+            themeSurfaceMode,
+            surfaceTexture: "brushed-metal",
+          },
+          true,
+        ),
+        `${themeSurfaceMode} dark fallback`,
+      ).toBe("dark-brushed-metal");
+
+      expect(
+        getMetalFinishIdForSettings(
+          {
+            ...DEFAULT_SETTINGS,
+            visualStyle: "native",
+            themeSurfaceMode,
+            surfaceTexture: "brushed-metal",
+          },
+          false,
+        ),
+        `${themeSurfaceMode} light fallback`,
+      ).toBe("daylight-brushed-metal");
+
+      expect(
+        getMetalFinishIdForSettings(
+          {
+            ...DEFAULT_SETTINGS,
+            visualStyle: "native",
+            themeSurfaceMode,
+            surfaceTexture: "smooth",
+          },
+          true,
+        ),
+        `${themeSurfaceMode} smooth returns null`,
+      ).toBeNull();
+    }
+
+    // Non-metal preset with user-selected brushed-metal texture also falls back by effectiveDark
+    expect(
+      getMetalFinishIdForSettings(
+        {
+          ...DEFAULT_SETTINGS,
+          visualStyle: "native",
+          themeSurfaceMode: "preset",
+          themePresetId: "winter-frost",
+          surfaceTexture: "brushed-metal",
+        },
+        true,
+      ),
+    ).toBe("dark-brushed-metal");
+    expect(
+      getMetalFinishIdForSettings(
+        {
+          ...DEFAULT_SETTINGS,
+          visualStyle: "native",
+          themeSurfaceMode: "preset",
+          themePresetId: "winter-frost",
+          surfaceTexture: "brushed-metal",
+        },
+        false,
+      ),
+    ).toBe("daylight-brushed-metal");
+  });
+
+  it("handles jsdom/null and throwing 2D canvas contexts gracefully without throwing", () => {
+    for (const mode of ["null-2d", "throw-2d"] as const) {
+      const barMock = makeMockCanvas(mode);
+      expect(() =>
+        renderMetalBarToCanvas(barMock.canvas, "natural-titanium", {
+          widthCss: 320,
+          heightCss: 36,
+          dpr: 1,
+        }),
+      ).not.toThrow();
+      const barPainted = renderMetalBarToCanvas(barMock.canvas, "natural-titanium", {
+        widthCss: 320,
+        heightCss: 36,
+        dpr: 1,
+      });
+      expect(barPainted).toBe(false);
+      expect(barMock.stub.dataset.metalFinish).toBe("natural-titanium");
+      expect(barMock.stub.dataset.metalSig).toContain("natural-titanium");
+      expect(barMock.stub.hidden).toBe(false);
+
+      const swatchMock = makeMockCanvas(mode);
+      const swatchPainted = renderMetalSwatchToCanvas(
+        swatchMock.canvas,
+        "sunburst-slate",
+        96,
+        36,
+        1,
+      );
+      expect(swatchPainted).toBe(false);
+      expect(swatchMock.stub.dataset.metalFinish).toBe("sunburst-slate");
+      expect(swatchMock.stub.dataset.metalSig).toContain("swatch|sunburst-slate");
+      expect(swatchMock.stub.hidden).toBe(false);
+    }
+
+    // Unknown finish ID returns false cleanly without touching canvas state
+    const badMock = makeMockCanvas("mock-2d");
+    expect(
+      renderMetalBarToCanvas(badMock.canvas, "nonexistent-metal" as MetalFinishId, {
+        widthCss: 320,
+        heightCss: 36,
+      }),
+    ).toBe(false);
+    expect(badMock.putCalls).toHaveLength(0);
+    expect(badMock.stub.hidden).toBe(true);
+  });
+
+  it("synthesizes non-uniform deterministic procedural pixels for all 20 finishes, supports glassAlpha, O(1) memoization, and clearMetalCanvas()", () => {
+    const renderedBarSamples = new Map<MetalFinishId, Uint8ClampedArray>();
+
+    // 1. Render all 20 finishes in both bar & swatch modes and verify genuine non-uniform brushed-metal pixels + O(1) cache hits
+    for (const finishId of METAL_FINISH_IDS) {
+      const barMock = makeMockCanvas("mock-2d");
+      const paintedBar = renderMetalBarToCanvas(barMock.canvas, finishId, {
+        widthCss: 240,
+        heightCss: 36,
+        dpr: 1,
+      });
+      expect(paintedBar, `${finishId} bar first paint`).toBe(true);
+      expect(barMock.putCalls).toHaveLength(1);
+      expect(barMock.putCalls[0]?.dx).toBe(0);
+      expect(barMock.putCalls[0]?.dy).toBe(0);
+      expect(barMock.stub.width).toBe(240);
+      expect(barMock.stub.height).toBe(36);
+      expect(barMock.stub.hidden).toBe(false);
+      expect(barMock.stub.dataset.metalFinish).toBe(finishId);
+      expect(barMock.stub.dataset.metalSig).toBeTruthy();
+
+      const barData = barMock.putCalls[0]?.imageData.data;
+      expect(barData).toBeDefined();
+      if (!barData) continue;
+
+      const barStats = analyzePixelBuffer(barData);
+      expect(barStats.luminanceVariance, `${finishId} bar luminance variance > 0`).toBeGreaterThan(
+        0,
+      );
+      expect(barStats.distinctLuminances, `${finishId} bar distinct luminances`).toBeGreaterThan(4);
+      expect(barStats.minAlpha, `${finishId} bar native opaque minAlpha`).toBe(255);
+      expect(barStats.maxAlpha, `${finishId} bar native opaque maxAlpha`).toBe(255);
+      renderedBarSamples.set(finishId, new Uint8ClampedArray(barData));
+
+      // O(1) memoized cache hit on identical second call to same canvas
+      const createCountAfterFirst = barMock.getCreateImageDataCalls();
+      const secondBar = renderMetalBarToCanvas(barMock.canvas, finishId, {
+        widthCss: 240,
+        heightCss: 36,
+        dpr: 1,
+      });
+      expect(secondBar, `${finishId} bar cache hit returns false`).toBe(false);
+      expect(barMock.putCalls).toHaveLength(1);
+      expect(barMock.getCreateImageDataCalls()).toBe(createCountAfterFirst);
+
+      // Swatch mode verification
+      const swatchMock = makeMockCanvas("mock-2d");
+      const paintedSwatch = renderMetalSwatchToCanvas(swatchMock.canvas, finishId, 96, 36, 1);
+      expect(paintedSwatch, `${finishId} swatch first paint`).toBe(true);
+      expect(swatchMock.putCalls).toHaveLength(1);
+      expect(swatchMock.stub.width).toBe(96);
+      expect(swatchMock.stub.height).toBe(36);
+      expect(swatchMock.stub.hidden).toBe(false);
+      expect(swatchMock.stub.dataset.metalFinish).toBe(finishId);
+
+      const swatchData = swatchMock.putCalls[0]?.imageData.data;
+      expect(swatchData).toBeDefined();
+      if (swatchData) {
+        const swatchStats = analyzePixelBuffer(swatchData);
+        expect(
+          swatchStats.luminanceVariance,
+          `${finishId} swatch luminance variance > 0`,
+        ).toBeGreaterThan(0);
+        expect(swatchStats.minAlpha, `${finishId} swatch opaque minAlpha`).toBe(255);
+        expect(swatchStats.maxAlpha, `${finishId} swatch opaque maxAlpha`).toBe(255);
+      }
+
+      // Swatch O(1) cache hit
+      const secondSwatch = renderMetalSwatchToCanvas(swatchMock.canvas, finishId, 96, 36, 1);
+      expect(secondSwatch, `${finishId} swatch cache hit returns false`).toBe(false);
+      expect(swatchMock.putCalls).toHaveLength(1);
+    }
+
+    // 2. Determinism across two fresh canvases (bar & swatch)
+    const detA = makeMockCanvas("mock-2d");
+    const detB = makeMockCanvas("mock-2d");
+    expect(
+      renderMetalBarToCanvas(detA.canvas, "sunburst-slate", {
+        widthCss: 220,
+        heightCss: 36,
+        dpr: 1,
+      }),
+    ).toBe(true);
+    expect(
+      renderMetalBarToCanvas(detB.canvas, "sunburst-slate", {
+        widthCss: 220,
+        heightCss: 36,
+        dpr: 1,
+      }),
+    ).toBe(true);
+    expect(
+      Buffer.from(detA.putCalls[0]?.imageData.data ?? []).equals(
+        Buffer.from(detB.putCalls[0]?.imageData.data ?? []),
+      ),
+    ).toBe(true);
+
+    const swDetA = makeMockCanvas("mock-2d");
+    const swDetB = makeMockCanvas("mock-2d");
+    expect(renderMetalSwatchToCanvas(swDetA.canvas, "natural-titanium", 96, 36, 1)).toBe(true);
+    expect(renderMetalSwatchToCanvas(swDetB.canvas, "natural-titanium", 96, 36, 1)).toBe(true);
+    expect(
+      Buffer.from(swDetA.putCalls[0]?.imageData.data ?? []).equals(
+        Buffer.from(swDetB.putCalls[0]?.imageData.data ?? []),
+      ),
+    ).toBe(true);
+
+    // Distinct finishes produce distinct procedural pixel buffers
+    const natTiBuf = renderedBarSamples.get("natural-titanium");
+    const sunburstBuf = renderedBarSamples.get("sunburst-slate");
+    const bronzeBuf = renderedBarSamples.get("aged-bronze");
+    expect(natTiBuf).toBeDefined();
+    expect(sunburstBuf).toBeDefined();
+    expect(bronzeBuf).toBeDefined();
+    if (natTiBuf && sunburstBuf && bronzeBuf) {
+      expect(Buffer.from(natTiBuf).equals(Buffer.from(sunburstBuf))).toBe(false);
+      expect(Buffer.from(sunburstBuf).equals(Buffer.from(bronzeBuf))).toBe(false);
+      expect(analyzePixelBuffer(natTiBuf).meanLuminance).toBeGreaterThan(
+        analyzePixelBuffer(sunburstBuf).meanLuminance,
+      );
+    }
+
+    // 3. Glass translucency (glassAlpha: 0.72 -> alpha < 255 on every pixel)
+    const glassMock = makeMockCanvas("mock-2d");
+    expect(
+      renderMetalBarToCanvas(glassMock.canvas, "natural-titanium", {
+        widthCss: 240,
+        heightCss: 36,
+        dpr: 1,
+        glassAlpha: 0.72,
+      }),
+    ).toBe(true);
+    const glassData = glassMock.putCalls[0]?.imageData.data;
+    expect(glassData).toBeDefined();
+    if (glassData) {
+      const glassStats = analyzePixelBuffer(glassData);
+      expect(glassStats.luminanceVariance).toBeGreaterThan(0);
+      expect(glassStats.maxAlpha).toBeLessThan(255);
+      expect(glassStats.minAlpha).toBe(Math.round(255 * 0.72));
+      expect(glassStats.maxAlpha).toBe(Math.round(255 * 0.72));
+    }
+
+    // 4. clearMetalCanvas() hides canvas, zeroes dimensions, deletes dataset keys, and allows clean re-render
+    clearMetalCanvas(glassMock.canvas);
+    expect(glassMock.stub.hidden).toBe(true);
+    expect(glassMock.stub.width).toBe(0);
+    expect(glassMock.stub.height).toBe(0);
+    expect(Object.hasOwn(glassMock.stub.dataset, "metalSig")).toBe(false);
+    expect(Object.hasOwn(glassMock.stub.dataset, "metalFinish")).toBe(false);
+
+    expect(
+      renderMetalBarToCanvas(glassMock.canvas, "natural-titanium", {
+        widthCss: 240,
+        heightCss: 36,
+        dpr: 1,
+        glassAlpha: 0.72,
+      }),
+    ).toBe(true);
+    expect(glassMock.stub.hidden).toBe(false);
+    expect(glassMock.stub.width).toBe(240);
+    expect(glassMock.stub.height).toBe(36);
+    expect(glassMock.putCalls).toHaveLength(2);
   });
 });

@@ -393,14 +393,22 @@ interface QuickThemeEntry {
 }
 
 const POPUP_QUICK_THEMES: readonly QuickThemeEntry[] = [
+  // Top 5 Jury Brushed Metals (#1–#4)
+  { id: "natural-titanium", shortLabel: "Titanium" },
+  { id: "sunburst-slate", shortLabel: "Sunburst" },
+  { id: "dark-ruthenium", shortLabel: "Ruthenium" },
+  { id: "aged-bronze", shortLabel: "Bronze" },
+  // Jury #5 + Classic Dark Curated
+  { id: "daylight-brushed-metal", shortLabel: "Silver Metal" },
+  { id: "dark-brushed-metal", shortLabel: "Dark Metal" },
+  { id: "dark-oled", shortLabel: "Dark OLED" },
+  { id: "kyoto-obsidian", shortLabel: "Kyoto Ink" },
+  // 4 Seasons
   { id: "spring-blossom", shortLabel: "Spring" },
   { id: "summer-solstice", shortLabel: "Summer" },
   { id: "autumn-ember", shortLabel: "Fall" },
   { id: "winter-frost", shortLabel: "Winter" },
-  { id: "dark-brushed-metal", shortLabel: "Dark Metal" },
-  { id: "dark-oled", shortLabel: "Dark OLED" },
-  { id: "kyoto-obsidian", shortLabel: "Kyoto Ink" },
-  { id: "daylight-brushed-metal", shortLabel: "Metal" },
+  // Daylight & Weather
   { id: "warm-oled", shortLabel: "Warm OLED" },
   { id: "botanical-porcelain", shortLabel: "Porcelain" },
   { id: "rainy-day", shortLabel: "Rainy" },
@@ -2318,7 +2326,10 @@ async function initPopup(): Promise<void> {
         const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
         hex = preset ? preset.barHex : sanitizeAccentHex(s.customBarHex, "#d2d6dc");
         labelText = preset ? `Theme: ${preset.name}` : "Theme: Preset";
-        if (preset?.surfaceTexture === "brushed-metal") {
+        if (
+          preset &&
+          (Boolean(preset.metalFinishId) || preset.surfaceTexture === "brushed-metal")
+        ) {
           themeDot.dataset.metallic = preset.isDark ? "dark" : "light";
         } else {
           delete themeDot.dataset.metallic;
@@ -2380,23 +2391,37 @@ async function initPopup(): Promise<void> {
       const isActive =
         currentSettings.themeSurfaceMode === "preset" &&
         currentSettings.themePresetId === preset.id;
+      const isMetallic = Boolean(preset.metalFinishId);
+      const metallicTone = preset.isDark ? "dark" : "light";
       const chipDot = el("span", {
         className: "pop-theme-chip-dot",
         attrs: { "aria-hidden": "true" },
+        dataset: isMetallic ? { metallic: metallicTone } : undefined,
       });
       chipDot.style.setProperty("--chip-bg", preset.barHex);
       chipDot.style.setProperty(
         "--chip-border",
         preset.isDark ? "rgba(255, 255, 255, 0.36)" : "rgba(21, 24, 30, 0.3)",
       );
+      const chipDataset: Record<string, string> = { popThemeId: preset.id };
+      if (isMetallic) {
+        chipDataset.metallic = metallicTone;
+      }
+      if (preset.juryRank !== undefined) {
+        chipDataset.juryRank = String(preset.juryRank);
+      }
+      const chipTitle =
+        preset.juryRank !== undefined
+          ? `Top 5 Jury #${preset.juryRank} — ${preset.name}: ${preset.tagline}`
+          : `${preset.name} — ${preset.tagline}`;
       const chip = el(
         "button",
         {
           className: "pop-theme-chip",
           type: "button",
-          title: `${preset.name} — ${preset.tagline}`,
+          title: chipTitle,
           attrs: { "aria-pressed": String(isActive) },
-          dataset: { popThemeId: preset.id },
+          dataset: chipDataset,
           on: {
             click: () => {
               void applySettingPatch({
@@ -2414,21 +2439,6 @@ async function initPopup(): Promise<void> {
       quickThemeButtons.set(preset.id, chip);
       quickThemesStrip.appendChild(chip);
     }
-
-    quickThemesStrip.addEventListener(
-      "wheel",
-      (e) => {
-        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-        const maxScroll = quickThemesStrip.scrollWidth - quickThemesStrip.clientWidth;
-        if (maxScroll <= 0) return;
-        const next = Math.max(0, Math.min(maxScroll, quickThemesStrip.scrollLeft + e.deltaY));
-        if (next !== quickThemesStrip.scrollLeft) {
-          e.preventDefault();
-          quickThemesStrip.scrollLeft = next;
-        }
-      },
-      { passive: false },
-    );
 
     type PopupEffectsMode = "animated" | "static" | "off";
 
@@ -2551,6 +2561,7 @@ async function initPopup(): Promise<void> {
         "div",
         { className: "drawer-themes-head" },
         el("span", { className: "drawer-themes-label", text: "Quick Themes" }),
+        el("span", { className: "drawer-themes-meta", text: "Top 5 Metals · 16" }),
       ),
       quickThemesStrip,
       effectsRow,
