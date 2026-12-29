@@ -247,12 +247,25 @@ export function applyStudioThemeToDocument(
     const pageRailHex = unifyToMenuPolarity ? browserTokens.menuBg : browserTokens.barBg;
     const pageCardHex = browserTokens.menuBg;
 
-    const bgLum = relativeLuminance(...parseHexRgb(pageBgHex));
-    const railLum = relativeLuminance(...parseHexRgb(pageRailHex));
-    const cardLum = relativeLuminance(...parseHexRgb(pageCardHex));
-    const worstPageLum = browserTokens.menuIsDark
-      ? Math.max(bgLum, railLum, cardLum)
-      : Math.min(bgLum, railLum, cardLum);
+    const bgRgb = parseHexRgb(pageBgHex);
+    const railRgb = parseHexRgb(pageRailHex);
+    const cardRgb = parseHexRgb(pageCardHex);
+    const bgLum = relativeLuminance(...bgRgb);
+    const railLum = relativeLuminance(...railRgb);
+    const cardLum = relativeLuminance(...cardRgb);
+    const surfaceCandidates: ReadonlyArray<{ lum: number; rgb: Rgb }> = [
+      { lum: bgLum, rgb: bgRgb },
+      { lum: railLum, rgb: railRgb },
+      { lum: cardLum, rgb: cardRgb },
+    ];
+    let worstSurface = surfaceCandidates[0] ?? { lum: cardLum, rgb: cardRgb };
+    for (const cand of surfaceCandidates) {
+      if (browserTokens.menuIsDark ? cand.lum > worstSurface.lum : cand.lum < worstSurface.lum) {
+        worstSurface = cand;
+      }
+    }
+    const worstPageLum = worstSurface.lum;
+    const worstPageRgb = worstSurface.rgb;
     const [mh, ms] = rgbToHsl(...browserTokens.menuRgbTuple);
     const pagePrimaryInk = solveInkOnSurface(
       worstPageLum,
@@ -294,7 +307,7 @@ export function applyStudioThemeToDocument(
         context.settings.accentPreset,
         context.settings.accentCustomHex,
         browserTokens.menuIsDark,
-        browserTokens.menuRgbTuple,
+        worstPageRgb,
       );
       applyAccentTokensToElement(rootEl, accent, "--");
     } else {

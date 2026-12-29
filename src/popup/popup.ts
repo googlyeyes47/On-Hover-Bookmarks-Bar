@@ -7,6 +7,7 @@ import {
   resolveClickDisposition,
   resolveSiteRuleDetailed,
   sanitizeAccentHex,
+  sanitizeSettings,
   UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
@@ -3481,8 +3482,8 @@ async function initPopup(): Promise<void> {
     chrome.permissions?.onAdded?.addListener(handlePermissionsAdded);
     chrome.permissions?.onRemoved?.addListener(handlePermissionsRemoved);
 
-    const handleRuntimeMessage = (message: unknown) => {
-      if (!message || typeof message !== "object") return;
+    const handleRuntimeMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (sender.id !== chrome.runtime.id || !message || typeof message !== "object") return;
       const ev = message as BgPushEvent;
       if (ev.type === "BOOKMARKS_UPDATED") {
         if (
@@ -3509,7 +3510,7 @@ async function initPopup(): Promise<void> {
         const prevRootFolderId = currentSettings.rootFolderId;
         const prevShowFolderBadges = currentSettings.showFolderBadges;
         const prevFolderIconStyle = currentSettings.folderIconStyle;
-        currentSettings = ev.settings;
+        currentSettings = sanitizeSettings(ev.settings);
         syncAppearance(currentSettings);
         for (const fn of drawerSyncFns) fn(currentSettings);
         if (activeMode === "extensions") {

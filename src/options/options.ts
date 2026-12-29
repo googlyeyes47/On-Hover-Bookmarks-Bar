@@ -4094,32 +4094,75 @@ async function initOptions(): Promise<void> {
     }
   };
 
-  // Serialize patches so rapid interactions never clobber each other
+  // Serialize patches & mutations with an ordered pending-patch overlay so rapid local writes
+  // never revert each other AND concurrent external SETTINGS_UPDATED broadcasts are never dropped.
+  let patchSeq = 0;
+  const pendingPatches = new Map<number, Partial<Settings>>();
+
+  const mergeWithPendingPatches = (base: Settings): Settings => {
+    if (pendingPatches.size === 0) return base;
+    let merged: Settings = base;
+    for (const pending of pendingPatches.values()) {
+      merged = sanitizeSettings({ ...merged, ...pending });
+    }
+    return merged;
+  };
+
+  const enqueueSettingsMutation = (
+    rpc: () => Promise<Settings>,
+    opts?: {
+      optimisticPatch?: Partial<Settings>;
+      forceFullSync?: boolean;
+      onApplied?: (saved: Settings) => void;
+      onError?: (err: unknown) => void;
+    },
+  ): Promise<void> => {
+    const seq = ++patchSeq;
+    if (opts?.optimisticPatch) {
+      pendingPatches.set(seq, opts.optimisticPatch);
+    }
+    const prevRootFolderId = settings.rootFolderId;
+    const nextOp = patchQueue
+      .then(async () => {
+        const saved = sanitizeSettings(await runLocalSave(rpc));
+        pendingPatches.delete(seq);
+        lastLocalSettingsJson = JSON.stringify(saved);
+        settings = mergeWithPendingPatches(saved);
+        syncAllControls(settings, Boolean(opts?.forceFullSync) && pendingPatches.size === 0);
+        if (prevRootFolderId !== settings.rootFolderId) {
+          void refreshBookmarksState({ ignoreRevisionGuard: true });
+        }
+        opts?.onApplied?.(saved);
+      })
+      .catch((err) => {
+        pendingPatches.delete(seq);
+        if (opts?.onError) {
+          opts.onError(err);
+        } else {
+          flash(err instanceof Error ? err.message : "Could not save settings");
+        }
+      });
+    patchQueue = nextOp;
+    return nextOp;
+  };
+
   const patch = (
     partial: Partial<Settings>,
     toastMsg = "Saved",
     toastOpts?: { durationMs?: number; actionLabel?: string; onAction?: () => void },
   ): Promise<void> => {
-    const prevRootFolderId = settings.rootFolderId;
     settings = sanitizeSettings({ ...settings, ...partial });
     syncAllControls(settings, false);
 
-    patchQueue = patchQueue
-      .then(async () => {
-        settings = sanitizeSettings(
-          await runLocalSave(() => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: partial })),
-        );
-        lastLocalSettingsJson = JSON.stringify(settings);
-        syncAllControls(settings, false);
-        if (prevRootFolderId !== settings.rootFolderId) {
-          void refreshBookmarksState({ ignoreRevisionGuard: true });
-        }
-        flash(toastMsg, toastOpts);
-      })
-      .catch((err) => {
-        flash(err instanceof Error ? err.message : "Could not save settings");
-      });
-    return patchQueue;
+    return enqueueSettingsMutation(
+      () => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: partial }),
+      {
+        optimisticPatch: partial,
+        onApplied: () => {
+          flash(toastMsg, toastOpts);
+        },
+      },
+    );
   };
 
   // Sync UI if settings, bookmarks, custom presets, or browser theme change externally
@@ -4130,7 +4173,13 @@ async function initOptions(): Promise<void> {
       const next = sanitizeSettings(push.settings);
       const nextJson = JSON.stringify(next);
       const prevRootFolderId = settings.rootFolderId;
-      if (localWriteInFlight > 0 || nextJson === lastLocalSettingsJson) {
+      if (localWriteInFlight > 0) {
+        // Absorb external changes while preserving any still-in-flight local optimistic patches
+        settings = mergeWithPendingPatches(next);
+        syncAllControls(settings, false);
+        return;
+      }
+      if (nextJson === lastLocalSettingsJson) {
         settings = next;
         syncStudioTheme(settings);
         return;
@@ -6279,20 +6328,23 @@ async function initOptions(): Promise<void> {
     const btn = fxMotionBtns[i];
     if (!btn) continue;
     btn.addEventListener("keydown", (ev) => {
-      let nextIdx = -1;
+      const enabledBtns = fxMotionBtns.filter((b) => !b.disabled);
+      const curPos = enabledBtns.indexOf(btn);
+      if (curPos < 0 || enabledBtns.length === 0) return;
+      let nextPos = -1;
       if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
-        nextIdx = (i + 1) % fxMotionBtns.length;
+        nextPos = (curPos + 1) % enabledBtns.length;
       } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
-        nextIdx = (i - 1 + fxMotionBtns.length) % fxMotionBtns.length;
+        nextPos = (curPos - 1 + enabledBtns.length) % enabledBtns.length;
       } else if (ev.key === "Home") {
-        nextIdx = 0;
+        nextPos = 0;
       } else if (ev.key === "End") {
-        nextIdx = fxMotionBtns.length - 1;
+        nextPos = enabledBtns.length - 1;
       }
-      if (nextIdx >= 0) {
+      if (nextPos >= 0) {
         ev.preventDefault();
-        const target = fxMotionBtns[nextIdx];
-        if (target) {
+        const target = enabledBtns[nextPos];
+        if (target && !target.disabled) {
           target.click();
           target.focus();
         }
@@ -12727,25 +12779,25 @@ async function initOptions(): Promise<void> {
         inlineModeSelect.appendChild(el("option", { text: label, attrs: { value: val } }));
       }
       inlineModeSelect.value = mode;
-      inlineModeSelect.addEventListener("change", async () => {
+      inlineModeSelect.addEventListener("change", () => {
         const nextMode = inlineModeSelect.value as SiteRuleMode;
-        try {
-          settings = sanitizeSettings(
-            await runLocalSave(() =>
-              sendBg<Settings>({
-                type: "SET_SITE_RULE",
-                hostname: host,
-                mode: nextMode,
-              }),
-            ),
-          );
-          lastLocalSettingsJson = JSON.stringify(settings);
-          syncAllControls(settings, false);
-          flash(`Updated rule for ${host}`);
-        } catch (err) {
-          inlineModeSelect.value = mode;
-          flash(err instanceof Error ? err.message : "Could not update rule");
-        }
+        void enqueueSettingsMutation(
+          () =>
+            sendBg<Settings>({
+              type: "SET_SITE_RULE",
+              hostname: host,
+              mode: nextMode,
+            }),
+          {
+            onApplied: () => {
+              flash(`Updated rule for ${host}`);
+            },
+            onError: (err) => {
+              inlineModeSelect.value = mode;
+              flash(err instanceof Error ? err.message : "Could not update rule");
+            },
+          },
+        );
       });
 
       const removeBtn = el("button", {
@@ -12753,23 +12805,23 @@ async function initOptions(): Promise<void> {
         type: "button",
         text: "Remove",
         on: {
-          click: async () => {
-            try {
-              settings = sanitizeSettings(
-                await runLocalSave(() =>
-                  sendBg<Settings>({
-                    type: "SET_SITE_RULE",
-                    hostname: host,
-                    mode: "default",
-                  }),
-                ),
-              );
-              lastLocalSettingsJson = JSON.stringify(settings);
-              syncAllControls(settings, false);
-              flash(`Removed rule for ${host}`);
-            } catch (err) {
-              flash(err instanceof Error ? err.message : "Could not remove rule");
-            }
+          click: () => {
+            void enqueueSettingsMutation(
+              () =>
+                sendBg<Settings>({
+                  type: "SET_SITE_RULE",
+                  hostname: host,
+                  mode: "default",
+                }),
+              {
+                onApplied: () => {
+                  flash(`Removed rule for ${host}`);
+                },
+                onError: (err) => {
+                  flash(err instanceof Error ? err.message : "Could not remove rule");
+                },
+              },
+            );
           },
         },
       });
@@ -12807,30 +12859,31 @@ async function initOptions(): Promise<void> {
     modeSelect,
     el("button", { className: "btn btn-primary", type: "submit", text: "Add Rule" }),
   );
-  addRuleForm.addEventListener("submit", async (ev) => {
+  addRuleForm.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const h = normalizeHostnameInput(hostInput.value);
     if (!h) {
       flash("Enter a valid domain (e.g., figma.com)");
       return;
     }
-    try {
-      settings = sanitizeSettings(
-        await runLocalSave(() =>
-          sendBg<Settings>({
-            type: "SET_SITE_RULE",
-            hostname: h,
-            mode: modeSelect.value as SiteRuleMode,
-          }),
-        ),
-      );
-      lastLocalSettingsJson = JSON.stringify(settings);
-      hostInput.value = "";
-      syncAllControls(settings, false);
-      flash(`Added rule for ${h}`);
-    } catch (err) {
-      flash(err instanceof Error ? err.message : "Could not add rule");
-    }
+    const nextMode = modeSelect.value as SiteRuleMode;
+    void enqueueSettingsMutation(
+      () =>
+        sendBg<Settings>({
+          type: "SET_SITE_RULE",
+          hostname: h,
+          mode: nextMode,
+        }),
+      {
+        onApplied: () => {
+          hostInput.value = "";
+          flash(`Added rule for ${h}`);
+        },
+        onError: (err) => {
+          flash(err instanceof Error ? err.message : "Could not add rule");
+        },
+      },
+    );
   });
 
   const siteRulesCard = el(
@@ -12971,17 +13024,21 @@ async function initOptions(): Promise<void> {
         flash("Invalid settings JSON file (expected a settings object)");
         return;
       }
-      const prevRootFolderId = settings.rootFolderId;
       const clean = sanitizeSettings(parsed);
-      settings = sanitizeSettings(
-        await runLocalSave(() => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: clean })),
-      );
-      lastLocalSettingsJson = JSON.stringify(settings);
+      settings = clean;
       syncAllControls(settings, true);
-      if (prevRootFolderId !== settings.rootFolderId) {
-        void refreshBookmarksState({ ignoreRevisionGuard: true });
-      }
-      flash("Settings imported");
+      await enqueueSettingsMutation(
+        () => sendBg<Settings>({ type: "UPDATE_SETTINGS", patch: clean }),
+        {
+          forceFullSync: true,
+          onApplied: () => {
+            flash("Settings imported");
+          },
+          onError: () => {
+            flash("Invalid settings JSON file");
+          },
+        },
+      );
     } catch {
       flash("Invalid settings JSON file");
     }
@@ -13006,25 +13063,24 @@ async function initOptions(): Promise<void> {
         confirmResetPending = false;
         if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
         resetBtn.textContent = "Reset Defaults";
-        try {
-          const prevRootFolderId = settings.rootFolderId;
-          settings = sanitizeSettings(
-            await runLocalSave(() =>
-              sendBg<Settings>({
-                type: "UPDATE_SETTINGS",
-                patch: DEFAULT_SETTINGS,
-              }),
-            ),
-          );
-          lastLocalSettingsJson = JSON.stringify(settings);
-          syncAllControls(settings, true);
-          if (prevRootFolderId !== settings.rootFolderId) {
-            void refreshBookmarksState({ ignoreRevisionGuard: true });
-          }
-          flash("Reset to defaults");
-        } catch {
-          flash("Could not reset settings");
-        }
+        settings = sanitizeSettings(DEFAULT_SETTINGS);
+        syncAllControls(settings, true);
+        await enqueueSettingsMutation(
+          () =>
+            sendBg<Settings>({
+              type: "UPDATE_SETTINGS",
+              patch: DEFAULT_SETTINGS,
+            }),
+          {
+            forceFullSync: true,
+            onApplied: () => {
+              flash("Reset to defaults");
+            },
+            onError: () => {
+              flash("Could not reset settings");
+            },
+          },
+        );
       },
     },
   });

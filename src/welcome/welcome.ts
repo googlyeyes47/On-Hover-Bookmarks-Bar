@@ -448,26 +448,34 @@ function wireRadioGroupKeyboard(
   container.addEventListener("keydown", (event) => {
     const buttons = getButtons();
     if (buttons.length === 0) return;
+    const enabledIndices: number[] = [];
+    for (let i = 0; i < buttons.length; i++) {
+      if (!buttons[i]?.disabled) enabledIndices.push(i);
+    }
+    if (enabledIndices.length === 0) return;
     const active = document.activeElement;
     const currentIdx = active instanceof HTMLButtonElement ? buttons.indexOf(active) : -1;
-    if (currentIdx < 0) return;
+    const currentPos = enabledIndices.indexOf(currentIdx);
+    if (currentPos < 0) return;
 
-    let nextIdx = currentIdx;
+    let nextPos = currentPos;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextIdx = (currentIdx + 1) % buttons.length;
+      nextPos = (currentPos + 1) % enabledIndices.length;
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextIdx = (currentIdx - 1 + buttons.length) % buttons.length;
+      nextPos = (currentPos - 1 + enabledIndices.length) % enabledIndices.length;
     } else if (event.key === "Home") {
-      nextIdx = 0;
+      nextPos = 0;
     } else if (event.key === "End") {
-      nextIdx = buttons.length - 1;
+      nextPos = enabledIndices.length - 1;
     } else {
       return;
     }
 
     event.preventDefault();
+    const nextIdx = enabledIndices[nextPos];
+    if (nextIdx === undefined) return;
     const target = buttons[nextIdx];
-    if (target) {
+    if (target && !target.disabled) {
       target.focus();
       onActivate(nextIdx);
     }

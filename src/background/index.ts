@@ -734,6 +734,16 @@ async function buildInitState(
 
 let broadcastDebounce: ReturnType<typeof setTimeout> | null = null;
 let lastBroadcastedSettingsJson = "";
+let settingsLockTail: Promise<void> = Promise.resolve();
+
+function withSettingsLock<T>(fn: () => Promise<T>): Promise<T> {
+  const result = settingsLockTail.then(fn, fn);
+  settingsLockTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
 
 async function saveAndBroadcastSettings(next: Settings): Promise<void> {
   const prevFrecency = cachedSettings?.frecencyRanking;
@@ -957,12 +967,14 @@ async function handleRequest(
 
     case "SET_GLOBAL_PIN": {
       if (typeof request.pinned !== "boolean") throw new Error("Invalid pinned flag");
-      const current = await getSettings();
-      // Content scripts cannot mutate globalPinned unless global pin scope is active
-      if (current.pinScope !== "global") return current;
-      const merged = sanitizeSettings({ ...current, globalPinned: request.pinned });
-      await saveAndBroadcastSettings(merged);
-      return merged;
+      return withSettingsLock(async () => {
+        const current = await getSettings();
+        // Content scripts cannot mutate globalPinned unless global pin scope is active
+        if (current.pinScope !== "global") return current;
+        const merged = sanitizeSettings({ ...current, globalPinned: request.pinned });
+        await saveAndBroadcastSettings(merged);
+        return merged;
+      });
     }
 
     case "UPDATE_SETTINGS": {
@@ -972,10 +984,12 @@ async function handleRequest(
       if (!request.patch || typeof request.patch !== "object") {
         throw new Error("Invalid settings patch");
       }
-      const current = await getSettings();
-      const merged = sanitizeSettings({ ...current, ...request.patch });
-      await saveAndBroadcastSettings(merged);
-      return merged;
+      return withSettingsLock(async () => {
+        const current = await getSettings();
+        const merged = sanitizeSettings({ ...current, ...request.patch });
+        await saveAndBroadcastSettings(merged);
+        return merged;
+      });
     }
 
     case "SET_SITE_RULE": {
@@ -985,18 +999,20 @@ async function handleRequest(
       if (!ALLOWED_SITE_MODES.has(request.mode)) {
         throw new Error("Invalid site rule mode");
       }
-      const current = await getSettings();
       const host = normalizeHostnameInput(String(request.hostname ?? ""));
       if (!host) throw new Error("Invalid hostname");
-      const nextRules = { ...current.siteRules };
-      if (request.mode === "default") {
-        delete nextRules[host];
-      } else {
-        nextRules[host] = request.mode;
-      }
-      const merged = sanitizeSettings({ ...current, siteRules: nextRules });
-      await saveAndBroadcastSettings(merged);
-      return merged;
+      return withSettingsLock(async () => {
+        const current = await getSettings();
+        const nextRules = { ...current.siteRules };
+        if (request.mode === "default") {
+          delete nextRules[host];
+        } else {
+          nextRules[host] = request.mode;
+        }
+        const merged = sanitizeSettings({ ...current, siteRules: nextRules });
+        await saveAndBroadcastSettings(merged);
+        return merged;
+      });
     }
 
     case "GET_ALL_FOLDERS": {
@@ -1848,10 +1864,16 @@ async function handleRequest(
         }
       }
       if (settings.pinScope === "global") {
-        const nextPinned = !settings.globalPinned;
-        const merged = sanitizeSettings({ ...settings, globalPinned: nextPinned });
-        await saveAndBroadcastSettings(merged);
-        return { pinned: nextPinned, supported: true };
+        return withSettingsLock(async () => {
+          const latest = await getSettings();
+          if (latest.pinScope !== "global") {
+            return { pinned: latest.globalPinned, supported: true };
+          }
+          const nextPinned = !latest.globalPinned;
+          const merged = sanitizeSettings({ ...latest, globalPinned: nextPinned });
+          await saveAndBroadcastSettings(merged);
+          return { pinned: nextPinned, supported: true };
+        });
       }
       if (typeof request.tabId !== "number") {
         return { pinned: false, supported: false };
@@ -2029,29 +2051,31 @@ async function handleRequest(
     }
 
     case "SET_EXTENSIONS_UI_PREF": {
-      const current = await getSettings();
-      const nextPatch: Partial<Settings> = {};
-      let changed = false;
-      if (
-        (request.extensionsViewMode === "list" || request.extensionsViewMode === "grid") &&
-        request.extensionsViewMode !== current.extensionsViewMode
-      ) {
-        nextPatch.extensionsViewMode = request.extensionsViewMode;
-        changed = true;
-      }
-      if (
-        typeof request.showExtensionsButton === "boolean" &&
-        request.showExtensionsButton !== current.showExtensionsButton
-      ) {
-        nextPatch.showExtensionsButton = request.showExtensionsButton;
-        changed = true;
-      }
-      if (!changed) {
-        return current;
-      }
-      const merged = sanitizeSettings({ ...current, ...nextPatch });
-      await saveAndBroadcastSettings(merged);
-      return merged;
+      return withSettingsLock(async () => {
+        const current = await getSettings();
+        const nextPatch: Partial<Settings> = {};
+        let changed = false;
+        if (
+          (request.extensionsViewMode === "list" || request.extensionsViewMode === "grid") &&
+          request.extensionsViewMode !== current.extensionsViewMode
+        ) {
+          nextPatch.extensionsViewMode = request.extensionsViewMode;
+          changed = true;
+        }
+        if (
+          typeof request.showExtensionsButton === "boolean" &&
+          request.showExtensionsButton !== current.showExtensionsButton
+        ) {
+          nextPatch.showExtensionsButton = request.showExtensionsButton;
+          changed = true;
+        }
+        if (!changed) {
+          return current;
+        }
+        const merged = sanitizeSettings({ ...current, ...nextPatch });
+        await saveAndBroadcastSettings(merged);
+        return merged;
+      });
     }
 
     case "TOGGLE_PIN_EXTENSION":
@@ -2448,7 +2472,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 });
 
 adapter.subscribeBrowserTheme?.((theme) => {
-  void adapter.broadcastToTabs({
+  broadcastToTabsAndExtensionViews({
     type: "BROWSER_THEME_UPDATED",
     theme,
   } satisfies BgPushEvent);
