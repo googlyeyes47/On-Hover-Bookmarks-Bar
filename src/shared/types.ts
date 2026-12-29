@@ -29,45 +29,28 @@ export type SurfaceTexture =
 export type ThemePresetCategory =
   "metals" | "seasons" | "dark" | "daylight" | "weather" | "classic";
 export type MetalProcessType =
-  | "linear-fine"
-  | "linear-coarse"
-  | "linear-gunmetal"
-  | "bead-hairline"
-  | "cross-brushed"
-  | "diagonal-brush"
-  | "geneva-stripes"
-  | "sunburst-satin"
-  | "sunburst"
-  | "damascus-brushed";
+  "velvet-bead-satin" | "liquid-satin-precious" | "hand-burnished-patina" | "silky-soleillage";
 export type MetalFinishId =
-  // Architectural Silver & Aluminum (5)
-  | "daylight-brushed-metal"
-  | "brushed-chrome"
-  | "platinum-satin"
+  // Refined Silvers, Titanium & Light Precious Metals (6)
   | "natural-titanium"
-  | "geneva-silver"
-  // Dark Stealth, Gunmetal & Aerospace Alloys (5)
+  | "daylight-brushed-metal"
+  | "platinum-satin"
+  | "arctic-nickel"
+  | "champagne-gold"
+  | "brushed-rose-gold"
+  // Dark Titanium, Precious Alloys & Hand-Burnished Patinas (5)
   | "dark-brushed-metal"
   | "brushed-titanium"
   | "dark-ruthenium"
-  | "forged-damascus"
-  | "black-rhodium-geneva"
-  // Warm Precious & Architectural Metals (5)
-  | "champagne-gold"
-  | "brushed-brass"
-  | "brushed-rose-gold"
-  | "satin-copper"
   | "aged-bronze"
-  // Colored Anodized & Precision Horology (5)
-  | "cobalt-steel"
+  | "satin-copper"
+  // Horology Soleillage & Colored Anodized Satin Alloys (4)
+  | "sunburst-slate"
   | "emerald-anodized"
   | "burgundy-titanium"
-  | "arctic-nickel"
-  | "sunburst-slate";
-export type ThemeEditionRank = 1 | 2 | 3;
-export type ThemeEditionTier = "authentic-pure" | "sculpted-tactile" | "collector-atelier";
+  | "cobalt-steel";
 
-export type BaseNonMetalThemeId =
+export type LegacyBaseThemeId =
   // 4 Seasons
   | "spring-blossom"
   | "summer-solstice"
@@ -82,7 +65,7 @@ export type BaseNonMetalThemeId =
   // 2 Weather Themes
   | "rainy-day"
   | "sunny-day"
-  // 7 Non-Metal Classic & Studio Themes
+  // 7 Original Non-Metal Classic & Studio Themes
   | "classic-light"
   | "classic-dark"
   | "nord-frost"
@@ -91,10 +74,11 @@ export type BaseNonMetalThemeId =
   | "anodized-rose"
   | "midnight-ink";
 
-export type PbrSurfaceFinishId =
-  BaseNonMetalThemeId | `${BaseNonMetalThemeId}-e2` | `${BaseNonMetalThemeId}-e3`;
+export type BaseNonMetalThemeId = LegacyBaseThemeId | "aerospace-carbon";
 
-export type LegacyThemePresetId = `legacy-${BaseNonMetalThemeId}`;
+export type PbrSurfaceFinishId = BaseNonMetalThemeId;
+
+export type LegacyThemePresetId = `legacy-${LegacyBaseThemeId}`;
 
 export type PrimaryThemePresetId = MetalFinishId | BaseNonMetalThemeId;
 

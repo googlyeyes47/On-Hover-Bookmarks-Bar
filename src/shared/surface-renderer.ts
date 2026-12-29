@@ -2,10 +2,10 @@
  * Unified Procedural PBR Surface Synthesizer Facade — Hover Bar v2.0
  *
  * Dispatches across:
- *   - 20 World-Class Procedural Brushed Metals (`metal-renderer.ts`)
- *   - 51 Blind-Jury-Selected Non-Metal PBR Editions (`pbr/seasons.ts`,
- *     `pbr/dark-daylight.ts`, `pbr/weather-minimal.ts`, `pbr/craft-carbon.ts`)
- *   - 17 Toggleable Legacy Pure-CSS Themes (bypass canvas cleanly → 0 B RAM)
+ *   - 15 Non-Machined Luxury Metals (`metal-renderer.ts`)
+ *   - 18 Perfected Single-Winner Non-Metal PBR Surfaces (`pbr/seasons-weather.ts`,
+ *     `pbr/daylight-classic-carbon.ts`) — including standalone `aerospace-carbon`
+ *   - 17 Toggleable Legacy Pure-CSS Themes (bypass canvas cleanly -> 0 B RAM)
  *
  * Strictly CSP & Trusted Types safe: pure HTML5 Canvas 2D createImageData/putImageData
  * typed-array synthesis with zero external assets, zero data:image/ URLs, and O(1)
@@ -22,25 +22,15 @@ import {
   renderMetalSwatchToCanvas,
 } from "./metal-renderer";
 import {
-  CRAFT_CARBON_PBR_IDS,
-  type CraftCarbonPbrFinishId,
-  renderCraftCarbonPbrIntoImageData,
-} from "./pbr/craft-carbon";
+  DAYLIGHT_CLASSIC_CARBON_PBR_IDS,
+  type DaylightClassicCarbonPbrFinishId,
+  renderDaylightClassicCarbonPbrIntoImageData,
+} from "./pbr/daylight-classic-carbon";
 import {
-  DARK_DAYLIGHT_PBR_IDS,
-  type DarkDaylightPbrFinishId,
-  renderDarkDaylightPbrIntoImageData,
-} from "./pbr/dark-daylight";
-import {
-  renderSeasonsPbrIntoImageData,
-  SEASONS_PBR_IDS,
-  type SeasonsPbrFinishId,
-} from "./pbr/seasons";
-import {
-  renderWeatherMinimalPbrIntoImageData,
-  WEATHER_MINIMAL_PBR_IDS,
-  type WeatherMinimalPbrFinishId,
-} from "./pbr/weather-minimal";
+  renderSeasonsWeatherPbrIntoImageData,
+  SEASONS_WEATHER_PBR_IDS,
+  type SeasonsWeatherPbrFinishId,
+} from "./pbr/seasons-weather";
 import type {
   PbrModuleRenderOpts,
   PbrSurfaceFinishId,
@@ -52,8 +42,8 @@ export const TOP_5_NON_METAL_JURY_IDS: readonly PbrSurfaceFinishId[] = [
   "botanical-porcelain",
   "autumn-ember",
   "kyoto-obsidian",
+  "spring-blossom",
   "midnight-ink",
-  "warm-sand",
 ] as const;
 
 export const PBR_SURFACE_FINISH_IDS: readonly PbrSurfaceFinishId[] = PBR_EDITION_PRESETS.map(
@@ -125,20 +115,16 @@ function dispatchPbrModule(
   finishId: PbrSurfaceFinishId,
   opts: PbrModuleRenderOpts,
 ): boolean {
-  if (SEASONS_PBR_IDS.has(finishId)) {
-    renderSeasonsPbrIntoImageData(imageData, finishId as SeasonsPbrFinishId, opts);
+  if (SEASONS_WEATHER_PBR_IDS.has(finishId)) {
+    renderSeasonsWeatherPbrIntoImageData(imageData, finishId as SeasonsWeatherPbrFinishId, opts);
     return true;
   }
-  if (DARK_DAYLIGHT_PBR_IDS.has(finishId)) {
-    renderDarkDaylightPbrIntoImageData(imageData, finishId as DarkDaylightPbrFinishId, opts);
-    return true;
-  }
-  if (WEATHER_MINIMAL_PBR_IDS.has(finishId)) {
-    renderWeatherMinimalPbrIntoImageData(imageData, finishId as WeatherMinimalPbrFinishId, opts);
-    return true;
-  }
-  if (CRAFT_CARBON_PBR_IDS.has(finishId)) {
-    renderCraftCarbonPbrIntoImageData(imageData, finishId as CraftCarbonPbrFinishId, opts);
+  if (DAYLIGHT_CLASSIC_CARBON_PBR_IDS.has(finishId)) {
+    renderDaylightClassicCarbonPbrIntoImageData(
+      imageData,
+      finishId as DaylightClassicCarbonPbrFinishId,
+      opts,
+    );
     return true;
   }
   return false;

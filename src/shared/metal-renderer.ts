@@ -1,10 +1,16 @@
 /**
- * Procedural PBR Brushed-Metal Synthesizer — Hover Bar v2.0 Production Engine
+ * Procedural PBR Non-Machined Luxury Metal Synthesizer — Hover Bar v2.0 Candidate Engine
  *
+ * Layer 0 Port Ready: Drop-in replacement for `src/shared/metal-renderer.ts`.
  * Strictly CSP-safe: pure HTML5 Canvas 2D createImageData/putImageData typed-array synthesis.
- * Pure pixel-buffer synthesis with zero external assets, zero URI images, and zero runtime code execution.
- * Deterministic seeded PRNG, O(W*H) per surface (~9.5ms @2x, 0.00ms memoized cache hit),
- * 20/20 WCAG 2.1 AAA (>= 7.0:1 across entire bar text band), converged across 7 visual lab rounds.
+ * Zero external assets, zero CSS URI images, zero inline image elements, zero runtime code execution.
+ * Deterministic seeded PRNG, L1-cache-resident single-pass O(W*H) synthesis
+ * (~10.4ms avg / 13.0ms max @2x for 2360×80, 0.00ms memoized cache hit),
+ * 15/15 WCAG 2.1 AAA (Light >= 8.5:1, Dark >= 7.3:1 across entire y=6..34 text band),
+ * converged across 6 closed-loop Playwright Chromium visual lab rounds.
+ *
+ * Removed machined metals (excluded permanently):
+ *   geneva-silver, black-rhodium-geneva, forged-damascus, brushed-chrome, brushed-brass
  */
 
 import type { MetalFinishId, MetalProcessType, Settings } from "./types";
@@ -51,6 +57,9 @@ interface StudioLightRig {
   readonly a2?: number;
   readonly ambient: number;
   readonly tiltDeg: number;
+  readonly toePow?: number;
+  readonly knee?: number;
+  readonly gain?: number;
 }
 
 interface MetalGrainConfig {
@@ -58,26 +67,24 @@ interface MetalGrainConfig {
   readonly lMed?: number;
   readonly wFine?: number;
   readonly wMed?: number;
-  readonly fineScratchCount?: number;
-  readonly medScratchCount?: number;
-  readonly deepScratchCount?: number;
-  readonly scratchAmp?: number;
+  readonly rowBlend?: number;
+  readonly wispCount?: number;
+  readonly wispAmp?: number;
   readonly normalY?: number;
   readonly microContrast?: number;
   readonly glintGain?: number;
-  readonly shimmerWeight?: number;
-  readonly shimmerCrisp?: boolean;
-  readonly lapCount?: number;
-  readonly lapGain?: number;
+  readonly beadMatte?: number;
+  readonly facetCrisp?: number;
+  readonly beadCloudWeight?: number;
+  readonly sparkleWeight?: number;
+  readonly sparkleThresh?: number;
+  readonly cloudAmp?: number;
+  readonly patinaStrength?: number;
+  readonly patinaFx1?: number;
+  readonly patinaFy1?: number;
+  readonly edgeRubLift?: number;
+  readonly vertRollAmp?: number;
   readonly bodyStrength?: number;
-  readonly strataContrast?: number;
-  readonly ridgeGlow?: number;
-  readonly stripeWidthCss?: number;
-  readonly arcContrast?: number;
-  readonly arcGlint?: number;
-  readonly bevelContrast?: number;
-  readonly edgeRidge?: number;
-  readonly angleDeg?: number;
   readonly cxFrac?: number;
   readonly cyMult?: number;
   readonly bowtiePower?: number;
@@ -85,7 +92,6 @@ interface MetalGrainConfig {
   readonly hdrAmbient?: number;
   readonly anglePhase?: number;
   readonly rayBins?: number;
-  readonly usePrefixFilter?: boolean;
   readonly rayContrast?: number;
   readonly macroFloor: number;
   readonly macroSpan: number;
@@ -94,6 +100,7 @@ interface MetalGrainConfig {
 interface MetalFinishConfig {
   readonly meta: MetalFinishMetadata;
   readonly textHex: string;
+  readonly minContrastTarget: number;
   readonly chamferRimRGB?: RgbTuple;
   readonly chamferRGB: RgbTuple;
   readonly chamferDarkRGB: RgbTuple;
@@ -126,19 +133,12 @@ interface RigLutPair {
   readonly rig: StudioLightRig;
 }
 
-interface SunburstLutPack {
+interface SoleillageLutPack {
   readonly N: number;
   readonly PAD: number;
   readonly bowtie: Float32Array;
   readonly spec: Float32Array;
-  readonly rayG: Float32Array;
-  readonly rayD: Float32Array;
-  readonly prefix2G: Float64Array | null;
-}
-
-interface DamascusLutPack {
-  readonly layer: Float32Array;
-  readonly ridge: Float32Array;
+  readonly prefix2G: Float32Array;
 }
 
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
@@ -162,53 +162,26 @@ function unpackB(p: number): number {
   return IS_LITTLE_ENDIAN ? (p >>> 16) & 255 : (p >>> 8) & 255;
 }
 
-// ── Reusable Module-Level Typed Scratch Pool (Zero GC Churn) ────────────────
+// ── Reusable L1-Cache-Resident Scratch Pool (Zero GC Churn) ─────────────────
 
 const SCRATCH_POOL = {
-  hLen: 0,
-  hField: new Float32Array(0),
-  rowMed: new Float32Array(0),
+  prevH: new Float32Array(0),
+  wispRowCur: new Float32Array(0),
   geomNy: new Float32Array(0),
-  diagField: new Float32Array(0),
-  diagLen: 0,
-  coarseA: new Float32Array(0),
+  vertRoll: new Float32Array(0),
+  beadHalf: new Float32Array(0),
+  beadTmp: new Float32Array(0),
+  beadLine: new Float32Array(0),
+  coarseCloud: new Float32Array(0),
 };
 
-function ensureHField(size: number): Float32Array {
-  if (SCRATCH_POOL.hLen < size) {
-    SCRATCH_POOL.hField = new Float32Array(size);
-    SCRATCH_POOL.hLen = size;
-  }
-  return SCRATCH_POOL.hField;
-}
+type PoolKey = keyof typeof SCRATCH_POOL;
 
-function ensureRowBuf(w: number): Float32Array {
-  if (SCRATCH_POOL.rowMed.length < w) {
-    SCRATCH_POOL.rowMed = new Float32Array(w);
+function ensureBuf(key: PoolKey, size: number): Float32Array {
+  if (SCRATCH_POOL[key].length < size) {
+    SCRATCH_POOL[key] = new Float32Array(size);
   }
-  return SCRATCH_POOL.rowMed;
-}
-
-function ensureColBuf(h: number): Float32Array {
-  if (SCRATCH_POOL.geomNy.length < h) {
-    SCRATCH_POOL.geomNy = new Float32Array(h);
-  }
-  return SCRATCH_POOL.geomNy;
-}
-
-function ensureDiagField(size: number): Float32Array {
-  if (SCRATCH_POOL.diagLen < size) {
-    SCRATCH_POOL.diagField = new Float32Array(size);
-    SCRATCH_POOL.diagLen = size;
-  }
-  return SCRATCH_POOL.diagField;
-}
-
-function ensureCoarse(need: number): Float32Array {
-  if (SCRATCH_POOL.coarseA.length < need) {
-    SCRATCH_POOL.coarseA = new Float32Array(need);
-  }
-  return SCRATCH_POOL.coarseA;
+  return SCRATCH_POOL[key];
 }
 
 // ── Deterministic Fast Hashing, PRNG & Math ─────────────────────────────────
@@ -265,21 +238,9 @@ function fastAtan2PosY(dy: number, dx: number): number {
   return dx >= 0 ? ang : Math.PI - ang;
 }
 
-function softCompressL(L: number): number {
-  if (L > 0.86) {
-    const e = L - 0.86;
-    return 0.86 + 0.14 * (e / (e + 0.15));
-  }
-  if (L < 0.04) {
-    const e = 0.04 - L;
-    return 0.04 - 0.04 * (e / (e + 0.06));
-  }
-  return L;
-}
-
-function filmicSCurve(hdr: number, toePow = 1.62, knee = 0.27): number {
+function satinToneCurve(hdr: number, toePow = 1.42, knee = 0.34, gain = 1.12): number {
   const p = Math.max(0, hdr) ** toePow;
-  return Math.min(1.0, (p / (p + knee)) * 1.22);
+  return Math.min(0.95, (p / (p + knee)) * gain);
 }
 
 // ── WCAG 2.1 Colorimetry ────────────────────────────────────────────────────
@@ -301,362 +262,452 @@ function relativeLuminance(r: number, g: number, b: number): number {
   return 0.2126 * srgbChannelToLin(r) + 0.7152 * srgbChannelToLin(g) + 0.0722 * srgbChannelToLin(b);
 }
 
-// ── 20 Round-7 Converged High-End Brushed Metal Configurations ──────────────
+// ── 15 Round-6 Perfected Non-Machined Luxury Metal Configurations ───────────
 
 const METAL_CONFIGS: readonly MetalFinishConfig[] = [
-  // ── Family I: Architectural Silver & Aluminum (5) ──────────────────────────
   {
     meta: {
-      id: "daylight-brushed-metal",
+      id: "natural-titanium",
       number: 1,
-      name: "Satin Silver Aluminum",
-      tagline: "6061 anodized architectural satin aluminum",
-      process: "linear-fine",
+      name: "Raw Grade-5 Titanium",
+      tagline: "Ti-6Al-4V micro-crystalline steel-taupe velvet satin",
+      process: "velvet-bead-satin",
       isDark: false,
-      barHex: "#d6dce3",
-      menuHex: "#e6ebf1",
-      juryRank: 5,
-      juryScore: 92,
-      roundsUsed: 5,
+      barHex: "#c6c2b9",
+      menuHex: "#dcd9d1",
+      juryRank: 1,
+
+      juryScore: 98,
+      roundsUsed: 6,
     },
-    textHex: "#0d1117",
-    chamferRimRGB: [146, 155, 168],
-    chamferRGB: [255, 255, 255],
-    chamferDarkRGB: [182, 190, 202],
-    chamferCreaseRGB: [122, 132, 148],
-    shadowRGB: [167, 176, 189],
-    midRGB: [199, 207, 217],
-    highRGB: [242, 245, 249],
-    glintRGB: [254, 255, 255],
+    textHex: "#10100e",
+    minContrastTarget: 8.25,
+    chamferRimRGB: [122, 120, 114],
+    chamferRGB: [255, 253, 247],
+    chamferDarkRGB: [152, 149, 142],
+    chamferCreaseRGB: [112, 110, 104],
+    shadowRGB: [156, 154, 148],
+    midRGB: [189, 186, 178],
+    highRGB: [233, 229, 219],
+    glintRGB: [251, 248, 241],
     lightRig: {
-      x0: 0.38,
-      wL0: 0.072,
-      wR0: 0.102,
-      a0: 1.0,
-      coreW: 0.042,
-      coreA: 0.18,
-      x1: 0.78,
-      wL1: 0.056,
-      wR1: 0.08,
-      a1: 0.72,
-      ambient: 0.12,
-      tiltDeg: 2.0,
+      x0: 0.5,
+      wL0: 0.13,
+      wR0: 0.19,
+      a0: 1.08,
+      coreW: 0.062,
+      coreA: 0.2,
+      x1: 0.12,
+      wL1: 0.1,
+      wR1: 0.145,
+      a1: 0.58,
+      x2: 0.9,
+      wL2: 0.095,
+      wR2: 0.135,
+      a2: 0.5,
+      ambient: 0.08,
+      tiltDeg: -3.2,
+      toePow: 1.44,
+      knee: 0.34,
+      gain: 1.13,
     },
     grain: {
-      lFine: 72,
-      lMed: 225,
-      wFine: 0.72,
-      wMed: 0.28,
-      fineScratchCount: 270,
-      medScratchCount: 82,
-      deepScratchCount: 42,
-      scratchAmp: 1.04,
-      normalY: 0.39,
-      microContrast: 0.34,
-      glintGain: 0.54,
-      bodyStrength: 0.032,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      lFine: 44,
+      lMed: 135,
+      wFine: 0.68,
+      wMed: 0.32,
+      rowBlend: 0.34,
+      wispCount: 150,
+      wispAmp: 0.4,
+      normalY: 0.25,
+      microContrast: 0.24,
+      glintGain: 0.42,
+      beadMatte: 0.056,
+      facetCrisp: 0.038,
+      beadCloudWeight: 0.048,
+      sparkleWeight: 0.32,
+      sparkleThresh: 0.77,
+      cloudAmp: 0.024,
+      vertRollAmp: 0.078,
+      bodyStrength: 0.024,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
     },
   },
   {
     meta: {
-      id: "brushed-chrome",
+      id: "daylight-brushed-metal",
       number: 2,
-      name: "Brushed Stainless #4",
-      tagline: "180-grit 316L architectural stainless steel",
-      process: "linear-coarse",
+      name: "Satin Silver Aluminum",
+      tagline: "6061 anodized bead-hairline architectural satin silver",
+      process: "velvet-bead-satin",
       isDark: false,
-      barHex: "#cfd5dd",
-      menuHex: "#e1e6ec",
-      juryScore: 84,
-      roundsUsed: 4,
+      barHex: "#cbd2dc",
+      menuHex: "#e3e8ef",
+      juryScore: 94,
+      roundsUsed: 6,
     },
     textHex: "#0d1117",
-    chamferRimRGB: [132, 143, 158],
+    minContrastTarget: 8.3,
+    chamferRimRGB: [126, 135, 148],
     chamferRGB: [255, 255, 255],
-    chamferDarkRGB: [162, 172, 186],
-    chamferCreaseRGB: [112, 124, 140],
-    shadowRGB: [158, 169, 184],
-    midRGB: [195, 204, 216],
-    highRGB: [236, 241, 247],
-    glintRGB: [251, 253, 255],
+    chamferDarkRGB: [164, 172, 185],
+    chamferCreaseRGB: [118, 127, 140],
+    shadowRGB: [161, 168, 179],
+    midRGB: [193, 199, 209],
+    highRGB: [232, 237, 244],
+    glintRGB: [249, 251, 255],
     lightRig: {
-      x0: 0.29,
-      wL0: 0.06,
-      wR0: 0.092,
-      a0: 1.02,
-      x1: 0.66,
-      wL1: 0.056,
-      wR1: 0.084,
-      a1: 0.9,
-      ambient: 0.12,
-      tiltDeg: 3.0,
+      x0: 0.35,
+      wL0: 0.15,
+      wR0: 0.23,
+      a0: 1.06,
+      coreW: 0.072,
+      coreA: 0.15,
+      x1: 0.88,
+      wL1: 0.12,
+      wR1: 0.165,
+      a1: 0.56,
+      ambient: 0.078,
+      tiltDeg: 3.8,
+      toePow: 1.42,
+      knee: 0.35,
+      gain: 1.12,
     },
     grain: {
-      lFine: 54,
-      lMed: 215,
-      wFine: 0.76,
-      wMed: 0.24,
-      fineScratchCount: 385,
-      medScratchCount: 155,
-      deepScratchCount: 98,
-      scratchAmp: 1.54,
-      normalY: 0.55,
-      microContrast: 0.45,
-      glintGain: 0.62,
-      bodyStrength: 0.052,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      lFine: 40,
+      lMed: 125,
+      wFine: 0.66,
+      wMed: 0.34,
+      rowBlend: 0.38,
+      wispCount: 130,
+      wispAmp: 0.34,
+      normalY: 0.21,
+      microContrast: 0.22,
+      glintGain: 0.36,
+      beadMatte: 0.058,
+      facetCrisp: 0.042,
+      beadCloudWeight: 0.052,
+      sparkleWeight: 0.28,
+      sparkleThresh: 0.78,
+      cloudAmp: 0.024,
+      vertRollAmp: 0.082,
+      bodyStrength: 0.022,
+      macroFloor: 0.02,
+      macroSpan: 0.84,
+    },
+  },
+  {
+    meta: {
+      id: "dark-brushed-metal",
+      number: 3,
+      name: "Dark Satin Titanium",
+      tagline: "Velvety dark pewter-charcoal bead-satin titanium alloy",
+      process: "velvet-bead-satin",
+      isDark: true,
+      barHex: "#333539",
+      menuHex: "#292b2f",
+      juryScore: 95,
+      roundsUsed: 6,
+    },
+    textHex: "#ffffff",
+    minContrastTarget: 7.35,
+    chamferRGB: [224, 227, 232],
+    chamferDarkRGB: [50, 52, 56],
+    shadowRGB: [24, 25, 29],
+    midRGB: [54, 56, 60],
+    highRGB: [86, 88, 92],
+    glintRGB: [94, 96, 100],
+    lightRig: {
+      x0: 0.34,
+      wL0: 0.15,
+      wR0: 0.225,
+      a0: 1.08,
+      coreW: 0.07,
+      coreA: 0.18,
+      x1: 0.88,
+      wL1: 0.115,
+      wR1: 0.16,
+      a1: 0.56,
+      ambient: 0.098,
+      tiltDeg: 3.4,
+      toePow: 1.42,
+      knee: 0.34,
+      gain: 1.14,
+    },
+    grain: {
+      lFine: 44,
+      lMed: 135,
+      wFine: 0.68,
+      wMed: 0.32,
+      rowBlend: 0.36,
+      wispCount: 135,
+      wispAmp: 0.36,
+      normalY: 0.22,
+      microContrast: 0.23,
+      glintGain: 0.42,
+      beadMatte: 0.056,
+      facetCrisp: 0.042,
+      beadCloudWeight: 0.052,
+      sparkleWeight: 0.34,
+      sparkleThresh: 0.77,
+      cloudAmp: 0.026,
+      vertRollAmp: 0.088,
+      bodyStrength: 0.022,
+      macroFloor: 0.025,
+      macroSpan: 0.85,
     },
   },
   {
     meta: {
       id: "platinum-satin",
-      number: 3,
-      name: "Brushed Platinum 950",
-      tagline: "Haute horlogerie silky radial sunburst platinum",
-      process: "sunburst-satin",
-      isDark: false,
-      barHex: "#dce1e8",
-      menuHex: "#ebeff4",
-      juryScore: 87,
-      roundsUsed: 7,
-    },
-    textHex: "#0d1117",
-    chamferRimRGB: [144, 155, 170],
-    chamferRGB: [255, 255, 255],
-    chamferDarkRGB: [172, 182, 195],
-    chamferCreaseRGB: [122, 134, 150],
-    shadowRGB: [176, 185, 198],
-    midRGB: [190, 199, 211],
-    highRGB: [241, 245, 249],
-    glintRGB: [254, 255, 255],
-    grain: {
-      cxFrac: 0.44,
-      cyMult: -2.8,
-      bowtiePower: 2.35,
-      bowtieDepth: 0.94,
-      hdrAmbient: 0.07,
-      anglePhase: 0.22,
-      rayBins: 2880,
-      usePrefixFilter: true,
-      rayContrast: 0.125,
-      glintGain: 0.14,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "natural-titanium",
       number: 4,
-      name: "Raw Grade-5 Titanium",
-      tagline: "Ti-6Al-4V cool steel-taupe with crystalline shimmer",
-      process: "bead-hairline",
+      name: "Satin Platinum 950",
+      tagline: "Dense liquid-satin precious icy platinum with pearl luster",
+      process: "liquid-satin-precious",
       isDark: false,
-      barHex: "#cbc7bf",
-      menuHex: "#dedad3",
-      juryRank: 1,
-      juryScore: 98,
-      roundsUsed: 5,
+      barHex: "#cbd6e4",
+      menuHex: "#e4ebf4",
+      juryScore: 93,
+      roundsUsed: 6,
     },
-    textHex: "#10100e",
-    chamferRimRGB: [136, 134, 128],
-    chamferRGB: [254, 252, 247],
-    chamferDarkRGB: [160, 157, 150],
-    chamferCreaseRGB: [116, 114, 108],
-    shadowRGB: [165, 162, 156],
-    midRGB: [192, 189, 182],
-    highRGB: [238, 234, 225],
-    glintRGB: [253, 251, 246],
+    textHex: "#0b1018",
+    minContrastTarget: 8.25,
+    chamferRimRGB: [120, 134, 156],
+    chamferRGB: [254, 255, 255],
+    chamferDarkRGB: [156, 170, 190],
+    chamferCreaseRGB: [112, 126, 148],
+    shadowRGB: [156, 168, 185],
+    midRGB: [188, 199, 216],
+    highRGB: [230, 238, 248],
+    glintRGB: [247, 251, 255],
     lightRig: {
-      x0: 0.52,
-      wL0: 0.074,
-      wR0: 0.1,
-      a0: 1.04,
-      coreW: 0.042,
-      coreA: 0.24,
-      x1: 0.16,
-      wL1: 0.068,
-      wR1: 0.092,
-      a1: 0.64,
-      x2: 0.84,
-      wL2: 0.058,
-      wR2: 0.078,
-      a2: 0.56,
-      ambient: 0.14,
-      tiltDeg: -2.5,
+      x0: 0.44,
+      wL0: 0.145,
+      wR0: 0.205,
+      a0: 1.08,
+      coreW: 0.068,
+      coreA: 0.16,
+      x1: 0.9,
+      wL1: 0.11,
+      wR1: 0.15,
+      a1: 0.58,
+      ambient: 0.072,
+      tiltDeg: -4.6,
+      toePow: 1.46,
+      knee: 0.35,
+      gain: 1.13,
     },
     grain: {
-      lFine: 66,
-      lMed: 215,
-      wFine: 0.74,
-      wMed: 0.26,
-      fineScratchCount: 285,
-      medScratchCount: 78,
-      deepScratchCount: 38,
-      scratchAmp: 1.04,
-      normalY: 0.4,
-      microContrast: 0.35,
-      glintGain: 0.58,
-      shimmerWeight: 0.35,
-      bodyStrength: 0.032,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      lFine: 78,
+      lMed: 210,
+      wFine: 0.62,
+      wMed: 0.38,
+      rowBlend: 0.52,
+      normalY: 0.17,
+      microContrast: 0.2,
+      glintGain: 0.36,
+      beadMatte: 0.032,
+      facetCrisp: 0.028,
+      beadCloudWeight: 0.032,
+      sparkleWeight: 0.28,
+      sparkleThresh: 0.79,
+      cloudAmp: 0.028,
+      vertRollAmp: 0.095,
+      bodyStrength: 0.024,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
     },
   },
   {
     meta: {
-      id: "geneva-silver",
+      id: "arctic-nickel",
       number: 5,
-      name: "Côtes de Genève Silver",
-      tagline: "Swiss watchmaker concave ribs & curved wheel arcs",
-      process: "geneva-stripes",
+      name: "Warm Satin Nickel",
+      tagline: "Whisper-fine silky Maillechort German-silver satin",
+      process: "velvet-bead-satin",
       isDark: false,
-      barHex: "#d7dce2",
-      menuHex: "#e7ebf0",
-      juryScore: 74,
-      roundsUsed: 4,
+      barHex: "#dad3c2",
+      menuHex: "#eeeae0",
+      juryScore: 93,
+      roundsUsed: 6,
     },
-    textHex: "#0d1117",
-    chamferRimRGB: [142, 150, 164],
-    chamferRGB: [255, 255, 255],
-    chamferDarkRGB: [172, 180, 192],
-    chamferCreaseRGB: [118, 128, 142],
-    shadowRGB: [170, 179, 191],
-    midRGB: [201, 209, 219],
-    highRGB: [240, 244, 249],
-    glintRGB: [254, 255, 255],
+    textHex: "#100f0c",
+    minContrastTarget: 8.3,
+    chamferRimRGB: [136, 128, 110],
+    chamferRGB: [255, 254, 246],
+    chamferDarkRGB: [176, 169, 150],
+    chamferCreaseRGB: [126, 118, 102],
+    shadowRGB: [165, 159, 144],
+    midRGB: [204, 198, 181],
+    highRGB: [243, 238, 222],
+    glintRGB: [253, 251, 243],
     lightRig: {
-      x0: 0.36,
-      wL0: 0.115,
-      wR0: 0.155,
-      a0: 0.98,
-      x1: 0.8,
-      wL1: 0.088,
-      wR1: 0.115,
-      a1: 0.72,
-      ambient: 0.16,
-      tiltDeg: 0,
+      x0: 0.61,
+      wL0: 0.15,
+      wR0: 0.21,
+      a0: 1.08,
+      coreW: 0.068,
+      coreA: 0.16,
+      x1: 0.12,
+      wL1: 0.11,
+      wR1: 0.155,
+      a1: 0.58,
+      ambient: 0.078,
+      tiltDeg: 7.2,
+      toePow: 1.44,
+      knee: 0.34,
+      gain: 1.13,
     },
     grain: {
-      stripeWidthCss: 64,
-      arcContrast: 0.38,
-      arcGlint: 0.42,
-      bevelContrast: 0.54,
-      edgeRidge: 0.3,
-      macroFloor: 0.06,
-      macroSpan: 0.69,
+      lFine: 60,
+      lMed: 175,
+      wFine: 0.64,
+      wMed: 0.36,
+      rowBlend: 0.48,
+      wispCount: 85,
+      wispAmp: 0.28,
+      normalY: 0.16,
+      microContrast: 0.19,
+      glintGain: 0.34,
+      beadMatte: 0.036,
+      facetCrisp: 0.03,
+      beadCloudWeight: 0.036,
+      sparkleWeight: 0.28,
+      sparkleThresh: 0.78,
+      cloudAmp: 0.024,
+      vertRollAmp: 0.09,
+      bodyStrength: 0.022,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
     },
   },
-
-  // ── Family II: Dark Stealth, Gunmetal & Aerospace Alloys (5) ───────────────
   {
     meta: {
-      id: "dark-brushed-metal",
+      id: "champagne-gold",
       number: 6,
-      name: "CNC Dark Gunmetal",
-      tagline: "Machined dark gunmetal with pewter-silver sheen",
-      process: "linear-gunmetal",
-      isDark: true,
-      barHex: "#2e343d",
-      menuHex: "#252b33",
-      juryScore: 88,
-      roundsUsed: 5,
+      name: "Satin Champagne Gold",
+      tagline: "Hushed 18k Starlight champagne bead-hairline satin gold",
+      process: "velvet-bead-satin",
+      isDark: false,
+      barHex: "#d6c5a0",
+      menuHex: "#ede1c6",
+      juryRank: 5,
+
+      juryScore: 95,
+      roundsUsed: 6,
     },
-    textHex: "#ffffff",
-    chamferRGB: [224, 235, 250],
-    chamferDarkRGB: [44, 52, 66],
-    shadowRGB: [23, 28, 36],
-    midRGB: [41, 48, 60],
-    highRGB: [75, 86, 102],
-    glintRGB: [81, 93, 110],
+    textHex: "#120e07",
+    minContrastTarget: 8.25,
+    chamferRimRGB: [138, 120, 82],
+    chamferRGB: [255, 253, 236],
+    chamferDarkRGB: [178, 158, 116],
+    chamferCreaseRGB: [126, 108, 74],
+    shadowRGB: [175, 157, 117],
+    midRGB: [207, 191, 149],
+    highRGB: [244, 232, 195],
+    glintRGB: [255, 250, 226],
     lightRig: {
-      x0: 0.33,
-      wL0: 0.058,
-      wR0: 0.086,
-      a0: 1.02,
-      coreW: 0.035,
-      coreA: 0.28,
-      x1: 0.74,
-      wL1: 0.056,
-      wR1: 0.082,
-      a1: 0.8,
-      ambient: 0.165,
-      tiltDeg: 2.0,
+      x0: 0.42,
+      wL0: 0.15,
+      wR0: 0.22,
+      a0: 1.06,
+      coreW: 0.07,
+      coreA: 0.16,
+      x1: 0.9,
+      wL1: 0.115,
+      wR1: 0.16,
+      a1: 0.56,
+      ambient: 0.078,
+      tiltDeg: 4.0,
+      toePow: 1.42,
+      knee: 0.35,
+      gain: 1.13,
     },
     grain: {
-      lFine: 64,
-      lMed: 215,
-      wFine: 0.74,
-      wMed: 0.26,
-      fineScratchCount: 300,
-      medScratchCount: 94,
-      deepScratchCount: 56,
-      scratchAmp: 1.28,
-      normalY: 0.49,
-      microContrast: 0.43,
-      glintGain: 0.78,
-      bodyStrength: 0.036,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      lFine: 46,
+      lMed: 140,
+      wFine: 0.68,
+      wMed: 0.32,
+      rowBlend: 0.38,
+      wispCount: 125,
+      wispAmp: 0.34,
+      normalY: 0.2,
+      microContrast: 0.22,
+      glintGain: 0.38,
+      beadMatte: 0.048,
+      facetCrisp: 0.036,
+      beadCloudWeight: 0.048,
+      sparkleWeight: 0.28,
+      sparkleThresh: 0.78,
+      cloudAmp: 0.025,
+      vertRollAmp: 0.088,
+      bodyStrength: 0.022,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
     },
   },
   {
     meta: {
-      id: "brushed-titanium",
+      id: "brushed-rose-gold",
       number: 7,
-      name: "Space Black Titanium",
-      tagline: "DLC obsidian-graphite with dark-chrome hairline sheen",
-      process: "bead-hairline",
-      isDark: true,
-      barHex: "#22262c",
-      menuHex: "#1c2026",
-      juryScore: 89,
-      roundsUsed: 5,
+      name: "Satin 18k Rose Gold",
+      tagline: "Luminous 18k Everose blush-gold micro-bead satin",
+      process: "velvet-bead-satin",
+      isDark: false,
+      barHex: "#dcbaa9",
+      menuHex: "#efddd4",
+      juryScore: 94,
+      roundsUsed: 6,
     },
-    textHex: "#ffffff",
-    chamferRGB: [212, 224, 242],
-    chamferDarkRGB: [34, 40, 50],
-    shadowRGB: [21, 25, 32],
-    midRGB: [40, 46, 56],
-    highRGB: [74, 83, 98],
-    glintRGB: [81, 90, 106],
+    textHex: "#140a08",
+    minContrastTarget: 8.15,
+    chamferRimRGB: [150, 100, 86],
+    chamferRGB: [255, 246, 239],
+    chamferDarkRGB: [186, 138, 124],
+    chamferCreaseRGB: [136, 90, 78],
+    shadowRGB: [204, 155, 138],
+    midRGB: [225, 182, 163],
+    highRGB: [248, 223, 207],
+    glintRGB: [255, 244, 234],
     lightRig: {
-      x0: 0.47,
-      wL0: 0.072,
-      wR0: 0.1,
-      a0: 1.04,
-      coreW: 0.04,
-      coreA: 0.28,
-      x1: 0.85,
-      wL1: 0.064,
-      wR1: 0.088,
-      a1: 0.62,
-      x2: 0.16,
-      wL2: 0.068,
-      wR2: 0.095,
-      a2: 0.46,
-      ambient: 0.185,
-      tiltDeg: -2.0,
+      x0: 0.56,
+      wL0: 0.145,
+      wR0: 0.21,
+      a0: 1.08,
+      coreW: 0.068,
+      coreA: 0.19,
+      x1: 0.11,
+      wL1: 0.11,
+      wR1: 0.155,
+      a1: 0.58,
+      ambient: 0.07,
+      tiltDeg: -3.8,
+      toePow: 1.46,
+      knee: 0.34,
+      gain: 1.13,
     },
     grain: {
-      lFine: 68,
-      lMed: 220,
-      wFine: 0.76,
-      wMed: 0.24,
-      fineScratchCount: 290,
-      medScratchCount: 82,
-      deepScratchCount: 44,
-      scratchAmp: 1.16,
-      normalY: 0.45,
-      microContrast: 0.39,
-      glintGain: 0.72,
-      shimmerWeight: 0.3,
-      bodyStrength: 0.032,
-      macroFloor: 0.06,
-      macroSpan: 0.73,
+      lFine: 44,
+      lMed: 135,
+      wFine: 0.68,
+      wMed: 0.32,
+      rowBlend: 0.36,
+      wispCount: 135,
+      wispAmp: 0.36,
+      normalY: 0.21,
+      microContrast: 0.23,
+      glintGain: 0.4,
+      beadMatte: 0.05,
+      facetCrisp: 0.038,
+      beadCloudWeight: 0.048,
+      sparkleWeight: 0.3,
+      sparkleThresh: 0.78,
+      cloudAmp: 0.025,
+      vertRollAmp: 0.092,
+      bodyStrength: 0.024,
+      macroFloor: 0.015,
+      macroSpan: 0.86,
     },
   },
   {
@@ -664,653 +715,477 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
       id: "dark-ruthenium",
       number: 8,
       name: "Smoked Ruthenium",
-      tagline: "Silky smoked-platinum with ±10° hand-lapped glints",
-      process: "cross-brushed",
+      tagline: "Velvety platinum-group liquid-satin with smoky violet depth",
+      process: "liquid-satin-precious",
       isDark: true,
-      barHex: "#2b292c",
-      menuHex: "#232125",
-      juryRank: 3,
-      juryScore: 95,
-      roundsUsed: 5,
+      barHex: "#2e2933",
+      menuHex: "#25202a",
+      juryRank: 4,
+
+      juryScore: 96,
+      roundsUsed: 6,
     },
     textHex: "#ffffff",
-    chamferRGB: [224, 214, 230],
-    chamferDarkRGB: [46, 41, 50],
-    shadowRGB: [24, 22, 29],
-    midRGB: [48, 44, 52],
-    highRGB: [86, 80, 89],
-    glintRGB: [94, 88, 97],
+    minContrastTarget: 7.35,
+    chamferRGB: [230, 214, 240],
+    chamferDarkRGB: [50, 42, 56],
+    shadowRGB: [22, 18, 27],
+    midRGB: [49, 43, 55],
+    highRGB: [88, 78, 96],
+    glintRGB: [96, 86, 105],
     lightRig: {
       x0: 0.61,
-      wL0: 0.062,
-      wR0: 0.09,
-      a0: 1.06,
-      coreW: 0.036,
-      coreA: 0.32,
-      x1: 0.22,
-      wL1: 0.062,
-      wR1: 0.088,
-      a1: 0.72,
-      ambient: 0.185,
-      tiltDeg: 2.0,
-    },
-    grain: {
-      lFine: 66,
-      lMed: 215,
-      wFine: 0.76,
-      wMed: 0.24,
-      fineScratchCount: 280,
-      medScratchCount: 84,
-      deepScratchCount: 44,
-      scratchAmp: 1.15,
-      lapCount: 115,
-      lapGain: 0.38,
-      normalY: 0.44,
-      microContrast: 0.39,
-      glintGain: 0.68,
-      bodyStrength: 0.032,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "forged-damascus",
-      number: 9,
-      name: "Brushed Damascus Steel",
-      tagline: "Acid-etched Damasteel billet strata with satin brush",
-      process: "damascus-brushed",
-      isDark: true,
-      barHex: "#252a32",
-      menuHex: "#1e232a",
-      juryScore: 70,
-      roundsUsed: 4,
-    },
-    textHex: "#ffffff",
-    chamferRGB: [220, 234, 252],
-    chamferDarkRGB: [38, 46, 58],
-    shadowRGB: [18, 22, 30],
-    midRGB: [39, 46, 58],
-    highRGB: [74, 85, 102],
-    glintRGB: [80, 92, 109],
-    lightRig: {
-      x0: 0.44,
-      wL0: 0.092,
-      wR0: 0.128,
-      a0: 1.02,
-      x1: 0.83,
-      wL1: 0.068,
-      wR1: 0.095,
-      a1: 0.74,
-      ambient: 0.16,
-      tiltDeg: 2.0,
-    },
-    grain: {
-      lFine: 58,
-      lMed: 185,
-      wFine: 0.78,
-      wMed: 0.22,
-      fineScratchCount: 185,
-      medScratchCount: 48,
-      deepScratchCount: 26,
-      scratchAmp: 0.96,
-      normalY: 0.4,
-      microContrast: 0.34,
-      glintGain: 0.54,
-      bodyStrength: 0.028,
-      strataContrast: 0.42,
-      ridgeGlow: 0.28,
-      macroFloor: 0.05,
-      macroSpan: 0.73,
-    },
-  },
-  {
-    meta: {
-      id: "black-rhodium-geneva",
-      number: 10,
-      name: "Black Rhodium Geneva",
-      tagline: "Dark haute horlogerie concave ribs & rhodium arcs",
-      process: "geneva-stripes",
-      isDark: true,
-      barHex: "#1e232a",
-      menuHex: "#191e25",
-      juryScore: 80,
-      roundsUsed: 4,
-    },
-    textHex: "#ffffff",
-    chamferRGB: [222, 235, 252],
-    chamferDarkRGB: [34, 42, 54],
-    shadowRGB: [16, 20, 28],
-    midRGB: [36, 43, 55],
-    highRGB: [72, 83, 99],
-    glintRGB: [79, 90, 108],
-    lightRig: {
-      x0: 0.42,
-      wL0: 0.108,
-      wR0: 0.148,
-      a0: 1.0,
-      x1: 0.82,
-      wL1: 0.082,
-      wR1: 0.11,
-      a1: 0.74,
-      ambient: 0.16,
-      tiltDeg: 0,
-    },
-    grain: {
-      stripeWidthCss: 64,
-      arcContrast: 0.44,
-      arcGlint: 0.5,
-      bevelContrast: 0.56,
-      edgeRidge: 0.34,
-      macroFloor: 0.06,
-      macroSpan: 0.68,
-    },
-  },
-
-  // ── Family III: Warm Precious & Architectural Metals (5) ───────────────────
-  {
-    meta: {
-      id: "champagne-gold",
-      number: 11,
-      name: "Brushed Champagne Gold",
-      tagline: "Restrained pale 18k champagne-bronze satin gold",
-      process: "linear-fine",
-      isDark: false,
-      barHex: "#dfd3b8",
-      menuHex: "#eee4ce",
-      juryScore: 90,
-      roundsUsed: 4,
-    },
-    textHex: "#120e07",
-    chamferRimRGB: [150, 136, 104],
-    chamferRGB: [255, 253, 244],
-    chamferDarkRGB: [182, 166, 130],
-    chamferCreaseRGB: [130, 116, 86],
-    shadowRGB: [181, 167, 132],
-    midRGB: [209, 196, 164],
-    highRGB: [247, 239, 217],
-    glintRGB: [255, 252, 242],
-    lightRig: {
-      x0: 0.41,
-      wL0: 0.078,
-      wR0: 0.108,
-      a0: 1.0,
-      x1: 0.81,
-      wL1: 0.058,
-      wR1: 0.082,
-      a1: 0.74,
-      ambient: 0.13,
-      tiltDeg: 2.5,
-    },
-    grain: {
-      lFine: 68,
-      lMed: 220,
-      wFine: 0.72,
-      wMed: 0.28,
-      fineScratchCount: 270,
-      medScratchCount: 84,
-      deepScratchCount: 44,
-      scratchAmp: 1.02,
-      normalY: 0.38,
-      microContrast: 0.33,
-      glintGain: 0.46,
-      bodyStrength: 0.032,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "brushed-brass",
-      number: 12,
-      name: "Architectural Satin Brass",
-      tagline: "Milled C360 coarse belt-brushed raw brass",
-      process: "linear-coarse",
-      isDark: false,
-      barHex: "#d4c298",
-      menuHex: "#e6d8b6",
-      juryScore: 82,
-      roundsUsed: 4,
-    },
-    textHex: "#120d06",
-    chamferRimRGB: [142, 122, 70],
-    chamferRGB: [255, 249, 218],
-    chamferDarkRGB: [178, 155, 95],
-    chamferCreaseRGB: [122, 102, 54],
-    shadowRGB: [185, 162, 100],
-    midRGB: [209, 188, 132],
-    highRGB: [245, 231, 184],
-    glintRGB: [254, 247, 218],
-    lightRig: {
-      x0: 0.28,
-      wL0: 0.062,
-      wR0: 0.092,
-      a0: 1.02,
-      x1: 0.69,
-      wL1: 0.058,
-      wR1: 0.084,
-      a1: 0.86,
-      ambient: 0.12,
-      tiltDeg: 3.0,
-    },
-    grain: {
-      lFine: 52,
-      lMed: 215,
-      wFine: 0.75,
-      wMed: 0.25,
-      fineScratchCount: 375,
-      medScratchCount: 152,
-      deepScratchCount: 96,
-      scratchAmp: 1.54,
-      normalY: 0.54,
-      microContrast: 0.45,
-      glintGain: 0.62,
-      bodyStrength: 0.05,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "brushed-rose-gold",
-      number: 13,
-      name: "Brushed 18k Rose Gold",
-      tagline: "Warm copper-rose gold with champagne-blush luster",
-      process: "linear-fine",
-      isDark: false,
-      barHex: "#dfc8be",
-      menuHex: "#efe0d9",
-      juryScore: 83,
-      roundsUsed: 5,
-    },
-    textHex: "#140c0a",
-    chamferRimRGB: [160, 118, 104],
-    chamferRGB: [255, 247, 241],
-    chamferDarkRGB: [192, 150, 136],
-    chamferCreaseRGB: [142, 102, 90],
-    shadowRGB: [197, 155, 141],
-    midRGB: [222, 187, 174],
-    highRGB: [249, 231, 220],
-    glintRGB: [255, 247, 242],
-    lightRig: {
-      x0: 0.56,
-      wL0: 0.07,
-      wR0: 0.098,
-      a0: 1.0,
-      coreW: 0.042,
+      wL0: 0.145,
+      wR0: 0.21,
+      a0: 1.08,
+      coreW: 0.068,
       coreA: 0.18,
-      x1: 0.17,
-      wL1: 0.066,
-      wR1: 0.094,
-      a1: 0.64,
-      x2: 0.9,
-      wL2: 0.058,
-      wR2: 0.08,
-      a2: 0.36,
-      ambient: 0.135,
-      tiltDeg: -2.0,
+      x1: 0.13,
+      wL1: 0.11,
+      wR1: 0.155,
+      a1: 0.58,
+      ambient: 0.082,
+      tiltDeg: 3.6,
+      toePow: 1.44,
+      knee: 0.34,
+      gain: 1.14,
     },
     grain: {
       lFine: 68,
-      lMed: 220,
-      wFine: 0.72,
-      wMed: 0.28,
-      fineScratchCount: 275,
-      medScratchCount: 84,
-      deepScratchCount: 44,
-      scratchAmp: 1.08,
-      normalY: 0.42,
-      microContrast: 0.36,
-      glintGain: 0.56,
-      bodyStrength: 0.033,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "satin-copper",
-      number: 14,
-      name: "Burnished Brushed Copper",
-      tagline: "Deep burnished copper with peach-amber speculars",
-      process: "linear-gunmetal",
-      isDark: true,
-      barHex: "#3d241c",
-      menuHex: "#321d16",
-      juryScore: 86,
-      roundsUsed: 5,
-    },
-    textHex: "#ffffff",
-    chamferRGB: [248, 174, 132],
-    chamferDarkRGB: [60, 26, 16],
-    shadowRGB: [39, 17, 10],
-    midRGB: [81, 38, 22],
-    highRGB: [132, 64, 35],
-    glintRGB: [142, 70, 39],
-    lightRig: {
-      x0: 0.35,
-      wL0: 0.068,
-      wR0: 0.1,
-      a0: 1.02,
-      x1: 0.74,
-      wL1: 0.056,
-      wR1: 0.08,
-      a1: 0.74,
-      x2: 0.87,
-      wL2: 0.056,
-      wR2: 0.078,
-      a2: 0.44,
-      ambient: 0.18,
-      tiltDeg: 3.0,
-    },
-    grain: {
-      lFine: 60,
-      lMed: 205,
-      wFine: 0.74,
-      wMed: 0.26,
-      fineScratchCount: 310,
-      medScratchCount: 98,
-      deepScratchCount: 60,
-      scratchAmp: 1.34,
-      normalY: 0.51,
-      microContrast: 0.44,
-      glintGain: 0.82,
-      bodyStrength: 0.038,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      lMed: 185,
+      wFine: 0.64,
+      wMed: 0.36,
+      rowBlend: 0.5,
+      normalY: 0.18,
+      microContrast: 0.21,
+      glintGain: 0.38,
+      beadMatte: 0.036,
+      facetCrisp: 0.03,
+      beadCloudWeight: 0.034,
+      sparkleWeight: 0.32,
+      sparkleThresh: 0.78,
+      cloudAmp: 0.028,
+      vertRollAmp: 0.092,
+      bodyStrength: 0.024,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
     },
   },
   {
     meta: {
       id: "aged-bronze",
-      number: 15,
-      name: "Oil-Rubbed Architectural Bronze",
-      tagline: "Dark espresso patina with rubbed antique-gold ridges",
-      process: "linear-gunmetal",
+      number: 9,
+      name: "Oil-Rubbed Bronze",
+      tagline: "Hand-burnished espresso-bronze velvet patina with antique glow",
+      process: "hand-burnished-patina",
       isDark: true,
-      barHex: "#2e241b",
-      menuHex: "#251d16",
-      juryRank: 4,
+      barHex: "#2d2216",
+      menuHex: "#241b11",
+      juryScore: 95,
+      roundsUsed: 6,
+    },
+    textHex: "#ffffff",
+    minContrastTarget: 7.35,
+    chamferRGB: [244, 202, 134],
+    chamferDarkRGB: [48, 33, 17],
+    shadowRGB: [14, 9, 5],
+    midRGB: [53, 38, 21],
+    highRGB: [116, 84, 43],
+    glintRGB: [124, 91, 48],
+    lightRig: {
+      x0: 0.48,
+      wL0: 0.155,
+      wR0: 0.22,
+      a0: 1.08,
+      coreW: 0.072,
+      coreA: 0.19,
+      x1: 0.11,
+      wL1: 0.105,
+      wR1: 0.15,
+      a1: 0.56,
+      x2: 0.9,
+      wL2: 0.1,
+      wR2: 0.14,
+      a2: 0.46,
+      ambient: 0.062,
+      tiltDeg: -3.2,
+      toePow: 1.44,
+      knee: 0.34,
+      gain: 1.14,
+    },
+    grain: {
+      lFine: 42,
+      lMed: 125,
+      wFine: 0.62,
+      wMed: 0.38,
+      rowBlend: 0.5,
+      normalY: 0.16,
+      microContrast: 0.18,
+      glintGain: 0.34,
+      beadMatte: 0.044,
+      facetCrisp: 0.032,
+      beadCloudWeight: 0.042,
+      sparkleWeight: 0.3,
+      sparkleThresh: 0.77,
+      patinaStrength: 0.115,
+      patinaFx1: 0.0036,
+      patinaFy1: 0.036,
+      edgeRubLift: 0.118,
+      vertRollAmp: 0.088,
+      bodyStrength: 0.022,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
+    },
+  },
+  {
+    meta: {
+      id: "satin-copper",
+      number: 10,
+      name: "Burnished Satin Copper",
+      tagline: "Velvety electrolytic satin copper with glowing ember sheen",
+      process: "hand-burnished-patina",
+      isDark: true,
+      barHex: "#422015",
+      menuHex: "#341910",
       juryScore: 93,
-      roundsUsed: 5,
+      roundsUsed: 6,
     },
     textHex: "#ffffff",
-    chamferRGB: [224, 194, 136],
-    chamferDarkRGB: [46, 34, 20],
-    shadowRGB: [29, 22, 14],
-    midRGB: [59, 45, 26],
-    highRGB: [102, 79, 47],
-    glintRGB: [110, 86, 52],
+    minContrastTarget: 7.35,
+    chamferRGB: [255, 182, 132],
+    chamferDarkRGB: [68, 28, 15],
+    shadowRGB: [32, 13, 7],
+    midRGB: [84, 36, 18],
+    highRGB: [152, 65, 32],
+    glintRGB: [162, 70, 36],
     lightRig: {
-      x0: 0.49,
-      wL0: 0.072,
-      wR0: 0.104,
-      a0: 1.0,
-      x1: 0.15,
-      wL1: 0.058,
-      wR1: 0.084,
-      a1: 0.68,
-      x2: 0.84,
-      wL2: 0.062,
-      wR2: 0.086,
-      a2: 0.52,
-      ambient: 0.18,
-      tiltDeg: -2.5,
+      x0: 0.37,
+      wL0: 0.155,
+      wR0: 0.225,
+      a0: 1.08,
+      coreW: 0.072,
+      coreA: 0.16,
+      x1: 0.88,
+      wL1: 0.115,
+      wR1: 0.16,
+      a1: 0.58,
+      ambient: 0.095,
+      tiltDeg: 3.8,
+      toePow: 1.4,
+      knee: 0.34,
+      gain: 1.14,
     },
     grain: {
-      lFine: 54,
-      lMed: 195,
-      wFine: 0.75,
-      wMed: 0.25,
-      fineScratchCount: 330,
-      medScratchCount: 120,
-      deepScratchCount: 72,
-      scratchAmp: 1.44,
-      normalY: 0.54,
-      microContrast: 0.46,
-      glintGain: 0.84,
-      bodyStrength: 0.042,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-
-  // ── Family IV: Colored Anodized & Precision Horology (5) ───────────────────
-  {
-    meta: {
-      id: "cobalt-steel",
-      number: 16,
-      name: "Brushed Cobalt Steel",
-      tagline: "Thermally-blued steel with ice-sapphire Fresnel",
-      process: "linear-fine",
-      isDark: true,
-      barHex: "#1d2e47",
-      menuHex: "#17253a",
-      juryScore: 81,
-      roundsUsed: 4,
-    },
-    textHex: "#ffffff",
-    chamferRGB: [172, 214, 255],
-    chamferDarkRGB: [22, 42, 78],
-    shadowRGB: [13, 23, 46],
-    midRGB: [26, 48, 86],
-    highRGB: [51, 86, 139],
-    glintRGB: [58, 95, 150],
-    lightRig: {
-      x0: 0.26,
-      wL0: 0.06,
-      wR0: 0.088,
-      a0: 1.02,
-      x1: 0.64,
-      wL1: 0.056,
-      wR1: 0.086,
-      a1: 0.9,
-      ambient: 0.15,
-      tiltDeg: 2.0,
-    },
-    grain: {
-      lFine: 64,
-      lMed: 215,
-      wFine: 0.74,
-      wMed: 0.26,
-      fineScratchCount: 295,
-      medScratchCount: 88,
-      deepScratchCount: 50,
-      scratchAmp: 1.2,
-      normalY: 0.46,
-      microContrast: 0.41,
-      glintGain: 0.66,
-      bodyStrength: 0.036,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "emerald-anodized",
-      number: 17,
-      name: "Racing Emerald Alloy",
-      tagline: "Type-III British racing green with emerald pearl sheen",
-      process: "bead-hairline",
-      isDark: true,
-      barHex: "#1a332a",
-      menuHex: "#142922",
-      juryScore: 85,
-      roundsUsed: 5,
-    },
-    textHex: "#ffffff",
-    chamferRGB: [148, 232, 196],
-    chamferDarkRGB: [16, 48, 36],
-    shadowRGB: [9, 29, 21],
-    midRGB: [20, 54, 42],
-    highRGB: [39, 95, 76],
-    glintRGB: [47, 103, 84],
-    lightRig: {
-      x0: 0.58,
-      wL0: 0.072,
-      wR0: 0.104,
-      a0: 1.02,
-      coreW: 0.042,
-      coreA: 0.24,
-      x1: 0.2,
-      wL1: 0.066,
-      wR1: 0.092,
-      a1: 0.74,
-      ambient: 0.16,
-      tiltDeg: -2.0,
-    },
-    grain: {
-      lFine: 64,
-      lMed: 215,
-      wFine: 0.74,
-      wMed: 0.26,
-      fineScratchCount: 275,
-      medScratchCount: 82,
-      deepScratchCount: 44,
-      scratchAmp: 1.12,
-      normalY: 0.44,
-      microContrast: 0.38,
-      glintGain: 0.64,
-      shimmerWeight: 0.56,
-      shimmerCrisp: true,
-      bodyStrength: 0.032,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "burgundy-titanium",
-      number: 18,
-      name: "Anodized Oxblood Alloy",
-      tagline: "Deep garnet-oxblood anodized alloy with ruby-rose luster",
-      process: "linear-fine",
-      isDark: true,
-      barHex: "#391d25",
-      menuHex: "#2e171e",
-      juryScore: 78,
-      roundsUsed: 5,
-    },
-    textHex: "#ffffff",
-    chamferRGB: [238, 148, 176],
-    chamferDarkRGB: [56, 20, 32],
-    shadowRGB: [38, 13, 22],
-    midRGB: [79, 31, 47],
-    highRGB: [134, 54, 78],
-    glintRGB: [148, 64, 90],
-    lightRig: {
-      x0: 0.39,
-      wL0: 0.066,
-      wR0: 0.096,
-      a0: 1.04,
-      coreW: 0.038,
-      coreA: 0.3,
-      x1: 0.83,
-      wL1: 0.064,
-      wR1: 0.09,
-      a1: 0.76,
-      ambient: 0.195,
-      tiltDeg: 2.5,
-    },
-    grain: {
-      lFine: 66,
-      lMed: 215,
-      wFine: 0.74,
-      wMed: 0.26,
-      fineScratchCount: 295,
-      medScratchCount: 88,
-      deepScratchCount: 50,
-      scratchAmp: 1.24,
-      normalY: 0.49,
-      microContrast: 0.43,
-      glintGain: 0.8,
-      bodyStrength: 0.036,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
-    },
-  },
-  {
-    meta: {
-      id: "arctic-nickel",
-      number: 19,
-      name: "Brushed Warm Nickel",
-      tagline: "24° diagonal brushed Maillechort German silver",
-      process: "diagonal-brush",
-      isDark: false,
-      barHex: "#d9d7d0",
-      menuHex: "#e9e7e1",
-      juryScore: 91,
-      roundsUsed: 4,
-    },
-    textHex: "#11100d",
-    chamferRimRGB: [142, 137, 126],
-    chamferRGB: [255, 254, 249],
-    chamferDarkRGB: [172, 166, 154],
-    chamferCreaseRGB: [122, 117, 106],
-    shadowRGB: [180, 174, 162],
-    midRGB: [204, 199, 189],
-    highRGB: [246, 243, 234],
-    glintRGB: [254, 253, 249],
-    lightRig: {
-      x0: 0.46,
-      wL0: 0.076,
-      wR0: 0.106,
-      a0: 1.0,
-      x1: 0.85,
-      wL1: 0.058,
-      wR1: 0.084,
-      a1: 0.74,
-      ambient: 0.13,
-      tiltDeg: 24.0,
-    },
-    grain: {
-      angleDeg: 24,
-      lFine: 60,
-      lMed: 195,
-      wFine: 0.76,
-      wMed: 0.24,
-      fineScratchCount: 255,
-      medScratchCount: 78,
-      scratchAmp: 1.28,
-      normalY: 0.49,
-      microContrast: 0.41,
-      glintGain: 0.52,
-      bodyStrength: 0.04,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      lFine: 46,
+      lMed: 135,
+      wFine: 0.62,
+      wMed: 0.38,
+      rowBlend: 0.48,
+      normalY: 0.17,
+      microContrast: 0.2,
+      glintGain: 0.4,
+      beadMatte: 0.042,
+      facetCrisp: 0.032,
+      beadCloudWeight: 0.038,
+      sparkleWeight: 0.34,
+      sparkleThresh: 0.77,
+      patinaStrength: 0.082,
+      patinaFx1: 0.0038,
+      patinaFy1: 0.034,
+      edgeRubLift: 0.09,
+      vertRollAmp: 0.088,
+      bodyStrength: 0.022,
+      macroFloor: 0.03,
+      macroSpan: 0.84,
     },
   },
   {
     meta: {
       id: "sunburst-slate",
-      number: 20,
+      number: 11,
       name: "Sunburst Slate Dial",
-      tagline: "Horology radial sunburst with conical bowtie wings",
-      process: "sunburst",
+      tagline: "Haute-horlogerie whisper-smooth radial soleillage slate",
+      process: "silky-soleillage",
       isDark: true,
-      barHex: "#2b3440",
-      menuHex: "#222a35",
-      juryRank: 2,
+      barHex: "#273240",
+      menuHex: "#1f2834",
+      juryRank: 3,
+
       juryScore: 96,
-      roundsUsed: 4,
+      roundsUsed: 6,
     },
     textHex: "#ffffff",
-    chamferRGB: [210, 228, 250],
-    chamferDarkRGB: [30, 40, 56],
-    shadowRGB: [19, 26, 37],
-    midRGB: [37, 48, 64],
-    highRGB: [69, 87, 110],
-    glintRGB: [76, 95, 119],
+    minContrastTarget: 7.35,
+    chamferRGB: [216, 234, 254],
+    chamferDarkRGB: [30, 44, 64],
+    shadowRGB: [13, 19, 30],
+    midRGB: [40, 54, 74],
+    highRGB: [76, 94, 118],
+    glintRGB: [84, 102, 126],
     grain: {
-      cxFrac: 0.48,
-      cyMult: -2.6,
-      bowtiePower: 2.6,
-      bowtieDepth: 0.94,
-      anglePhase: 0.18,
-      rayContrast: 0.46,
-      glintGain: 0.62,
-      macroFloor: 0.05,
-      macroSpan: 0.74,
+      cxFrac: 0.47,
+      cyMult: -3.7,
+      bowtiePower: 1.78,
+      bowtieDepth: 0.8,
+      hdrAmbient: 0.102,
+      anglePhase: 0.26,
+      rayBins: 3072,
+      rayContrast: 0.18,
+      glintGain: 0.3,
+      sparkleWeight: 0.24,
+      sparkleThresh: 0.78,
+      macroFloor: 0.02,
+      macroSpan: 0.86,
+    },
+  },
+  {
+    meta: {
+      id: "emerald-anodized",
+      number: 12,
+      name: "Racing Emerald Satin",
+      tagline: "Bead-blasted anodized British racing green jewel alloy",
+      process: "velvet-bead-satin",
+      isDark: true,
+      barHex: "#15382c",
+      menuHex: "#102c22",
+      juryScore: 94,
+      roundsUsed: 6,
+    },
+    textHex: "#ffffff",
+    minContrastTarget: 7.35,
+    chamferRGB: [152, 248, 206],
+    chamferDarkRGB: [14, 54, 42],
+    shadowRGB: [4, 21, 18],
+    midRGB: [14, 57, 43],
+    highRGB: [24, 100, 74],
+    glintRGB: [36, 107, 82],
+    lightRig: {
+      x0: 0.56,
+      wL0: 0.145,
+      wR0: 0.215,
+      a0: 1.08,
+      coreW: 0.058,
+      coreA: 0.28,
+      x1: 0.11,
+      wL1: 0.11,
+      wR1: 0.16,
+      a1: 0.62,
+      ambient: 0.086,
+      tiltDeg: -3.4,
+      toePow: 1.4,
+      knee: 0.33,
+      gain: 1.14,
+    },
+    grain: {
+      lFine: 42,
+      lMed: 130,
+      wFine: 0.66,
+      wMed: 0.34,
+      rowBlend: 0.38,
+      wispCount: 130,
+      wispAmp: 0.34,
+      normalY: 0.21,
+      microContrast: 0.22,
+      glintGain: 0.46,
+      beadMatte: 0.052,
+      facetCrisp: 0.046,
+      beadCloudWeight: 0.048,
+      sparkleWeight: 0.44,
+      sparkleThresh: 0.76,
+      cloudAmp: 0.025,
+      vertRollAmp: 0.094,
+      bodyStrength: 0.022,
+      macroFloor: 0.02,
+      macroSpan: 0.86,
+    },
+  },
+  {
+    meta: {
+      id: "burgundy-titanium",
+      number: 13,
+      name: "Anodized Oxblood Satin",
+      tagline: "Bead-blasted anodized claret-oxblood titanium with ruby sheen",
+      process: "velvet-bead-satin",
+      isDark: true,
+      barHex: "#441925",
+      menuHex: "#35131d",
+      juryScore: 94,
+      roundsUsed: 6,
+    },
+    textHex: "#ffffff",
+    minContrastTarget: 7.35,
+    chamferRGB: [255, 154, 180],
+    chamferDarkRGB: [68, 19, 34],
+    shadowRGB: [32, 8, 18],
+    midRGB: [84, 23, 39],
+    highRGB: [158, 45, 65],
+    glintRGB: [170, 52, 74],
+    lightRig: {
+      x0: 0.39,
+      wL0: 0.145,
+      wR0: 0.215,
+      a0: 1.08,
+      coreW: 0.064,
+      coreA: 0.24,
+      x1: 0.88,
+      wL1: 0.115,
+      wR1: 0.16,
+      a1: 0.62,
+      ambient: 0.092,
+      tiltDeg: 3.4,
+      toePow: 1.4,
+      knee: 0.33,
+      gain: 1.14,
+    },
+    grain: {
+      lFine: 42,
+      lMed: 130,
+      wFine: 0.66,
+      wMed: 0.34,
+      rowBlend: 0.38,
+      wispCount: 130,
+      wispAmp: 0.34,
+      normalY: 0.21,
+      microContrast: 0.22,
+      glintGain: 0.46,
+      beadMatte: 0.052,
+      facetCrisp: 0.044,
+      beadCloudWeight: 0.048,
+      sparkleWeight: 0.42,
+      sparkleThresh: 0.76,
+      cloudAmp: 0.025,
+      vertRollAmp: 0.092,
+      bodyStrength: 0.022,
+      macroFloor: 0.025,
+      macroSpan: 0.86,
+    },
+  },
+  {
+    meta: {
+      id: "brushed-titanium",
+      number: 14,
+      name: "Space Black Titanium",
+      tagline: "DLC micro-bead velvet obsidian-graphite titanium",
+      process: "velvet-bead-satin",
+      isDark: true,
+      barHex: "#191d24",
+      menuHex: "#13171d",
+      juryRank: 2,
+
+      juryScore: 97,
+      roundsUsed: 6,
+    },
+    textHex: "#ffffff",
+    minContrastTarget: 7.5,
+    chamferRGB: [208, 222, 242],
+    chamferDarkRGB: [24, 30, 39],
+    shadowRGB: [11, 13, 18],
+    midRGB: [25, 29, 37],
+    highRGB: [68, 75, 88],
+    glintRGB: [82, 90, 105],
+    lightRig: {
+      x0: 0.48,
+      wL0: 0.135,
+      wR0: 0.195,
+      a0: 1.06,
+      coreW: 0.062,
+      coreA: 0.22,
+      x1: 0.89,
+      wL1: 0.105,
+      wR1: 0.145,
+      a1: 0.52,
+      x2: 0.09,
+      wL2: 0.1,
+      wR2: 0.14,
+      a2: 0.42,
+      ambient: 0.088,
+      tiltDeg: -3.0,
+      toePow: 1.46,
+      knee: 0.35,
+      gain: 1.14,
+    },
+    grain: {
+      lFine: 42,
+      lMed: 130,
+      wFine: 0.7,
+      wMed: 0.3,
+      rowBlend: 0.36,
+      wispCount: 125,
+      wispAmp: 0.34,
+      normalY: 0.22,
+      microContrast: 0.23,
+      glintGain: 0.44,
+      beadMatte: 0.05,
+      facetCrisp: 0.042,
+      beadCloudWeight: 0.044,
+      sparkleWeight: 0.36,
+      sparkleThresh: 0.76,
+      cloudAmp: 0.022,
+      vertRollAmp: 0.088,
+      bodyStrength: 0.02,
+      macroFloor: 0.02,
+      macroSpan: 0.85,
+    },
+  },
+  {
+    meta: {
+      id: "cobalt-steel",
+      number: 15,
+      name: "Satin Cobalt Alloy",
+      tagline: "PVD silky anodized midnight-sapphire bead-satin alloy",
+      process: "velvet-bead-satin",
+      isDark: true,
+      barHex: "#182d4f",
+      menuHex: "#132440",
+      juryScore: 92,
+      roundsUsed: 6,
+    },
+    textHex: "#ffffff",
+    minContrastTarget: 7.35,
+    chamferRGB: [168, 218, 255],
+    chamferDarkRGB: [20, 44, 86],
+    shadowRGB: [8, 17, 42],
+    midRGB: [23, 51, 104],
+    highRGB: [42, 88, 162],
+    glintRGB: [56, 100, 176],
+    lightRig: {
+      x0: 0.32,
+      wL0: 0.145,
+      wR0: 0.22,
+      a0: 1.08,
+      coreW: 0.066,
+      coreA: 0.2,
+      x1: 0.82,
+      wL1: 0.12,
+      wR1: 0.165,
+      a1: 0.62,
+      ambient: 0.088,
+      tiltDeg: 3.6,
+      toePow: 1.4,
+      knee: 0.34,
+      gain: 1.14,
+    },
+    grain: {
+      lFine: 44,
+      lMed: 135,
+      wFine: 0.66,
+      wMed: 0.34,
+      rowBlend: 0.4,
+      wispCount: 125,
+      wispAmp: 0.34,
+      normalY: 0.2,
+      microContrast: 0.21,
+      glintGain: 0.44,
+      beadMatte: 0.05,
+      facetCrisp: 0.044,
+      beadCloudWeight: 0.046,
+      sparkleWeight: 0.4,
+      sparkleThresh: 0.76,
+      cloudAmp: 0.024,
+      vertRollAmp: 0.094,
+      bodyStrength: 0.022,
+      macroFloor: 0.025,
+      macroSpan: 0.86,
     },
   },
 ];
@@ -1319,10 +1194,10 @@ const METAL_CONFIGS: readonly MetalFinishConfig[] = [
 
 export const TOP_5_JURY_METAL_IDS: readonly MetalFinishId[] = [
   "natural-titanium",
+  "brushed-titanium",
   "sunburst-slate",
   "dark-ruthenium",
-  "aged-bronze",
-  "daylight-brushed-metal",
+  "champagne-gold",
 ] as const;
 
 export const METAL_FINISH_IDS: readonly MetalFinishId[] = METAL_CONFIGS.map((c) => c.meta.id);
@@ -1383,9 +1258,9 @@ function buildCustomPalette(baseHex: string): ResolvedPalette {
       ],
       chamferDarkRGB: [Math.round(cR * 0.85), Math.round(cG * 0.85), Math.round(cB * 0.85)],
       shadowRGB: [
-        Math.max(14, Math.round(cR * 0.42)),
-        Math.max(14, Math.round(cG * 0.42)),
-        Math.max(16, Math.round(cB * 0.42)),
+        Math.max(12, Math.round(cR * 0.42)),
+        Math.max(12, Math.round(cG * 0.42)),
+        Math.max(14, Math.round(cB * 0.42)),
       ],
       midRGB: [Math.round(cR * 0.92), Math.round(cG * 0.92), Math.round(cB * 0.92)],
       highRGB: [
@@ -1398,34 +1273,34 @@ function buildCustomPalette(baseHex: string): ResolvedPalette {
         Math.min(255, Math.round(cG * 1.72 + 30)),
         Math.min(255, Math.round(cB * 1.72 + 30)),
       ],
-      minContrastTarget: cY < 0.14 ? 7.08 : 4.65,
+      minContrastTarget: cY < 0.14 ? 7.35 : 4.65,
     };
   }
 
   return {
     mode: "light",
     textHex: "#0d1117",
-    chamferRimRGB: [Math.round(cR * 0.68), Math.round(cG * 0.68), Math.round(cB * 0.68)],
+    chamferRimRGB: [Math.round(cR * 0.65), Math.round(cG * 0.65), Math.round(cB * 0.65)],
     chamferRGB: [
       Math.min(255, Math.round(cR + (255 - cR) * 0.92)),
       Math.min(255, Math.round(cG + (255 - cG) * 0.92)),
       Math.min(255, Math.round(cB + (255 - cB) * 0.92)),
     ],
-    chamferDarkRGB: [Math.round(cR * 0.82), Math.round(cG * 0.82), Math.round(cB * 0.82)],
-    chamferCreaseRGB: [Math.round(cR * 0.58), Math.round(cG * 0.58), Math.round(cB * 0.58)],
-    shadowRGB: [Math.round(cR * 0.77), Math.round(cG * 0.77), Math.round(cB * 0.77)],
-    midRGB: [Math.round(cR * 0.95), Math.round(cG * 0.95), Math.round(cB * 0.95)],
+    chamferDarkRGB: [Math.round(cR * 0.8), Math.round(cG * 0.8), Math.round(cB * 0.8)],
+    chamferCreaseRGB: [Math.round(cR * 0.56), Math.round(cG * 0.56), Math.round(cB * 0.56)],
+    shadowRGB: [Math.round(cR * 0.78), Math.round(cG * 0.78), Math.round(cB * 0.78)],
+    midRGB: [Math.round(cR * 0.94), Math.round(cG * 0.94), Math.round(cB * 0.94)],
     highRGB: [
-      Math.min(255, Math.round(cR + (255 - cR) * 0.62)),
-      Math.min(255, Math.round(cG + (255 - cG) * 0.62)),
-      Math.min(255, Math.round(cB + (255 - cB) * 0.62)),
+      Math.min(255, Math.round(cR + (255 - cR) * 0.58)),
+      Math.min(255, Math.round(cG + (255 - cG) * 0.58)),
+      Math.min(255, Math.round(cB + (255 - cB) * 0.58)),
     ],
     glintRGB: [
-      Math.min(255, Math.round(cR + (255 - cR) * 0.88)),
-      Math.min(255, Math.round(cG + (255 - cG) * 0.88)),
-      Math.min(255, Math.round(cB + (255 - cB) * 0.88)),
+      Math.min(255, Math.round(cR + (255 - cR) * 0.86)),
+      Math.min(255, Math.round(cG + (255 - cG) * 0.86)),
+      Math.min(255, Math.round(cB + (255 - cB) * 0.86)),
     ],
-    minContrastTarget: cY >= 0.42 ? 7.08 : 4.65,
+    minContrastTarget: cY >= 0.42 ? 8.2 : 4.65,
   };
 }
 
@@ -1444,7 +1319,7 @@ function resolvePalette(config: MetalFinishConfig, customBaseHex?: string): Reso
     midRGB: config.midRGB,
     highRGB: config.highRGB,
     glintRGB: config.glintRGB,
-    minContrastTarget: 7.08,
+    minContrastTarget: config.minContrastTarget,
   };
 }
 
@@ -1471,15 +1346,15 @@ function buildConductorLut32(
       const maxSafeY = Math.max(0.004, (textY + 0.05) / targetCR - 0.05);
       const gY = relativeLuminance(gR, gG, gB);
       if (gY > maxSafeY && gY > 0.001) {
-        const k = (maxSafeY / gY) ** (1 / 2.22);
+        const k = (maxSafeY / gY) ** (1 / 2.25);
         gR *= k;
         gG *= k;
         gB *= k;
       }
-      const hMaxY = maxSafeY * 0.9;
+      const hMaxY = maxSafeY * 0.94;
       const hY = relativeLuminance(hR, hG, hB);
       if (hY > hMaxY && hY > 0.001) {
-        const k = (hMaxY / hY) ** (1 / 2.22);
+        const k = (hMaxY / hY) ** (1 / 2.25);
         hR *= k;
         hG *= k;
         hB *= k;
@@ -1494,8 +1369,8 @@ function buildConductorLut32(
         sB = Math.min(255, sB * k);
       }
       const mY = relativeLuminance(mR, mG, mB);
-      if (mY < minSafeY) {
-        const k = (minSafeY / Math.max(mY, 0.01)) ** (1 / 2.22);
+      if (mY < minSafeY * 1.12) {
+        const k = ((minSafeY * 1.12) / Math.max(mY, 0.01)) ** (1 / 2.22);
         mR = Math.min(255, mR * k);
         mG = Math.min(255, mG * k);
         mB = Math.min(255, mB * k);
@@ -1511,21 +1386,22 @@ function buildConductorLut32(
 
     if (t < 0.42) {
       const k = t / 0.42;
-      const e = k * 0.85 + k * k * (3 - 2 * k) * 0.15;
+      const e = k * 0.8 + k * k * (3 - 2 * k) * 0.2;
       r = sR + (mR - sR) * e;
       g = sG + (mG - sG) * e;
       b = sB + (mB - sB) * e;
-    } else if (t < 0.84) {
-      const k = (t - 0.42) / 0.42;
-      const e = k * 0.82 + k * k * (3 - 2 * k) * 0.18;
+    } else if (t < 0.86) {
+      const k = (t - 0.42) / 0.44;
+      const e = k * 0.8 + k * k * (3 - 2 * k) * 0.2;
       r = mR + (hR - mR) * e;
       g = mG + (hG - mG) * e;
       b = mB + (hB - mB) * e;
     } else {
-      const k = (t - 0.84) / 0.16;
-      r = hR + (gR - hR) * k;
-      g = hG + (gG - hG) * k;
-      b = hB + (gB - hB) * k;
+      const k = (t - 0.86) / 0.14;
+      const e = k * k * (3 - 2 * k);
+      r = hR + (gR - hR) * e;
+      g = hG + (gG - hG) * e;
+      b = hB + (gB - hB) * e;
     }
 
     const ri = Math.max(0, Math.min(255, Math.round(r)));
@@ -1534,7 +1410,6 @@ function buildConductorLut32(
     lut[i] = packRgba32(ri, gi, bi, alphaByte);
   }
 
-  // Bound LUT cache for arbitrary custom hex colors
   if (LUT_CACHE.size > 64) {
     LUT_CACHE.clear();
   }
@@ -1542,29 +1417,32 @@ function buildConductorLut32(
   return lut;
 }
 
-// ── Per-Finish Asymmetric GGX / Cauchy-Lorentz Studio Rigs ──────────────────
+// ── Broad Architectural Studio Softbox Rigs ─────────────────────────────────
 
 const RIG_CACHE = new Map<MetalFinishId, RigLutPair>();
 
 const DEFAULT_RIG: StudioLightRig = {
-  x0: 0.4,
-  wL0: 0.08,
-  wR0: 0.11,
-  a0: 1.0,
-  x1: 0.78,
-  wL1: 0.06,
-  wR1: 0.085,
-  a1: 0.74,
-  ambient: 0.14,
-  tiltDeg: 2.0,
+  x0: 0.42,
+  wL0: 0.145,
+  wR0: 0.215,
+  a0: 1.06,
+  x1: 0.88,
+  wL1: 0.115,
+  wR1: 0.16,
+  a1: 0.56,
+  ambient: 0.08,
+  tiltDeg: 3.4,
+  toePow: 1.42,
+  knee: 0.34,
+  gain: 1.13,
 };
 
-function ggxCauchySoftbox(u: number, center: number, wL: number, wR: number): number {
+function ggxVelvetSoftbox(u: number, center: number, wL: number, wR: number): number {
   const d = u - center;
   const w = d < 0 ? wL : wR;
   const z = d / w;
   const z2 = z * z;
-  return 1 / (1 + z2 * (1 + 0.44 * z2));
+  return 1 / (1 + z2 * (1 + 0.34 * z2));
 }
 
 function getFinishRigLuts(config: MetalFinishConfig): RigLutPair {
@@ -1576,27 +1454,31 @@ function getFinishRigLuts(config: MetalFinishConfig): RigLutPair {
   const light = new Float32Array(N);
   const spec = new Float32Array(N);
 
+  const toePow = rig.toePow ?? 1.42;
+  const knee = rig.knee ?? 0.34;
+  const gain = rig.gain ?? 1.13;
+
   for (let i = 0; i < N; i++) {
     const u = -0.15 + (i / (N - 1)) * 1.3;
-    const b0 = rig.a0 * ggxCauchySoftbox(u, rig.x0, rig.wL0, rig.wR0);
-    const b1 = rig.a1 * ggxCauchySoftbox(u, rig.x1, rig.wL1, rig.wR1);
+    const b0 = rig.a0 * ggxVelvetSoftbox(u, rig.x0, rig.wL0, rig.wR0);
+    const b1 = rig.a1 * ggxVelvetSoftbox(u, rig.x1, rig.wL1, rig.wR1);
     const core =
       rig.coreA !== undefined && rig.coreW !== undefined
-        ? rig.coreA * ggxCauchySoftbox(u, rig.x0, rig.coreW, rig.coreW * 1.15)
+        ? rig.coreA * ggxVelvetSoftbox(u, rig.x0, rig.coreW, rig.coreW * 1.2)
         : 0;
     const b2 =
       rig.a2 !== undefined && rig.x2 !== undefined && rig.wL2 !== undefined && rig.wR2 !== undefined
-        ? rig.a2 * ggxCauchySoftbox(u, rig.x2, rig.wL2, rig.wR2)
+        ? rig.a2 * ggxVelvetSoftbox(u, rig.x2, rig.wL2, rig.wR2)
         : 0;
-    const edgeBounce = 0.09 * ggxCauchySoftbox(u, rig.x0 > 0.5 ? 0.03 : 0.97, 0.09, 0.09);
+    const edgeBounce = 0.05 * ggxVelvetSoftbox(u, rig.x0 > 0.5 ? 0.02 : 0.98, 0.12, 0.12);
     const hdr = Math.max(0, rig.ambient + b0 + b1 + core + b2 + edgeBounce);
-    light[i] = filmicSCurve(hdr, 1.62, 0.27);
+    light[i] = satinToneCurve(hdr, toePow, knee, gain);
   }
 
   for (let i = 0; i < N; i++) {
     const lCurr = light[i] ?? 0;
-    const peak = Math.max(0, (lCurr - 0.26) / 0.74);
-    spec[i] = Math.min(1.2, 0.14 + peak * peak * 1.02);
+    const peak = Math.max(0, (lCurr - 0.22) / 0.74);
+    spec[i] = Math.min(1.2, 0.16 + peak * peak * 1.0);
   }
 
   const pair: RigLutPair = { light, spec, rig };
@@ -1604,9 +1486,9 @@ function getFinishRigLuts(config: MetalFinishConfig): RigLutPair {
   return pair;
 }
 
-// ── Light-Tracked Physical CNC Diamond-Cut Top Chamfer Bevel ────────────────
+// ── Refined Anodized Soft-Radius Top Bevel Catchlight ───────────────────────
 
-function applyTopCncChamfer(
+function applyRefinedBevel(
   out32: Uint32Array,
   W: number,
   H: number,
@@ -1616,14 +1498,14 @@ function applyTopCncChamfer(
 ): void {
   if (H < 12) return;
   const invW = 1 / Math.max(1, W - 1);
-  const cornerFadePx = Math.min(20, W * 0.04);
+  const cornerFadePx = Math.min(24, W * 0.035);
   const compactRows = H < 56;
 
   if (palette.mode === "light") {
-    const [rimR, rimG, rimB] = palette.chamferRimRGB ?? ([142, 150, 162] as const);
+    const [rimR, rimG, rimB] = palette.chamferRimRGB ?? ([142, 148, 158] as const);
     const [cR, cG, cB] = palette.chamferRGB;
     const [dR, dG, dB] = palette.chamferDarkRGB;
-    const [crR, crG, crB] = palette.chamferCreaseRGB ?? ([122, 130, 144] as const);
+    const [crR, crG, crB] = palette.chamferCreaseRGB ?? ([128, 134, 144] as const);
 
     for (let x = 0; x < W; x++) {
       const u = x * invW;
@@ -1632,9 +1514,8 @@ function applyTopCncChamfer(
       if (x < cornerFadePx) cornerFade = x / cornerFadePx;
       else if (x > W - 1 - cornerFadePx) cornerFade = (W - 1 - x) / cornerFadePx;
 
-      // Row 0: crisp alloy-dark perimeter silhouette
       const p0 = out32[x] ?? 0;
-      const a0 = 0.34 * cornerFade;
+      const a0 = 0.28 * cornerFade;
       const i0 = 1 - a0;
       out32[x] = packRgba32(
         (unpackR(p0) * i0 + rimR * a0) | 0,
@@ -1643,13 +1524,12 @@ function applyTopCncChamfer(
         alphaByte,
       );
 
-      // Inner diamond-cut specular chamfer tracking overhead softboxes
-      const specSpike = Math.min(1, 0.24 + Math.max(0, L) ** 0.92 * 0.88);
+      const specSpike = Math.min(1, 0.22 + Math.max(0, L) ** 0.92 * 0.86);
       const chR = dR + (cR - dR) * specSpike;
       const chG = dG + (cG - dG) * specSpike;
       const chB = dB + (cB - dB) * specSpike;
 
-      const a1 = 0.96 * cornerFade;
+      const a1 = (0.82 + 0.16 * specSpike) * cornerFade;
       const i1 = 1 - a1;
       const idx1 = W + x;
       const p1 = out32[idx1] ?? 0;
@@ -1661,7 +1541,7 @@ function applyTopCncChamfer(
       );
 
       if (!compactRows) {
-        const a2 = 0.62 * cornerFade;
+        const a2 = 0.38 * cornerFade;
         const i2 = 1 - a2;
         const idx2 = 2 * W + x;
         const p2 = out32[idx2] ?? 0;
@@ -1673,9 +1553,8 @@ function applyTopCncChamfer(
         );
       }
 
-      // Subtle machined bevel recess crease
       const creaseRow = compactRows ? 2 : 3;
-      const a3 = 0.16 * cornerFade;
+      const a3 = 0.11 * cornerFade;
       const i3 = 1 - a3;
       const idx3 = creaseRow * W + x;
       const p3 = out32[idx3] ?? 0;
@@ -1685,14 +1564,23 @@ function applyTopCncChamfer(
         (unpackB(p3) * i3 + crB * a3) | 0,
         alphaByte,
       );
+
+      const botIdx = (H - 1) * W + x;
+      const pB = out32[botIdx] ?? 0;
+      const bMul = 1 - 0.08 * cornerFade;
+      out32[botIdx] = packRgba32(
+        (unpackR(pB) * bMul) | 0,
+        (unpackG(pB) * bMul) | 0,
+        (unpackB(pB) * bMul) | 0,
+        alphaByte,
+      );
     }
     return;
   }
 
-  // Dark Metals: Light-tracked Alloy-Fresnel CNC top chamfer + subtle micro-crease (clean bottom edge!)
   const [cR, cG, cB] = palette.chamferRGB;
   const [dR, dG, dB] = palette.chamferDarkRGB;
-  const bevelAlphas: readonly number[] = compactRows ? [0.88, 0.56] : [0.84, 0.96, 0.48];
+  const bevelAlphas: readonly number[] = compactRows ? [0.72, 0.42] : [0.62, 0.82, 0.34];
   const creaseRow = compactRows ? 2 : 3;
 
   for (let x = 0; x < W; x++) {
@@ -1702,7 +1590,7 @@ function applyTopCncChamfer(
     if (x < cornerFadePx) cornerFade = x / cornerFadePx;
     else if (x > W - 1 - cornerFadePx) cornerFade = (W - 1 - x) / cornerFadePx;
 
-    const specSpike = Math.min(1, 0.16 + Math.max(0, L) ** 0.95 * 0.96);
+    const specSpike = Math.min(1, 0.14 + Math.max(0, L) ** 0.98 * 0.92);
     const chR = dR + (cR - dR) * specSpike;
     const chG = dG + (cG - dG) * specSpike;
     const chB = dB + (cB - dB) * specSpike;
@@ -1710,7 +1598,7 @@ function applyTopCncChamfer(
     for (let y = 0; y < bevelAlphas.length; y++) {
       const idx = y * W + x;
       const p = out32[idx] ?? 0;
-      const a = (bevelAlphas[y] ?? 0) * cornerFade;
+      const a = (bevelAlphas[y] ?? 0) * (0.64 + 0.36 * specSpike) * cornerFade;
       const invA = 1 - a;
       out32[idx] = packRgba32(
         Math.min(255, (unpackR(p) * invA + chR * a) | 0),
@@ -1722,7 +1610,7 @@ function applyTopCncChamfer(
 
     const idx3 = creaseRow * W + x;
     const p3 = out32[idx3] ?? 0;
-    const creaseMul = 1 - 0.14 * cornerFade;
+    const creaseMul = 1 - 0.11 * cornerFade;
     out32[idx3] = packRgba32(
       (unpackR(p3) * creaseMul) | 0,
       (unpackG(p3) * creaseMul) | 0,
@@ -1732,14 +1620,22 @@ function applyTopCncChamfer(
   }
 }
 
-function buildVerticalProfile(H: number, isMacro: boolean): Float32Array {
-  const geomNy = ensureColBuf(H);
+function buildVerticalProfiles(
+  H: number,
+  isMacro: boolean,
+  vertRollAmp: number,
+): { geomNy: Float32Array; vertRoll: Float32Array } {
+  const geomNy = ensureBuf("geomNy", H);
+  const vertRoll = ensureBuf("vertRoll", H);
   const invH = 1 / Math.max(1, H - 1);
+  const rollScale = isMacro ? vertRollAmp * 0.45 : vertRollAmp;
   for (let y = 0; y < H; y++) {
     const v = y * invH;
-    geomNy[y] = isMacro ? (0.5 - v) * 0.12 : (0.45 - v) * 0.15;
+    geomNy[y] = isMacro ? (0.48 - v) * 0.1 : (0.42 - v) * 0.14;
+    const dome = Math.cos((v - 0.28) * Math.PI * 0.92) - 0.62;
+    vertRoll[y] = dome * rollScale;
   }
-  return geomNy;
+  return { geomNy, vertRoll };
 }
 
 function computePhysicalTiltShear(tiltDeg: number, W: number, H: number, uSpan: number): number {
@@ -1748,25 +1644,78 @@ function computePhysicalTiltShear(tiltDeg: number, W: number, H: number, uSpan: 
 }
 
 function computeMacroWindow(rig: StudioLightRig): { uOffset: number; uSpan: number } {
-  const uSpan = 0.34;
-  const uOffset = Math.max(0.01, Math.min(1 - uSpan - 0.01, rig.x0 - 0.19));
+  const uSpan = 0.44;
+  const uOffset = Math.max(0.01, Math.min(1 - uSpan - 0.01, rig.x0 - 0.22));
   return { uOffset, uSpan };
 }
 
-// ── 3-Octave Finite-Length Heightfield + Physical Ridge/Valley Pairs ────────
+// ── Fast 2-Pass Half-Res Glass-Bead Micro-Cloud ─────────────────────────────
 
-function stampDiscreteScratches(
-  HField: Float32Array,
+function synthesizeBeadCloudHalfRes(
   W: number,
   H: number,
-  count: number,
-  minLen: number,
-  maxLen: number,
-  baseAmp: number,
-  valleyRatio: number,
-  srSeed: number,
-): void {
-  let sr = srSeed | 1;
+  seed: number,
+): { buf: Float32Array; hw: number } {
+  const hw = (W >> 1) + 2;
+  const hh = (H >> 1) + 2;
+  const buf = ensureBuf("beadHalf", hw * hh);
+  const tmp = ensureBuf("beadTmp", hw);
+
+  let s = splitmix32(seed ^ 0x3c6ef372) | 1;
+  for (let y = 0; y < hh; y++) {
+    const row = y * hw;
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    let p0 = (s >> 16) * 3.0517578125e-5;
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    let p1 = (s >> 16) * 3.0517578125e-5;
+    tmp[0] = p0;
+    for (let x = 1; x < hw - 1; x++) {
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      const p2 = (s >> 16) * 3.0517578125e-5;
+      tmp[x] = 0.25 * p0 + 0.5 * p1 + 0.25 * p2;
+      p0 = p1;
+      p1 = p2;
+    }
+    tmp[hw - 1] = p1;
+
+    if (y === 0) {
+      for (let x = 0; x < hw; x++) buf[x] = tmp[x] ?? 0;
+    } else {
+      const prev = (y - 1) * hw;
+      for (let x = 0; x < hw; x++) {
+        buf[row + x] = 0.64 * (tmp[x] ?? 0) + 0.36 * (buf[prev + x] ?? 0);
+      }
+    }
+  }
+  return { buf, hw };
+}
+
+// ── Sparse Row-Indexed Whisper Satin Wisps ──────────────────────────────────
+
+function buildWispBuckets(
+  W: number,
+  H: number,
+  seed: number,
+  wispCount: number,
+  wispAmp: number,
+  grainScale: number,
+): (number[] | undefined)[] {
+  const areaScale = (W * H) / (2360 * 80);
+  const count = Math.max(
+    18,
+    Math.round((wispCount * areaScale) / Math.max(0.55, grainScale * 0.85)),
+  );
+  const minLen = 28 * grainScale;
+  const maxLen = 120 * grainScale;
+  const rows: (number[] | undefined)[] = new Array<number[] | undefined>(H);
+  let sr = splitmix32(seed ^ 0x517cc1b7) | 1;
+
   for (let i = 0; i < count; i++) {
     sr ^= sr << 13;
     sr ^= sr >>> 17;
@@ -1788,1071 +1737,361 @@ function stampDiscreteScratches(
     const sy = 1 + ((uY * Math.max(1, H - 3)) | 0);
     const len = (minLen + uL * (maxLen - minLen)) | 0;
     const sx0 = (uX * (W + len) - len * 0.5) | 0;
-    const polarity = (sr & 3) !== 0 ? 1 : -0.78;
-    const amp = (0.45 + 0.85 * uA) * baseAmp * polarity;
+    const polarity = (sr & 1) === 0 ? 1 : -0.82;
+    const amp = (0.4 + 0.75 * uA) * wispAmp * polarity;
+
+    let topBucket = rows[sy];
+    if (!topBucket) {
+      topBucket = [];
+      rows[sy] = topBucket;
+    }
+    topBucket.push(sx0, len, amp);
+
+    if (sy + 1 < H) {
+      let botBucket = rows[sy + 1];
+      if (!botBucket) {
+        botBucket = [];
+        rows[sy + 1] = botBucket;
+      }
+      botBucket.push(sx0, len, -0.3 * amp);
+    }
+  }
+  return rows;
+}
+
+function stampWispRow(buf: Float32Array, W: number, bucket: readonly number[]): void {
+  buf.fill(0, 0, W);
+  for (let k = 0; k < bucket.length; k += 3) {
+    const sx0 = bucket[k] ?? 0;
+    const len = bucket[k + 1] ?? 1;
+    const amp = bucket[k + 2] ?? 0;
     const invLen = 1 / Math.max(1, len);
-    const rowTop = sy * W;
-    const rowBot = (sy + 1) * W;
     const xStart = Math.max(sx0, 0);
     const xEnd = Math.min(sx0 + len, W);
-
     for (let x = xStart; x < xEnd; x++) {
       const t = (x - sx0) * invLen;
       let env = 1;
-      if (t < 0.2) {
-        const q = t * 5;
+      if (t < 0.28) {
+        const q = t * 3.5714285;
         env = q * q * (3 - 2 * q);
-      } else if (t > 0.8) {
-        const q = (1 - t) * 5;
+      } else if (t > 0.72) {
+        const q = (1 - t) * 3.5714285;
         env = q * q * (3 - 2 * q);
       }
-      const dMid = t - 0.5;
-      const v = amp * env * (0.94 - 0.22 * dMid * dMid);
-      HField[rowTop + x] = (HField[rowTop + x] ?? 0) + v;
-      HField[rowBot + x] = (HField[rowBot + x] ?? 0) - valleyRatio * v;
+      buf[x] = (buf[x] ?? 0) + amp * env;
     }
   }
 }
 
-function synthesizeLinearHeightfield(
+// ── Coarse Organic Micro-Roughness / Burnish Patina Grid ────────────────────
+
+function buildCoarseCloud(
   W: number,
   H: number,
+  step: number,
+  fx1: number,
+  fy1: number,
+  fx2: number,
+  fy2: number,
   seed: number,
-  cfg: MetalGrainConfig,
   grainScale: number,
-): Float32Array {
-  const HField = ensureHField(W * H);
-  const prevMed = ensureRowBuf(W);
+): { grid: Float32Array; cw: number } {
+  const cw = Math.ceil(W / step) + 2;
+  const ch = Math.ceil(H / step) + 2;
+  const grid = ensureBuf("coarseCloud", cw * ch);
+  const s1 = splitmix32(seed ^ 0x51a72213);
+  const s2 = splitmix32(seed ^ 0xa3c59ac3);
+  const invG = 1 / Math.max(0.5, grainScale);
 
-  const lFine = Math.max(8, (cfg.lFine ?? 64) * grainScale);
-  const lMed = Math.max(24, (cfg.lMed ?? 210) * grainScale);
+  for (let cy = 0; cy < ch; cy++) {
+    const wy = cy * step * invG;
+    const row = cy * cw;
+    for (let cx = 0; cx < cw; cx++) {
+      const wx = cx * step * invG;
+      const n1 = valueNoise2D(wx * fx1, wy * fy1, s1);
+      const n2 = valueNoise2D(wx * fx2 + 11.3, wy * fy2 + 4.7, s2);
+      grid[row + cx] = n1 * 0.65 + n2 * 0.35;
+    }
+  }
+  return { grid, cw };
+}
+
+// ── Processes 1, 2 & 3: Fused Single-Pass Velvet / Liquid / Patina ──────────
+
+function renderFusedSatinProcess(
+  out32: Uint32Array,
+  W: number,
+  H: number,
+  config: MetalFinishConfig,
+  palette: ResolvedPalette,
+  seed: number,
+  isMacro: boolean,
+  grainScale: number,
+  showChamfer: boolean,
+  alphaByte: number,
+  lut32: Uint32Array,
+  mode: 0 | 1 | 2,
+): void {
+  const cfg = config.grain;
+  const prevH = ensureBuf("prevH", W);
+  const beadLine = ensureBuf("beadLine", (W >> 1) + 2);
+  const { buf: beadBuf, hw: beadW } = synthesizeBeadCloudHalfRes(W, H, seed);
+
+  const isPatina = mode === 2;
+  const useWisps = mode === 0 && (cfg.wispCount ?? 0) > 0;
+  const wispBuckets = useWisps
+    ? buildWispBuckets(W, H, seed, cfg.wispCount ?? 0, cfg.wispAmp ?? 0.36, grainScale)
+    : null;
+  const wispCur = useWisps ? ensureBuf("wispRowCur", W) : null;
+
+  const cloudStep = isPatina ? 8 : 16;
+  const cloudShift = isPatina ? 3 : 4;
+  const cloudMask = cloudStep - 1;
+  const cloudInv = 1 / cloudStep;
+  const cloud = isPatina
+    ? buildCoarseCloud(
+        W,
+        H,
+        8,
+        cfg.patinaFx1 ?? 0.0038,
+        cfg.patinaFy1 ?? 0.035,
+        0.012,
+        0.062,
+        seed,
+        grainScale,
+      )
+    : buildCoarseCloud(W, H, 16, 0.0042, 0.018, 0.011, 0.042, seed, grainScale);
+  const { geomNy, vertRoll } = buildVerticalProfiles(H, isMacro, cfg.vertRollAmp ?? 0.085);
+
+  const lFine = Math.max(8, (cfg.lFine ?? 44) * grainScale);
+  const lMed = Math.max(24, (cfg.lMed ?? 135) * grainScale);
   const aFine = Math.exp(-1 / lFine);
   const gFine = Math.sqrt(3 * (1 - aFine * aFine));
   const aMed = Math.exp(-1 / lMed);
   const gMed = Math.sqrt(3 * (1 - aMed * aMed));
-  const wFine = cfg.wFine ?? 0.74;
-  const wMed = cfg.wMed ?? 0.26;
-
-  prevMed.fill(0, 0, W);
-
-  for (let y = 0; y < H; y++) {
-    let s = splitmix32(seed ^ Math.imul(y + 1, 2654435761)) | 1;
-    let ef = 0;
-    let em = 0;
-
-    for (let k = 0; k < 28; k++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
-      em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
-    }
-
-    const rowOff = y * W;
-    if (y === 0) {
-      for (let x = 0; x < W; x++) {
-        s ^= s << 13;
-        s ^= s >>> 17;
-        s ^= s << 5;
-        ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
-        em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
-        prevMed[x] = em;
-        HField[x] = ef * wFine + em * wMed;
-      }
-    } else {
-      for (let x = 0; x < W; x++) {
-        s ^= s << 13;
-        s ^= s >>> 17;
-        s ^= s << 5;
-        ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
-        em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
-        const mc = em * 0.8 + (prevMed[x] ?? 0) * 0.2;
-        prevMed[x] = mc;
-        HField[rowOff + x] = ef * wFine + mc * wMed;
-      }
-    }
-  }
-
-  const areaScale = (W * H) / (2360 * 80);
-  const densityScale = areaScale / Math.max(0.5, grainScale * 0.85);
-  const amp = cfg.scratchAmp ?? 1.0;
-
-  stampDiscreteScratches(
-    HField,
-    W,
-    H,
-    Math.max(24, Math.round((cfg.fineScratchCount ?? 270) * densityScale)),
-    35 * grainScale,
-    140 * grainScale,
-    amp * 0.6,
-    0.52,
-    splitmix32(seed ^ 0x517cc1b7),
-  );
-  stampDiscreteScratches(
-    HField,
-    W,
-    H,
-    Math.max(10, Math.round((cfg.medScratchCount ?? 85) * densityScale)),
-    160 * grainScale,
-    420 * grainScale,
-    amp * 0.74,
-    0.54,
-    splitmix32(seed ^ 0x9e3779b9),
-  );
-  stampDiscreteScratches(
-    HField,
-    W,
-    H,
-    Math.max(6, Math.round((cfg.deepScratchCount ?? 45) * densityScale)),
-    80 * grainScale,
-    260 * grainScale,
-    amp * 1.2,
-    0.6,
-    splitmix32(seed ^ 0x2545f491),
-  );
-
-  return HField;
-}
-
-// ── Process Renderers (Exact Round 7 Converged Math) ────────────────────────
-
-function renderLinearProcess(
-  out32: Uint32Array,
-  W: number,
-  H: number,
-  config: MetalFinishConfig,
-  palette: ResolvedPalette,
-  seed: number,
-  isMacro: boolean,
-  grainScale: number,
-  showChamfer: boolean,
-  alphaByte: number,
-  lut32: Uint32Array,
-): void {
-  const cfg = config.grain;
-  const HField = synthesizeLinearHeightfield(W, H, seed, cfg, grainScale);
-  const geomNy = buildVerticalProfile(H, isMacro);
+  const wFine = cfg.wFine ?? 0.68;
+  const wMed = cfg.wMed ?? 0.32;
+  const rowBlend = cfg.rowBlend ?? 0.36;
+  const rowKeep = 1 - rowBlend;
 
   const invW = 1 / Math.max(1, W - 1);
   const invH = 1 / Math.max(1, H - 1);
   const { light: rigLight, spec: rigSpec, rig } = getFinishRigLuts(config);
 
-  const normalY = cfg.normalY ?? 0.4;
-  const microContrast = cfg.microContrast ?? 0.35;
-  const glintGain = cfg.glintGain ?? 0.52;
-  const bodyStrength = cfg.bodyStrength ?? 0.034;
+  const normalY = cfg.normalY ?? 0.22;
+  const microContrast = cfg.microContrast ?? 0.22;
+  const glintGain = cfg.glintGain ?? 0.38;
+  const beadMatte = cfg.beadMatte ?? 0.052;
+  const facetCrisp = cfg.facetCrisp ?? 0.036;
+  const beadCloudWeight = cfg.beadCloudWeight ?? 0.046;
+  const sparkleWeight = cfg.sparkleWeight ?? 0.3;
+  const sparkleThresh = cfg.sparkleThresh ?? 0.77;
+  const sparkleInv = 1 / Math.max(0.05, 1 - sparkleThresh);
+  const cloudAmp = isPatina ? (cfg.patinaStrength ?? 0.11) : (cfg.cloudAmp ?? 0.024);
+  const edgeRubLift = isPatina ? (cfg.edgeRubLift ?? 0.1) : 0;
+  const bodyStrength = cfg.bodyStrength ?? 0.022;
   const macroFloor = cfg.macroFloor;
   const macroSpan = cfg.macroSpan;
 
   const { uOffset, uSpan } = isMacro ? computeMacroWindow(rig) : { uOffset: 0.0, uSpan: 1.0 };
   const tiltShear = computePhysicalTiltShear(rig.tiltDeg, W, H, uSpan);
-
-  let dith = splitmix32(seed ^ 0x9e3779b9) | 1;
-
-  for (let y = 0; y < H; y++) {
-    const rowOff = y * W;
-    const prevRowOff = y > 0 ? (y - 1) * W : 0;
-    const gNy = geomNy[y] ?? 0;
-    const shearOffset = tiltShear * (y * invH - 0.5);
-
-    for (let x = 0; x < W; x++) {
-      const idx = rowOff + x;
-      const hCurr = HField[idx] ?? 0;
-      const hPrevY = HField[prevRowOff + x] ?? 0;
-
-      const dHdy = (hCurr - hPrevY) * normalY;
-      const ny = gNy + dHdy;
-
-      const u = uOffset + x * invW * uSpan + shearOffset;
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      const cIdx = rIdx < 0 ? 0 : Math.min(rIdx, 511);
-      const studioL = rigLight[cIdx] ?? 0;
-      const specLobe = rigSpec[cIdx] ?? 0;
-
-      const macroL = macroFloor + macroSpan * studioL;
-      const absNy = ny < 0 ? -ny : ny;
-      const envY = (0.5 * ny) / (1 + absNy * 1.25);
-
-      const gDrive = dHdy * specLobe;
-      let glint = 0;
-      if (gDrive > 0.04) {
-        glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
-      }
-
-      const microDelta =
-        envY * microContrast * (0.45 + 0.65 * studioL) +
-        glint +
-        hCurr * bodyStrength * (0.5 + 0.58 * studioL);
-
-      dith ^= dith << 13;
-      dith ^= dith >>> 17;
-      dith ^= dith << 5;
-      const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-      const L = softCompressL(macroL + microDelta + ditherVal);
-      out32[idx] = lut32[(L * 511) | 0] ?? 0;
-    }
-  }
-
-  if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (u) => {
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      return rigLight[rIdx < 0 ? 0 : Math.min(rIdx, 511)] ?? 0;
-    });
-  }
-}
-
-function renderBeadHairlineProcess(
-  out32: Uint32Array,
-  W: number,
-  H: number,
-  config: MetalFinishConfig,
-  palette: ResolvedPalette,
-  seed: number,
-  isMacro: boolean,
-  grainScale: number,
-  showChamfer: boolean,
-  alphaByte: number,
-  lut32: Uint32Array,
-): void {
-  const cfg = config.grain;
-  const HField = synthesizeLinearHeightfield(W, H, seed, cfg, grainScale);
-  const geomNy = buildVerticalProfile(H, isMacro);
-
-  const invW = 1 / Math.max(1, W - 1);
-  const invH = 1 / Math.max(1, H - 1);
-  const { light: rigLight, spec: rigSpec, rig } = getFinishRigLuts(config);
-
-  const normalY = cfg.normalY ?? 0.4;
-  const microContrast = cfg.microContrast ?? 0.35;
-  const glintGain = cfg.glintGain ?? 0.54;
-  const shimmerWeight = cfg.shimmerWeight ?? 0.28;
-  const shimmerCrisp = Boolean(cfg.shimmerCrisp);
-  const bodyStrength = cfg.bodyStrength ?? 0.032;
-  const macroFloor = cfg.macroFloor;
-  const macroSpan = cfg.macroSpan;
-
-  const { uOffset, uSpan } = isMacro ? computeMacroWindow(rig) : { uOffset: 0.0, uSpan: 1.0 };
-  const tiltShear = computePhysicalTiltShear(rig.tiltDeg, W, H, uSpan);
+  const uStep = invW * uSpan * 393.0769;
   const shSeed = splitmix32(seed ^ 0x7f4a7c15);
 
-  let dith = splitmix32(seed ^ 0x6c8e9cf5) | 1;
+  const cw = cloud.cw;
+  const cGrid = cloud.grid;
+  const halfLen = (W >> 1) + 1;
 
   for (let y = 0; y < H; y++) {
     const rowOff = y * W;
-    const prevRowOff = y > 0 ? (y - 1) * W : 0;
     const gNy = geomNy[y] ?? 0;
-    const shearOffset = tiltShear * (y * invH - 0.5);
+    const vRoll = vertRoll[y] ?? 0;
+    const v = y * invH;
+    const shearOffset = tiltShear * (v - 0.5);
+    const rBase = (uOffset + shearOffset + 0.15) * 393.0769;
     const yHash = Math.imul(y + 13, 668265263) ^ shSeed;
 
-    for (let x = 0; x < W; x++) {
-      const idx = rowOff + x;
-      const hCurr = HField[idx] ?? 0;
-      const hPrevY = HField[prevRowOff + x] ?? 0;
-      const dHdy = (hCurr - hPrevY) * normalY;
-      const ny = gNy + dHdy;
+    const rubEdge =
+      edgeRubLift > 0
+        ? (Math.exp(-v * 6.5) * 0.78 + Math.exp(-(1 - v) * 8.5) * 0.36) * edgeRubLift
+        : 0;
+    const rowLift = vRoll + rubEdge;
 
-      const u = uOffset + x * invW * uSpan + shearOffset;
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      const cIdx = rIdx < 0 ? 0 : Math.min(rIdx, 511);
-      const studioL = rigLight[cIdx] ?? 0;
-      const specLobe = rigSpec[cIdx] ?? 0;
-
-      const macroL = macroFloor + macroSpan * studioL;
-      const absNy = ny < 0 ? -ny : ny;
-      const envY = (0.5 * ny) / (1 + absNy * 1.25);
-
-      const gDrive = dHdy * specLobe;
-      let glint = 0;
-      if (gDrive > 0.04) {
-        glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
+    const by0 = y >> 1;
+    const bRow0 = by0 * beadW;
+    if ((y & 1) === 0) {
+      for (let bx = 0; bx <= halfLen; bx++) beadLine[bx] = beadBuf[bRow0 + bx] ?? 0;
+    } else {
+      const bRow1 = (by0 + 1) * beadW;
+      for (let bx = 0; bx <= halfLen; bx++) {
+        beadLine[bx] = 0.5 * ((beadBuf[bRow0 + bx] ?? 0) + (beadBuf[bRow1 + bx] ?? 0));
       }
-
-      let shimmer = 0;
-      if (specLobe > 0.22) {
-        let h = (Math.imul(x, 374761393) + yHash) | 0;
-        h = Math.imul(h ^ (h >>> 13), 1274126177);
-        const f = ((h ^ (h >>> 16)) >>> 0) * 2.3283064365386963e-10;
-        if (shimmerCrisp) {
-          const spark = f > 0.7 ? (f - 0.7) * 3.333 : 0;
-          shimmer = ((f - 0.5) * 0.16 + spark * spark * 0.5) * shimmerWeight * specLobe * specLobe;
-        } else {
-          const spark = f > 0.75 ? (f - 0.75) * 4.0 : 0;
-          shimmer = ((f - 0.5) * 0.14 + spark * spark * 0.4) * shimmerWeight * specLobe * specLobe;
-        }
-      }
-
-      const microDelta =
-        envY * microContrast * (0.45 + 0.65 * studioL) +
-        glint +
-        shimmer +
-        hCurr * bodyStrength * (0.5 + 0.58 * studioL);
-
-      dith ^= dith << 13;
-      dith ^= dith >>> 17;
-      dith ^= dith << 5;
-      const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-      const L = softCompressL(macroL + microDelta + ditherVal);
-      out32[idx] = lut32[(L * 511) | 0] ?? 0;
     }
-  }
 
-  if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (u) => {
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      return rigLight[rIdx < 0 ? 0 : Math.min(rIdx, 511)] ?? 0;
-    });
-  }
-}
+    const wBucket = wispBuckets ? wispBuckets[y] : undefined;
+    if (wBucket && wispCur) stampWispRow(wispCur, W, wBucket);
+    const hasWisp = wBucket !== undefined && wispCur !== null;
 
-function renderCrossBrushedProcess(
-  out32: Uint32Array,
-  W: number,
-  H: number,
-  config: MetalFinishConfig,
-  palette: ResolvedPalette,
-  seed: number,
-  isMacro: boolean,
-  grainScale: number,
-  showChamfer: boolean,
-  alphaByte: number,
-  lut32: Uint32Array,
-): void {
-  const cfg = config.grain;
-  const HField = synthesizeLinearHeightfield(W, H, seed, cfg, grainScale);
-  const geomNy = buildVerticalProfile(H, isMacro);
-
-  // Sparse needle-thin ±10° metallic lapping hairlines strictly specular-gated inside catchlights
-  const lapMask = ensureDiagField(W * H);
-  lapMask.fill(0, 0, W * H);
-
-  const areaScale = (W * H) / (2360 * 80);
-  const lapCount = Math.max(
-    18,
-    Math.round(((cfg.lapCount ?? 115) * areaScale) / Math.max(0.55, grainScale)),
-  );
-  let sr = splitmix32(seed ^ 0x94d049bb) | 1;
-
-  for (let i = 0; i < lapCount; i++) {
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uX = (sr >>> 0) * 2.3283064365386963e-10;
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uY = (sr >>> 0) * 2.3283064365386963e-10;
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uL = (sr >>> 0) * 2.3283064365386963e-10;
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uA = (sr >>> 0) * 2.3283064365386963e-10;
-
-    const len = ((22 + uL * 50) * grainScale) | 0;
-    const x0 = (uX * W) | 0;
-    const y0 = uY * H;
-    const slope = (sr & 1) === 0 ? 0.1763 : -0.1763;
-    const amp = 0.42 + 0.68 * uA;
-    const invLen = 1 / Math.max(1, len);
-
-    for (let dx = 0; dx < len; dx++) {
-      const px = x0 + dx;
-      if (px < 0 || px >= W) continue;
-      const py = Math.round(y0 + dx * slope);
-      if (py < 0 || py >= H) continue;
-      const t = dx * invLen;
-      let env = 1;
-      if (t < 0.25) {
-        const q = t * 4;
-        env = q * q * (3 - 2 * q);
-      } else if (t > 0.75) {
-        const q = (1 - t) * 4;
-        env = q * q * (3 - 2 * q);
-      }
-      const v = amp * env;
-      const pIdx = py * W + px;
-      if (v > (lapMask[pIdx] ?? 0)) lapMask[pIdx] = v;
-    }
-  }
-
-  const invW = 1 / Math.max(1, W - 1);
-  const invH = 1 / Math.max(1, H - 1);
-  const { light: rigLight, spec: rigSpec, rig } = getFinishRigLuts(config);
-
-  const normalY = cfg.normalY ?? 0.44;
-  const microContrast = cfg.microContrast ?? 0.39;
-  const glintGain = cfg.glintGain ?? 0.68;
-  const lapGain = cfg.lapGain ?? 0.38;
-  const bodyStrength = cfg.bodyStrength ?? 0.032;
-  const macroFloor = cfg.macroFloor;
-  const macroSpan = cfg.macroSpan;
-
-  const { uOffset, uSpan } = isMacro ? computeMacroWindow(rig) : { uOffset: 0.0, uSpan: 1.0 };
-  const tiltShear = computePhysicalTiltShear(rig.tiltDeg, W, H, uSpan);
-
-  let dith = splitmix32(seed ^ 0x1b873593) | 1;
-
-  for (let y = 0; y < H; y++) {
-    const rowOff = y * W;
-    const prevRowOff = y > 0 ? (y - 1) * W : 0;
-    const gNy = geomNy[y] ?? 0;
-    const shearOffset = tiltShear * (y * invH - 0.5);
-
-    for (let x = 0; x < W; x++) {
-      const idx = rowOff + x;
-      const hCurr = HField[idx] ?? 0;
-      const hPrevY = HField[prevRowOff + x] ?? 0;
-      const dHdy = (hCurr - hPrevY) * normalY;
-      const ny = gNy + dHdy;
-
-      const u = uOffset + x * invW * uSpan + shearOffset;
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      const cIdx = rIdx < 0 ? 0 : Math.min(rIdx, 511);
-      const studioL = rigLight[cIdx] ?? 0;
-      const specLobe = rigSpec[cIdx] ?? 0;
-
-      const macroL = macroFloor + macroSpan * studioL;
-      const absNy = ny < 0 ? -ny : ny;
-      const envY = (0.5 * ny) / (1 + absNy * 1.25);
-
-      const gDrive = dHdy * specLobe;
-      let glint = 0;
-      if (gDrive > 0.04) {
-        glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
-      }
-
-      const lap = lapMask[idx] ?? 0;
-      const lapGlint =
-        lap > 0 && specLobe > 0.36 ? lap * lapGain * specLobe * specLobe * specLobe * 0.42 : 0;
-
-      const microDelta =
-        envY * microContrast * (0.45 + 0.65 * studioL) +
-        glint +
-        lapGlint +
-        hCurr * bodyStrength * (0.5 + 0.58 * studioL);
-
-      dith ^= dith << 13;
-      dith ^= dith >>> 17;
-      dith ^= dith << 5;
-      const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-      const L = softCompressL(macroL + microDelta + ditherVal);
-      out32[idx] = lut32[(L * 511) | 0] ?? 0;
-    }
-  }
-
-  if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (u) => {
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      return rigLight[rIdx < 0 ? 0 : Math.min(rIdx, 511)] ?? 0;
-    });
-  }
-}
-
-let DAMASCUS_LUTS: DamascusLutPack | null = null;
-
-function getDamascusLuts(): DamascusLutPack {
-  if (DAMASCUS_LUTS) return DAMASCUS_LUTS;
-  const N = 1024;
-  const layer = new Float32Array(N);
-  const ridge = new Float32Array(N);
-
-  for (let i = 0; i < N; i++) {
-    const ph = (i / N) * Math.PI * 2;
-    const raw = 0.78 * Math.sin(ph) + 0.22 * Math.sin(2 * ph + 0.4);
-    layer[i] = Math.tanh(raw * 3.1);
-  }
-  for (let i = 0; i < N; i++) {
-    const prev = layer[(i - 3 + N) & (N - 1)] ?? 0;
-    const next = layer[(i + 3) & (N - 1)] ?? 0;
-    ridge[i] = Math.min(1, Math.abs(next - prev) * 1.15);
-  }
-  DAMASCUS_LUTS = { layer, ridge };
-  return DAMASCUS_LUTS;
-}
-
-function renderDamascusProcess(
-  out32: Uint32Array,
-  W: number,
-  H: number,
-  config: MetalFinishConfig,
-  palette: ResolvedPalette,
-  seed: number,
-  isMacro: boolean,
-  grainScale: number,
-  showChamfer: boolean,
-  alphaByte: number,
-  lut32: Uint32Array,
-): void {
-  const cfg = config.grain;
-  const HField = synthesizeLinearHeightfield(W, H, seed, cfg, grainScale);
-  const geomNy = buildVerticalProfile(H, isMacro);
-
-  const invW = 1 / Math.max(1, W - 1);
-  const invH = 1 / Math.max(1, H - 1);
-  const { light: rigLight, spec: rigSpec, rig } = getFinishRigLuts(config);
-  const { layer: strataLut, ridge: ridgeLut } = getDamascusLuts();
-
-  const STEP = 4;
-  const cw = Math.ceil(W / STEP) + 2;
-  const ch = Math.ceil(H / STEP) + 2;
-  const flowPhase = ensureCoarse(cw * ch);
-
-  const warpSeed1 = splitmix32(seed ^ 0x51a72213);
-  const warpSeed2 = splitmix32(seed ^ 0xa3c59ac3);
-
-  const fx1 = 0.0055 / grainScale;
-  const fy1 = 0.0195 / grainScale;
-  const fx2 = 0.013 / grainScale;
-  const fy2 = 0.042 / grainScale;
-  const baseFreqY = 0.44 / grainScale;
-  const baseFreqX = 0.032 / grainScale;
-
-  for (let cy = 0; cy < ch; cy++) {
-    const wy = cy * STEP;
-    const rowC = cy * cw;
-    for (let cx = 0; cx < cw; cx++) {
-      const wx = cx * STEP;
-      const n1 = valueNoise2D(wx * fx1, wy * fy1, warpSeed1);
-      const n2 = valueNoise2D(wx * fx2 + 13.7 + n1 * 0.9, wy * fy2 + 5.3 - n1 * 0.7, warpSeed2);
-      flowPhase[rowC + cx] = wy * baseFreqY + wx * baseFreqX + n1 * 8.2 + n2 * 2.4;
-    }
-  }
-
-  const normalY = cfg.normalY ?? 0.4;
-  const microContrast = cfg.microContrast ?? 0.34;
-  const glintGain = cfg.glintGain ?? 0.54;
-  const bodyStrength = cfg.bodyStrength ?? 0.028;
-  const strataContrast = cfg.strataContrast ?? 0.42;
-  const ridgeGlow = cfg.ridgeGlow ?? 0.28;
-  const macroFloor = cfg.macroFloor;
-  const macroSpan = cfg.macroSpan;
-
-  const { uOffset, uSpan } = isMacro ? computeMacroWindow(rig) : { uOffset: 0.0, uSpan: 1.0 };
-  const tiltShear = computePhysicalTiltShear(rig.tiltDeg, W, H, uSpan);
-
-  let dith = splitmix32(seed ^ 0x7a12b345) | 1;
-
-  for (let y = 0; y < H; y++) {
-    const rowOff = y * W;
-    const prevRowOff = y > 0 ? (y - 1) * W : 0;
-    const gNy = geomNy[y] ?? 0;
-    const shearOffset = tiltShear * (y * invH - 0.5);
-
-    const gy = y * 0.25;
-    const cy0 = gy | 0;
-    const fy = gy - cy0;
+    const cy0 = y >> cloudShift;
+    const cfy = (y & cloudMask) * cloudInv;
+    const cInvFy = 1 - cfy;
     const cRow0 = cy0 * cw;
     const cRow1 = (cy0 + 1) * cw;
 
+    let rPos = rBase;
+    let breathLeft = (cGrid[cRow0] ?? 0) * cInvFy + (cGrid[cRow1] ?? 0) * cfy;
+    let breathRight = (cGrid[cRow0 + 1] ?? 0) * cInvFy + (cGrid[cRow1 + 1] ?? 0) * cfy;
+    let breathStep = (breathRight - breathLeft) * cloudInv;
+    let macroBreath = breathLeft;
+
+    let s = splitmix32(seed ^ Math.imul(y + 1, 2654435761)) | 1;
+    let ef = 0;
+    let em = 0;
+    for (let k = 0; k < 10; k++) {
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
+      em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
+    }
+
+    const isFirstRow = y === 0;
+
     for (let x = 0; x < W; x++) {
-      const idx = rowOff + x;
-      const hCurr = HField[idx] ?? 0;
-      const hPrevY = HField[prevRowOff + x] ?? 0;
+      if ((x & cloudMask) === 0 && x > 0) {
+        const cx0 = x >> cloudShift;
+        breathLeft = breathRight;
+        breathRight = (cGrid[cRow0 + cx0 + 1] ?? 0) * cInvFy + (cGrid[cRow1 + cx0 + 1] ?? 0) * cfy;
+        breathStep = (breathRight - breathLeft) * cloudInv;
+        macroBreath = breathLeft;
+      }
+
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
+      em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
+
+      const rawH = ef * wFine + em * wMed + (hasWisp ? (wispCur[x] ?? 0) : 0);
+      const hPrevY = isFirstRow ? rawH : (prevH[x] ?? rawH);
+      const hCurr = isFirstRow ? rawH : rawH * rowKeep + hPrevY * rowBlend;
+      prevH[x] = hCurr;
+
       const dHdy = (hCurr - hPrevY) * normalY;
+      const ny = gNy + dHdy;
+      const absNy = ny < 0 ? -ny : ny;
+      const envY = absNy < 0.65 ? ny * (0.5 - 0.34 * absNy) : (0.5 * ny) / (1 + absNy * 1.3);
 
-      const gx = x * 0.25;
-      const cx0 = gx | 0;
-      const fx = gx - cx0;
-      const p00 = flowPhase[cRow0 + cx0] ?? 0;
-      const p10 = flowPhase[cRow0 + cx0 + 1] ?? 0;
-      const p01 = flowPhase[cRow1 + cx0] ?? 0;
-      const p11 = flowPhase[cRow1 + cx0 + 1] ?? 0;
-      const phase = (p00 + (p10 - p00) * fx) * (1 - fy) + (p01 + (p11 - p01) * fx) * fy;
-
-      const pIdx = ((phase * 162.97466) | 0) & 1023;
-      const strata = strataLut[pIdx] ?? 0;
-      const edgeRidge = ridgeLut[pIdx] ?? 0;
-
-      const u = uOffset + x * invW * uSpan + shearOffset;
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
+      const rIdx = rPos | 0;
       const cIdx = rIdx < 0 ? 0 : Math.min(rIdx, 511);
       const studioL = rigLight[cIdx] ?? 0;
       const specLobe = rigSpec[cIdx] ?? 0;
 
-      const alloyFactor = 0.5 + 0.5 * strata;
-      const macroL =
-        macroFloor +
-        macroSpan * studioL * (0.46 + 0.54 * alloyFactor) +
-        (alloyFactor - 0.48) * strataContrast * (0.42 + 0.62 * studioL);
-
-      const ny = gNy + dHdy;
-      const absNy = ny < 0 ? -ny : ny;
-      const envY = (0.5 * ny) / (1 + absNy * 1.25);
+      const lScale = 0.48 + 0.6 * studioL;
+      const macroL = macroFloor + macroSpan * studioL + (rowLift + macroBreath * cloudAmp) * lScale;
 
       const gDrive = dHdy * specLobe;
-      let glint = 0;
-      if (gDrive > 0.04) {
-        glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
+      const glint = gDrive > 0.04 ? gDrive * gDrive * gDrive * glintGain : 0;
+
+      let h = (Math.imul(x, 374761393) + yHash) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      const hu = (h ^ (h >>> 16)) >>> 0;
+      const f = hu * 2.3283064365386963e-10;
+      const fc = f - 0.5;
+
+      const matte = fc * (beadMatte * lScale + facetCrisp * specLobe);
+      let spark = 0;
+      if (f > sparkleThresh && specLobe > 0.24) {
+        const q = (f - sparkleThresh) * sparkleInv;
+        spark = q * q * 0.24 * sparkleWeight * specLobe * specLobe;
       }
 
-      const microDelta =
-        envY * microContrast * (0.48 + 0.62 * studioL) +
+      const bx = x >> 1;
+      const beadCloud =
+        (x & 1) === 0 ? (beadLine[bx] ?? 0) : 0.5 * ((beadLine[bx] ?? 0) + (beadLine[bx + 1] ?? 0));
+      const ditherVal = ((hu & 255) - ((hu >>> 8) & 255)) * 0.000014;
+
+      let L =
+        macroL +
+        envY * microContrast * lScale +
         glint +
-        edgeRidge * ridgeGlow * (0.34 + 0.78 * specLobe) +
-        hCurr * bodyStrength * (0.5 + 0.58 * studioL);
+        matte +
+        spark +
+        beadCloud * beadCloudWeight * lScale +
+        hCurr * bodyStrength * lScale +
+        ditherVal;
 
-      dith ^= dith << 13;
-      dith ^= dith >>> 17;
-      dith ^= dith << 5;
-      const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-      const L = softCompressL(macroL + microDelta + ditherVal);
-      out32[idx] = lut32[(L * 511) | 0] ?? 0;
-    }
-  }
-
-  if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (u) => {
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      return rigLight[rIdx < 0 ? 0 : Math.min(rIdx, 511)] ?? 0;
-    });
-  }
-}
-
-function renderGenevaStripesProcess(
-  out32: Uint32Array,
-  W: number,
-  H: number,
-  config: MetalFinishConfig,
-  palette: ResolvedPalette,
-  seed: number,
-  isMacro: boolean,
-  grainScale: number,
-  showChamfer: boolean,
-  alphaByte: number,
-  lut32: Uint32Array,
-): void {
-  const cfg = config.grain;
-  const invW = 1 / Math.max(1, W - 1);
-  const { light: rigLight, spec: rigSpec, rig } = getFinishRigLuts(config);
-
-  const stripeW = Math.max(
-    28,
-    Math.round((cfg.stripeWidthCss ?? 64) * (isMacro ? 1.38 : 2.0) * grainScale),
-  );
-  const invStripeW = 1 / stripeW;
-  const xPhaseShift = isMacro ? Math.round(stripeW * 0.28) : 0;
-  const numStripes = Math.ceil((W + xPhaseShift) / stripeW) + 2;
-
-  const ribBevelLut = new Float32Array(stripeW);
-  const ribEdgeLut = new Float32Array(stripeW);
-  const edgeRidge = cfg.edgeRidge ?? 0.3;
-
-  for (let lx = 0; lx < stripeW; lx++) {
-    const s = lx * invStripeW;
-    const valleyDip = Math.exp(-(((s - 0.14) / 0.2) ** 2)) * 0.3;
-    const sweep = s ** 0.92;
-    ribBevelLut[lx] = Math.max(0.03, Math.min(0.95, 0.12 + sweep * 0.85 - valleyDip));
-
-    if (lx === 0) ribEdgeLut[lx] = edgeRidge * 0.98;
-    else if (lx === 1) ribEdgeLut[lx] = edgeRidge * 0.58;
-    else if (lx === 2) ribEdgeLut[lx] = -0.11;
-    else if (lx === stripeW - 1) ribEdgeLut[lx] = -0.12;
-    else ribEdgeLut[lx] = 0;
-  }
-
-  const maxR = Math.ceil(Math.hypot(stripeW * 1.4, H + stripeW * 0.6)) + 16;
-  const wheelGrain = new Float32Array(numStripes * maxR);
-  const wheelDeriv = new Float32Array(numStripes * maxR);
-  const arcFreq = (isMacro ? 1.5 : 1.38) / Math.max(0.5, grainScale);
-
-  for (let k = 0; k < numStripes; k++) {
-    let sr = splitmix32(seed ^ Math.imul(k + 17, 2654435761)) | 1;
-    const base = k * maxR;
-    let prev = 0;
-    let sm = 0;
-    for (let r = 0; r < maxR; r++) {
-      sr ^= sr << 13;
-      sr ^= sr >>> 17;
-      sr ^= sr << 5;
-      const n1 = ((sr << 16) >> 16) * 3.0517578125e-5;
-      const n2 = (sr >> 16) * 3.0517578125e-5;
-      sm = 0.52 * sm + 0.48 * n2;
-      const g = n1 * 0.62 + sm * 0.44 + 0.22 * Math.sin(r * arcFreq + k * 1.7);
-      wheelGrain[base + r] = g;
-      wheelDeriv[base + r] = g - prev;
-      prev = g;
-    }
-  }
-
-  const arcContrast = cfg.arcContrast ?? 0.4;
-  const arcGlint = cfg.arcGlint ?? 0.46;
-  const bevelContrast = cfg.bevelContrast ?? 0.55;
-  const macroFloor = cfg.macroFloor;
-  const macroSpan = cfg.macroSpan;
-
-  const { uOffset, uSpan } = isMacro ? computeMacroWindow(rig) : { uOffset: 0.0, uSpan: 1.0 };
-  const wheelOffsetX = stripeW * 1.08;
-  const wheelOffsetY = -stripeW * 0.28;
-
-  let dith = splitmix32(seed ^ 0xc2b2ae35) | 1;
-
-  for (let y = 0; y < H; y++) {
-    const rowOff = y * W;
-    const dy = y - wheelOffsetY;
-    const dy2 = dy * dy;
-
-    for (let x = 0; x < W; x++) {
-      const xs = x + xPhaseShift;
-      const k = (xs * invStripeW) | 0;
-      const lx = xs - k * stripeW;
-
-      const bevel = ribBevelLut[lx] ?? 0;
-      const edgeStep = ribEdgeLut[lx] ?? 0;
-
-      const dx = lx - wheelOffsetX;
-      const r = Math.sqrt(dx * dx + dy2);
-      const r0 = r | 0;
-      const rIdx = Math.min(r0, maxR - 2);
-      const rf = r - rIdx;
-      const base = k * maxR + rIdx;
-
-      const wg0 = wheelGrain[base] ?? 0;
-      const wg1 = wheelGrain[base + 1] ?? 0;
-      const wd0 = wheelDeriv[base] ?? 0;
-      const wd1 = wheelDeriv[base + 1] ?? 0;
-      const gVal = wg0 + (wg1 - wg0) * rf;
-      const dVal = wd0 + (wd1 - wd0) * rf;
-
-      const u = uOffset + x * invW * uSpan;
-      const rigIdx = ((u + 0.15) * 393.0769) | 0;
-      const cIdx = rigIdx < 0 ? 0 : Math.min(rigIdx, 511);
-      const studioL = rigLight[cIdx] ?? 0;
-      const specLobe = rigSpec[cIdx] ?? 0;
-
-      const rawRib = Math.max(
-        0,
-        studioL * (0.5 + 0.56 * bevel) + (bevel - 0.5) * bevelContrast * (0.45 + 0.55 * studioL),
-      );
-      const pRib = rawRib * Math.sqrt(rawRib);
-      const filmicRib = Math.min(1.0, (pRib / (pRib + 0.26)) * 1.2);
-      const macroL = macroFloor + macroSpan * filmicRib;
-
-      const localSpec = (0.45 + 0.65 * bevel) * (0.45 + 0.7 * specLobe);
-      const arcMod = (dVal * 0.58 + gVal * 0.24) * arcContrast * (0.5 + 0.65 * studioL);
-      const gDrive = dVal * localSpec;
-      const glint = gDrive > 0.04 ? gDrive * gDrive * arcGlint : 0;
-
-      const edgeMod = edgeStep > 0 ? edgeStep * (0.55 + 0.75 * studioL) : edgeStep;
-
-      dith ^= dith << 13;
-      dith ^= dith >>> 17;
-      dith ^= dith << 5;
-      const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-      const L = softCompressL(macroL + edgeMod + arcMod + glint + ditherVal);
-      out32[rowOff + x] = lut32[(L * 511) | 0] ?? 0;
-    }
-  }
-
-  if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (u) => {
-      const rIdx = ((u + 0.15) * 393.0769) | 0;
-      return rigLight[rIdx < 0 ? 0 : Math.min(rIdx, 511)] ?? 0;
-    });
-  }
-}
-
-function renderDiagonalBrushProcess(
-  out32: Uint32Array,
-  W: number,
-  H: number,
-  config: MetalFinishConfig,
-  palette: ResolvedPalette,
-  seed: number,
-  isMacro: boolean,
-  grainScale: number,
-  showChamfer: boolean,
-  alphaByte: number,
-  lut32: Uint32Array,
-): void {
-  const cfg = config.grain;
-  const geomNy = buildVerticalProfile(H, isMacro);
-
-  const invW = 1 / Math.max(1, W - 1);
-  const invH = 1 / Math.max(1, H - 1);
-  const { light: rigLight, spec: rigSpec, rig } = getFinishRigLuts(config);
-
-  const rad = ((cfg.angleDeg ?? 24) * Math.PI) / 180;
-  const cosA = Math.cos(rad);
-  const sinA = Math.sin(rad);
-
-  const vMin = Math.floor(-W * sinA) - 3;
-  const vMax = Math.ceil(H * cosA) + 3;
-  const numVRows = vMax - vMin + 1;
-
-  const rowUStart = new Int32Array(numVRows);
-  const rowULen = new Int32Array(numVRows);
-  const rowOffset = new Int32Array(numVRows);
-
-  let totalCells = 0;
-  for (let ri = 0; ri < numVRows; ri++) {
-    const vp = vMin + ri;
-    const xLow = Math.max(0, Math.floor(-vp / sinA) - 4);
-    const xHigh = Math.min(W, Math.ceil((H * cosA - vp) / sinA) + 4);
-    if (xHigh < xLow) {
-      rowUStart[ri] = 0;
-      rowULen[ri] = 4;
-      rowOffset[ri] = totalCells;
-      totalCells += 4;
-      continue;
-    }
-    const yAtLow = Math.max(0, Math.min(H, (xLow * sinA + vp) / cosA));
-    const yAtHigh = Math.max(0, Math.min(H, (xHigh * sinA + vp) / cosA));
-    const u0 = Math.floor(Math.min(xLow * cosA + yAtLow * sinA, xHigh * cosA + yAtHigh * sinA)) - 6;
-    const u1 = Math.ceil(Math.max(xLow * cosA + yAtLow * sinA, xHigh * cosA + yAtHigh * sinA)) + 6;
-    const len = Math.max(8, u1 - u0 + 1);
-    rowUStart[ri] = u0;
-    rowULen[ri] = len;
-    rowOffset[ri] = totalCells;
-    totalCells += len;
-  }
-
-  const diagH = ensureDiagField(totalCells);
-  const lFine = Math.max(8, (cfg.lFine ?? 60) * grainScale);
-  const lMed = Math.max(24, (cfg.lMed ?? 195) * grainScale);
-  const aFine = Math.exp(-1 / lFine);
-  const gFine = Math.sqrt(3 * (1 - aFine * aFine));
-  const aMed = Math.exp(-1 / lMed);
-  const gMed = Math.sqrt(3 * (1 - aMed * aMed));
-  const wFine = cfg.wFine ?? 0.76;
-  const wMed = cfg.wMed ?? 0.24;
-
-  for (let ri = 0; ri < numVRows; ri++) {
-    const len = rowULen[ri] ?? 0;
-    const off = rowOffset[ri] ?? 0;
-    let s = splitmix32(seed ^ Math.imul(ri + 131, 2654435761)) | 1;
-    let ef = 0;
-    let em = 0;
-    for (let k = 0; k < 18; k++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
-      em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
-    }
-    for (let j = 0; j < len; j++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      ef = aFine * ef + gFine * (((s << 16) >> 16) * 3.0517578125e-5);
-      em = aMed * em + gMed * ((s >> 16) * 3.0517578125e-5);
-      diagH[off + j] = ef * wFine + em * wMed;
-    }
-  }
-
-  const areaScale = (W * H) / (2360 * 80);
-  const count = Math.max(
-    36,
-    Math.round(
-      (((cfg.fineScratchCount ?? 255) + (cfg.medScratchCount ?? 78)) * areaScale) /
-        Math.max(0.5, grainScale * 0.85),
-    ),
-  );
-  const minLen = 30 * grainScale;
-  const maxLen = 195 * grainScale;
-  const scratchAmp = cfg.scratchAmp ?? 1.28;
-  let sr = splitmix32(seed ^ 0x4cf5ad43) | 1;
-
-  for (let i = 0; i < count; i++) {
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uR = (sr >>> 0) * 2.3283064365386963e-10;
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uL = (sr >>> 0) * 2.3283064365386963e-10;
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uP = (sr >>> 0) * 2.3283064365386963e-10;
-    sr ^= sr << 13;
-    sr ^= sr >>> 17;
-    sr ^= sr << 5;
-    const uA = (sr >>> 0) * 2.3283064365386963e-10;
-
-    const ri = 1 + ((uR * Math.max(1, numVRows - 3)) | 0);
-    const lenTop = rowULen[ri] ?? 0;
-    const lenBot = rowULen[ri + 1] ?? 0;
-    if (lenTop < 10 || lenBot < 10) continue;
-
-    const sLen = (minLen + uL * (maxLen - minLen)) | 0;
-    const uTopStart = rowUStart[ri] ?? 0;
-    const offTop = rowOffset[ri] ?? 0;
-    const uBotStart = rowUStart[ri + 1] ?? 0;
-    const offBot = rowOffset[ri + 1] ?? 0;
-
-    const uPick = uTopStart + ((uP * (lenTop + sLen) - sLen * 0.5) | 0);
-    const polarity = (sr & 3) !== 0 ? 1 : -0.78;
-    const amp = (0.45 + 0.85 * uA) * scratchAmp * polarity;
-    const invSLen = 1 / Math.max(1, sLen);
-
-    const uAStart = Math.max(uTopStart, uPick);
-    const uBEnd = Math.min(uTopStart + lenTop, uPick + sLen);
-    for (let u = uAStart; u < uBEnd; u++) {
-      const t = (u - uPick) * invSLen;
-      let env = 1;
-      if (t < 0.2) {
-        const q = t * 5;
-        env = q * q * (3 - 2 * q);
-      } else if (t > 0.8) {
-        const q = (1 - t) * 5;
-        env = q * q * (3 - 2 * q);
+      if (L > 0.88) {
+        const e = L - 0.88;
+        L = 0.88 + 0.12 * (e / (e + 0.14));
+      } else if (L < 0.025) {
+        const e = 0.025 - L;
+        L = 0.025 - 0.025 * (e / (e + 0.045));
       }
-      const vVal = amp * env;
-      const topPos = offTop + (u - uTopStart);
-      diagH[topPos] = (diagH[topPos] ?? 0) + vVal;
-      const jBot = u - uBotStart;
-      if (jBot >= 0 && jBot < lenBot) {
-        const botPos = offBot + jBot;
-        diagH[botPos] = (diagH[botPos] ?? 0) - 0.56 * vVal;
-      }
-    }
-  }
-
-  const normalY = cfg.normalY ?? 0.49;
-  const microContrast = cfg.microContrast ?? 0.41;
-  const glintGain = cfg.glintGain ?? 0.52;
-  const bodyStrength = cfg.bodyStrength ?? 0.04;
-  const macroFloor = cfg.macroFloor;
-  const macroSpan = cfg.macroSpan;
-
-  const { uOffset, uSpan } = isMacro ? computeMacroWindow(rig) : { uOffset: 0.0, uSpan: 1.0 };
-  const lobeTilt = computePhysicalTiltShear(cfg.angleDeg ?? 24.0, W, H, uSpan);
-
-  let dith = splitmix32(seed ^ 0x2f6e2b1) | 1;
-
-  for (let y = 0; y < H; y++) {
-    const rowOff = y * W;
-    const gNy = geomNy[y] ?? 0;
-    const ySin = y * sinA;
-    const yCos = y * cosA;
-    const tiltShift = (y * invH - 0.5) * lobeTilt;
-
-    let up = ySin + 0.5;
-    let vp = yCos - vMin;
-
-    for (let x = 0; x < W; x++) {
-      const r0 = vp | 0;
-      const rf = vp - r0;
-      const r1 = r0 + 1;
-
-      const h0 = diagH[(rowOffset[r0] ?? 0) + ((up - (rowUStart[r0] ?? 0)) | 0)] ?? 0;
-      const h1 = diagH[(rowOffset[r1] ?? 0) + ((up - (rowUStart[r1] ?? 0)) | 0)] ?? 0;
-
-      const hCurr = h0 + (h1 - h0) * rf;
-      const dHdv = (h1 - h0) * normalY;
-      const ny = gNy + dHdv;
-
-      const u = uOffset + x * invW * uSpan + tiltShift;
-      const rigIdx = ((u + 0.15) * 393.0769) | 0;
-      const cIdx = rigIdx < 0 ? 0 : Math.min(rigIdx, 511);
-      const studioL = rigLight[cIdx] ?? 0;
-      const specLobe = rigSpec[cIdx] ?? 0;
-
-      const macroL = macroFloor + macroSpan * studioL;
-      const absNy = ny < 0 ? -ny : ny;
-      const envY = (0.5 * ny) / (1 + absNy * 1.25);
-
-      const gDrive = dHdv * specLobe;
-      let glint = 0;
-      if (gDrive > 0.04) {
-        glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
-      }
-
-      const microDelta =
-        envY * microContrast * (0.48 + 0.62 * studioL) +
-        glint +
-        hCurr * bodyStrength * (0.5 + 0.58 * studioL);
-
-      dith ^= dith << 13;
-      dith ^= dith >>> 17;
-      dith ^= dith << 5;
-      const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-      const L = softCompressL(macroL + microDelta + ditherVal);
       out32[rowOff + x] = lut32[(L * 511) | 0] ?? 0;
 
-      up += cosA;
-      vp -= sinA;
+      rPos += uStep;
+      macroBreath += breathStep;
     }
   }
 
   if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (u) => {
+    applyRefinedBevel(out32, W, H, palette, alphaByte, (u) => {
       const rIdx = ((u + 0.15) * 393.0769) | 0;
       return rigLight[rIdx < 0 ? 0 : Math.min(rIdx, 511)] ?? 0;
     });
   }
 }
 
-const SUNBURST_CACHE = new Map<MetalFinishId, SunburstLutPack>();
+// ── Process 4: Haute-Horlogerie Silky Soleillage ────────────────────────────
 
-function getSunburstLuts(config: MetalFinishConfig, seed: number): SunburstLutPack {
+const SUNBURST_CACHE = new Map<MetalFinishId, SoleillageLutPack>();
+
+function getSoleillageLuts(config: MetalFinishConfig, seed: number): SoleillageLutPack {
   const cached = SUNBURST_CACHE.get(config.meta.id);
   if (cached) return cached;
 
   const cfg = config.grain;
-  const N = cfg.rayBins ?? 2048;
+  const N = cfg.rayBins ?? 3072;
   const bowtie = new Float32Array(N);
   const spec = new Float32Array(N);
   const rayG = new Float32Array(N);
-  const rayD = new Float32Array(N);
 
-  const p = cfg.bowtiePower ?? 2.2;
-  const depth = cfg.bowtieDepth ?? 0.92;
-  const phase = cfg.anglePhase ?? 0.2;
-  const hdrAmbient = cfg.hdrAmbient ?? 0.1;
+  const p = cfg.bowtiePower ?? 1.78;
+  const depth = cfg.bowtieDepth ?? 0.8;
+  const phase = cfg.anglePhase ?? 0.26;
+  const hdrAmbient = cfg.hdrAmbient ?? 0.102;
 
   for (let i = 0; i < N; i++) {
     const theta = (i / (N - 1)) * Math.PI;
     const c = Math.cos(2.0 * (theta - Math.PI * 0.5) + phase);
-    const absC = Math.sqrt(c * c + 0.005);
-    const wedges = absC ** p;
-
-    const asym = 0.86 + 0.2 * Math.sin(theta * 1.5 - 0.35);
-    const hdr = (1 - depth) * 0.32 + wedges * depth * asym + hdrAmbient;
-    bowtie[i] = filmicSCurve(hdr, 1.62, 0.27);
+    const softC = Math.sqrt(c * c + 0.036);
+    const wedges = softC ** p;
+    const asym = 0.88 + 0.18 * Math.sin(theta * 1.4 - 0.3);
+    const fill = 0.11 * Math.sin(theta) ** 2;
+    const hdr = (1 - depth) * 0.26 + wedges * depth * asym + fill + hdrAmbient;
+    bowtie[i] = satinToneCurve(hdr, 1.42, 0.34, 1.13);
   }
 
   for (let i = 0; i < N; i++) {
     const lCurr = bowtie[i] ?? 0;
-    const peak = Math.max(0, (lCurr - 0.26) / 0.74);
-    spec[i] = Math.min(1.2, 0.16 + peak * peak * 1.0);
+    const peak = Math.max(0, (lCurr - 0.22) / 0.74);
+    spec[i] = Math.min(1.18, 0.16 + peak * peak * 0.98);
   }
 
   const raw = new Float32Array(N);
   let s = splitmix32(seed ^ 0x5bf03635) | 1;
   let low = 0;
   let mid = 0;
-  if (cfg.usePrefixFilter) {
-    for (let i = 0; i < N; i++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      const n1 = ((s << 16) >> 16) * 3.0517578125e-5;
-      const n2 = (s >> 16) * 3.0517578125e-5;
-      mid = 0.28 * mid + 0.72 * n1;
-      low = 0.62 * low + 0.38 * n2;
-      raw[i] = mid * 0.86 + low * 0.14;
-    }
-  } else {
-    for (let i = 0; i < N; i++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      const n1 = ((s << 16) >> 16) * 3.0517578125e-5;
-      const n2 = (s >> 16) * 3.0517578125e-5;
-      mid = 0.48 * mid + 0.52 * n1;
-      low = 0.84 * low + 0.16 * n2;
-      raw[i] = mid * 0.72 + low * 0.48;
-    }
+  for (let i = 0; i < N; i++) {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    const n1 = ((s << 16) >> 16) * 3.0517578125e-5;
+    const n2 = (s >> 16) * 3.0517578125e-5;
+    mid = 0.32 * mid + 0.68 * n1;
+    low = 0.66 * low + 0.34 * n2;
+    raw[i] = mid * 0.84 + low * 0.16;
   }
 
   for (let i = 0; i < N; i++) {
@@ -2861,39 +2100,40 @@ function getSunburstLuts(config: MetalFinishConfig, seed: number): SunburstLutPa
     const r = raw[i < N - 1 ? i + 1 : N - 1] ?? 0;
     rayG[i] = 0.22 * l + 0.56 * c + 0.22 * r;
   }
+
+  const rayHP = new Float32Array(N);
+  let meanHP = 0;
   for (let i = 0; i < N; i++) {
-    const prev = rayG[i > 0 ? i - 1 : 0] ?? 0;
-    const next = rayG[i < N - 1 ? i + 1 : N - 1] ?? 0;
-    rayD[i] = (next - prev) * 0.85;
-  }
-
-  let prefix2G: Float64Array | null = null;
-  const PAD = 64;
-  if (cfg.usePrefixFilter) {
-    let mean = 0;
-    for (let i = 0; i < N; i++) mean += rayG[i] ?? 0;
-    mean /= N;
-
-    const lenP = N + PAD * 2;
-    prefix2G = new Float64Array(lenP + 2);
-    let acc1 = 0;
-    let acc2 = 0;
-    prefix2G[0] = 0;
-    for (let k = 0; k < lenP; k++) {
-      const srcIdx = (((k - PAD) % N) + N) % N;
-      acc1 += (rayG[srcIdx] ?? 0) - mean;
-      acc2 += acc1;
-      prefix2G[k + 1] = acc2;
+    let avg = 0;
+    for (let k = -3; k <= 3; k++) {
+      avg += rayG[(i + k + N) % N] ?? 0;
     }
-    prefix2G[lenP + 1] = acc2 + acc1;
+    const v = (rayG[i] ?? 0) - 0.78 * (avg / 7);
+    rayHP[i] = v;
+    meanHP += v;
   }
+  meanHP /= N;
 
-  const pack: SunburstLutPack = { N, PAD, bowtie, spec, rayG, rayD, prefix2G };
+  const PAD = 48;
+  const lenP = N + PAD * 2;
+  const prefix2G = new Float32Array(lenP + 2);
+  let acc1 = 0;
+  let acc2 = 0;
+  prefix2G[0] = 0;
+  for (let k = 0; k < lenP; k++) {
+    const srcIdx = (((k - PAD) % N) + N) % N;
+    acc1 += (rayHP[srcIdx] ?? 0) - meanHP;
+    acc2 += acc1;
+    prefix2G[k + 1] = acc2;
+  }
+  prefix2G[lenP + 1] = acc2 + acc1;
+
+  const pack: SoleillageLutPack = { N, PAD, bowtie, spec, prefix2G };
   SUNBURST_CACHE.set(config.meta.id, pack);
   return pack;
 }
 
-function renderSunburstProcess(
+function renderSilkySoleillageProcess(
   out32: Uint32Array,
   W: number,
   H: number,
@@ -2906,135 +2146,108 @@ function renderSunburstProcess(
   lut32: Uint32Array,
 ): void {
   const cfg = config.grain;
-  const { N, PAD, bowtie, spec, rayG, rayD, prefix2G } = getSunburstLuts(config, seed);
+  const { N, PAD, bowtie, spec, prefix2G } = getSoleillageLuts(config, seed);
+  const { geomNy, vertRoll } = buildVerticalProfiles(H, isMacro, 0.068);
 
-  const cx = isMacro ? W * 0.3 : W * (cfg.cxFrac ?? 0.46);
-  const cy = isMacro ? -H * 1.18 : H * (cfg.cyMult ?? -2.7);
+  const cx = isMacro ? W * 0.38 : W * (cfg.cxFrac ?? 0.47);
+  const cy = isMacro ? -H * 2.1 : H * (cfg.cyMult ?? -3.7);
 
-  const rayContrast = cfg.rayContrast ?? 0.4;
-  const glintGain = cfg.glintGain ?? 0.52;
+  const rayContrast = cfg.rayContrast ?? 0.18;
+  const glintGain = cfg.glintGain ?? 0.3;
+  const sparkleWeight = cfg.sparkleWeight ?? 0.24;
+  const sparkleThresh = cfg.sparkleThresh ?? 0.78;
+  const sparkleInv = 1 / Math.max(0.05, 1 - sparkleThresh);
   const macroFloor = cfg.macroFloor;
   const macroSpan = cfg.macroSpan;
   const angToIdx = (N - 2) / Math.PI;
   const maxIdx = N - 1;
 
-  let dith = splitmix32(seed ^ 0x62a9d9ed) | 1;
+  const h1Factor = 1.15 * angToIdx;
+  const maxH1 = PAD - 6;
+  const shSeed = splitmix32(seed ^ 0x33a17f21);
 
-  if (prefix2G) {
-    // O(1) Difference-of-Tents (DoT) exact C1 sinc^2 pixel-footprint bandpass (#03 Platinum 950)
-    const h1Factor = 1.08 * angToIdx;
-    const maxH1 = (PAD - 8) / 1.75;
+  for (let y = 0; y < H; y++) {
+    const rowOff = y * W;
+    const dy = y - cy;
+    const dy2 = dy * dy;
+    const vBoost = (geomNy[y] ?? 0) * 0.32 + (vertRoll[y] ?? 0);
+    const yHash = Math.imul(y + 11, 668265263) ^ shSeed;
 
-    for (let y = 0; y < H; y++) {
-      const rowOff = y * W;
-      const dy = y - cy;
-      const dy2 = dy * dy;
+    let h1 = 1.5;
+    let gainInvH1Sq = 1.0;
 
-      for (let x = 0; x < W; x++) {
+    let aF = fastAtan2PosY(dy, -cx) * angToIdx;
+    let aNext = fastAtan2PosY(dy, 4 - cx) * angToIdx;
+    let daF = (aNext - aF) * 0.25;
+
+    for (let x = 0; x < W; x++) {
+      if ((x & 3) === 0 && x > 0) {
+        aF = aNext;
+        aNext = fastAtan2PosY(dy, x + 4 - cx) * angToIdx;
+        daF = (aNext - aF) * 0.25;
+      }
+      if ((x & 15) === 0) {
         const dx = x - cx;
         const r = Math.sqrt(dx * dx + dy2);
-        const theta = fastAtan2PosY(dy, dx);
-        const aF = theta * angToIdx;
-        const a0 = aF | 0;
-        const af = aF - a0;
-
-        const b0 = bowtie[a0] ?? 0;
-        const bow = b0 + ((bowtie[a0 + 1] ?? b0) - b0) * af;
-        const sp = spec[a0] ?? 0;
-
         const rawH1 = h1Factor / Math.max(r, 12);
-        const h1 = rawH1 < 1.15 ? 1.15 : Math.min(rawH1, maxH1);
-        const h2 = h1 * 1.65;
-
-        const cPos = aF + PAD;
-        const ci = cPos | 0;
-        const cBase = prefix2G[ci] ?? 0;
-        const p2C = cBase + ((prefix2G[ci + 1] ?? cBase) - cBase) * (cPos - ci);
-
-        const l1 = cPos - h1;
-        const r1 = cPos + h1;
-        const l1i = l1 | 0;
-        const r1i = r1 | 0;
-        const l1Base = prefix2G[l1i] ?? 0;
-        const r1Base = prefix2G[r1i] ?? 0;
-        const p2L1 = l1Base + ((prefix2G[l1i + 1] ?? l1Base) - l1Base) * (l1 - l1i);
-        const p2R1 = r1Base + ((prefix2G[r1i + 1] ?? r1Base) - r1Base) * (r1 - r1i);
-        const tent1 = (p2R1 - 2 * p2C + p2L1) / (h1 * h1);
-
-        const l2 = cPos - h2;
-        const r2 = cPos + h2;
-        const l2i = l2 | 0;
-        const r2i = r2 | 0;
-        const l2Base = prefix2G[l2i] ?? 0;
-        const r2Base = prefix2G[r2i] ?? 0;
-        const p2L2 = l2Base + ((prefix2G[l2i + 1] ?? l2Base) - l2Base) * (l2 - l2i);
-        const p2R2 = r2Base + ((prefix2G[r2i + 1] ?? r2Base) - r2Base) * (r2 - r2i);
-        const tent2 = (p2R2 - 2 * p2C + p2L2) / (h2 * h2);
-
-        const normGain = Math.sqrt(h1 < 5.0 ? h1 * 0.72 : 3.6);
-        const gVal = (tent1 - 0.82 * tent2) * normGain * 1.45;
-
-        const macroL = macroFloor + macroSpan * bow;
-        const gDrive = gVal * sp;
-        let glint = 0;
-        if (gDrive > 0.04) {
-          glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
-        }
-
-        const microDelta = gVal * rayContrast * (0.48 + 0.68 * bow) + glint;
-
-        dith ^= dith << 13;
-        dith ^= dith >>> 17;
-        dith ^= dith << 5;
-        const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-        const L = softCompressL(macroL + microDelta + ditherVal);
-        out32[rowOff + x] = lut32[(L * 511) | 0] ?? 0;
+        h1 = rawH1 < 1.15 ? 1.15 : Math.min(rawH1, maxH1);
+        const normGain = Math.sqrt(h1 < 5.0 ? h1 * 0.72 : 3.6) * 1.48;
+        gainInvH1Sq = normGain / (h1 * h1);
       }
-    }
-  } else {
-    for (let y = 0; y < H; y++) {
-      const rowOff = y * W;
-      const dy = y - cy;
 
-      for (let x = 0; x < W; x++) {
-        const dx = x - cx;
-        const theta = fastAtan2PosY(dy, dx);
-        const aF = theta * angToIdx;
-        const a0 = aF | 0;
-        const af = aF - a0;
+      const a0 = aF | 0;
+      const af = aF - a0;
+      const b0 = bowtie[a0] ?? 0;
+      const bow = b0 + ((bowtie[a0 + 1] ?? b0) - b0) * af;
+      const sp = spec[a0] ?? 0;
 
-        const b0 = bowtie[a0] ?? 0;
-        const bow = b0 + ((bowtie[a0 + 1] ?? b0) - b0) * af;
-        const sp = spec[a0] ?? 0;
+      const cPos = aF + PAD;
+      const ci = cPos | 0;
+      const cBase = prefix2G[ci] ?? 0;
+      const p2C = cBase + ((prefix2G[ci + 1] ?? cBase) - cBase) * (cPos - ci);
+      const l1 = cPos - h1;
+      const r1 = cPos + h1;
+      const l1i = l1 | 0;
+      const r1i = r1 | 0;
+      const l1Base = prefix2G[l1i] ?? 0;
+      const r1Base = prefix2G[r1i] ?? 0;
+      const p2L1 = l1Base + ((prefix2G[l1i + 1] ?? l1Base) - l1Base) * (l1 - l1i);
+      const p2R1 = r1Base + ((prefix2G[r1i + 1] ?? r1Base) - r1Base) * (r1 - r1i);
+      const gVal = (p2R1 - 2 * p2C + p2L1) * gainInvH1Sq;
 
-        const g0 = rayG[a0] ?? 0;
-        const d0 = rayD[a0] ?? 0;
-        const gVal = g0 + ((rayG[a0 + 1] ?? g0) - g0) * af;
-        const dVal = d0 + ((rayD[a0 + 1] ?? d0) - d0) * af;
+      const lScale = 0.48 + 0.62 * bow;
+      const macroL = macroFloor + macroSpan * bow + vBoost * lScale;
+      const gDrive = gVal * sp;
+      const glint = gDrive > 0.04 ? gDrive * gDrive * gDrive * glintGain : 0;
 
-        const macroL = macroFloor + macroSpan * bow;
-        const gDrive = dVal * sp;
-        let glint = 0;
-        if (gDrive > 0.04) {
-          glint = gDrive * gDrive * Math.sqrt(gDrive) * glintGain;
-        }
+      let h = (Math.imul(x, 374761393) + yHash) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      const hu = (h ^ (h >>> 16)) >>> 0;
+      const f = hu * 2.3283064365386963e-10;
 
-        const microDelta = (dVal * 0.58 + gVal * 0.34) * rayContrast * (0.45 + 0.7 * bow) + glint;
-
-        dith ^= dith << 13;
-        dith ^= dith >>> 17;
-        dith ^= dith << 5;
-        const ditherVal = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
-
-        const L = softCompressL(macroL + microDelta + ditherVal);
-        out32[rowOff + x] = lut32[(L * 511) | 0] ?? 0;
+      const matte = (f - 0.5) * 0.024 * lScale;
+      let spark = 0;
+      if (f > sparkleThresh && sp > 0.25) {
+        const q = (f - sparkleThresh) * sparkleInv;
+        spark = q * q * 0.24 * sparkleWeight * sp * sp;
       }
+      const ditherVal = ((hu & 255) - ((hu >>> 8) & 255)) * 0.000014;
+
+      let L = macroL + gVal * rayContrast * lScale + glint + matte + spark + ditherVal;
+      if (L > 0.88) {
+        const e = L - 0.88;
+        L = 0.88 + 0.12 * (e / (e + 0.14));
+      } else if (L < 0.025) {
+        const e = 0.025 - L;
+        L = 0.025 - 0.025 * (e / (e + 0.045));
+      }
+      out32[rowOff + x] = lut32[(L * 511) | 0] ?? 0;
+      aF += daF;
     }
   }
 
   if (!isMacro && showChamfer) {
-    applyTopCncChamfer(out32, W, H, palette, alphaByte, (_u, x) => {
+    applyRefinedBevel(out32, W, H, palette, alphaByte, (_u, x) => {
       const theta = fastAtan2PosY(-cy, x - cx);
       const idx = Math.max(0, Math.min(maxIdx, (theta * angToIdx) | 0));
       return bowtie[idx] ?? 0;
@@ -3054,15 +2267,13 @@ function synthesizeFinishIntoImageData(
 ): void {
   const W = imageData.width;
   const H = imageData.height;
-  const seed = hashString(config.meta.id) ^ 0x20261228;
+  const seed = hashString(config.meta.id) ^ 0x20261229;
   const lut32 = buildConductorLut32(lutKey, palette, alphaByte);
   const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
 
   switch (config.meta.process) {
-    case "linear-fine":
-    case "linear-coarse":
-    case "linear-gunmetal":
-      renderLinearProcess(
+    case "velvet-bead-satin":
+      renderFusedSatinProcess(
         out32,
         W,
         H,
@@ -3074,10 +2285,11 @@ function synthesizeFinishIntoImageData(
         showChamfer,
         alphaByte,
         lut32,
+        0,
       );
       break;
-    case "bead-hairline":
-      renderBeadHairlineProcess(
+    case "liquid-satin-precious":
+      renderFusedSatinProcess(
         out32,
         W,
         H,
@@ -3089,10 +2301,11 @@ function synthesizeFinishIntoImageData(
         showChamfer,
         alphaByte,
         lut32,
+        1,
       );
       break;
-    case "cross-brushed":
-      renderCrossBrushedProcess(
+    case "hand-burnished-patina":
+      renderFusedSatinProcess(
         out32,
         W,
         H,
@@ -3104,56 +2317,11 @@ function synthesizeFinishIntoImageData(
         showChamfer,
         alphaByte,
         lut32,
+        2,
       );
       break;
-    case "damascus-brushed":
-      renderDamascusProcess(
-        out32,
-        W,
-        H,
-        config,
-        palette,
-        seed,
-        isMacro,
-        grainScale,
-        showChamfer,
-        alphaByte,
-        lut32,
-      );
-      break;
-    case "geneva-stripes":
-      renderGenevaStripesProcess(
-        out32,
-        W,
-        H,
-        config,
-        palette,
-        seed,
-        isMacro,
-        grainScale,
-        showChamfer,
-        alphaByte,
-        lut32,
-      );
-      break;
-    case "diagonal-brush":
-      renderDiagonalBrushProcess(
-        out32,
-        W,
-        H,
-        config,
-        palette,
-        seed,
-        isMacro,
-        grainScale,
-        showChamfer,
-        alphaByte,
-        lut32,
-      );
-      break;
-    case "sunburst":
-    case "sunburst-satin":
-      renderSunburstProcess(
+    case "silky-soleillage":
+      renderSilkySoleillageProcess(
         out32,
         W,
         H,

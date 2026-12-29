@@ -35,8 +35,8 @@ function fx(
 }
 
 /**
- * Curated 5-effect catalog for every primary Hover Bar theme family (37 families × 5 = 185 options).
- * All 3 PBR editions and legacy variants of a theme inherit their family's 5 Animated/Static effects.
+ * Curated 5-effect catalog for every primary Hover Bar theme (33 themes × 5 = 165 options).
+ * Legacy pure-CSS variants inherit their family's 5 Animated/Static effects.
  */
 export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly ThemeEffectOption[]> = {
   // ── 4 Seasons ──────────────────────────────────────────────────────────────
@@ -269,18 +269,18 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "metal-sheen",
       "#d8e2ee",
       "#6f7e91",
-      "Slow precision studio reflection sweeping along brushed steel",
+      "Soft studio reflection gliding across dark satin titanium",
       "Crisp angled dual-peak metallic studio highlight",
       true,
     ),
     fx(
       "dmetal-chamfer",
       "Chamfer Glint",
-      "CNC diamond-cut edge sparkle",
+      "Polished titanium bevel edge light",
       "chamfer",
       "#eef5ff",
       "#94a6bd",
-      "Precision specular glint tracing the milled top chamfer",
+      "Silky specular glint tracing the satin titanium top bevel",
       "Razor-sharp titanium top-edge light catch",
       true,
     ),
@@ -292,7 +292,7 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "#c6d6ea",
       "#7a8da6",
       "Subtle shimmering silver-titanium micro-flecks",
-      "Crisp machined metallic crystalline grain flecks",
+      "Velvety micro-crystalline bead-satin titanium flecks",
     ),
     fx(
       "dmetal-vignette",
@@ -302,12 +302,12 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "#0b0e13",
       "#607085",
       "Softly breathing industrial studio perimeter falloff",
-      "Sculpted dark-steel studio vignette framing",
+      "Sculpted dark-titanium studio vignette framing",
     ),
     fx(
       "dmetal-grid",
-      "Machined Telemetry",
-      "Sub-pixel precision CNC scale",
+      "Satin Micro-Grid",
+      "Sub-pixel anodized hairline weave",
       "micro-grid",
       "#9bb0c9",
       "#4f5f73",
@@ -703,58 +703,6 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
   ],
 
   // ── 10 Classic & Studio Themes (5 bespoke effects each) ───────────────────
-  "brushed-chrome": [
-    fx(
-      "chrome-sheen",
-      "Chrome Sheen Sweep",
-      "Anisotropic silver reflection",
-      "metal-sheen",
-      "#ffffff",
-      "#8d99a8",
-      "Studio light sweeping cleanly across brushed chrome",
-      "Crisp satin chrome dual specular band",
-    ),
-    fx(
-      "chrome-chamfer",
-      "Machined Chamfer",
-      "Polished top-edge specular",
-      "chamfer",
-      "#ffffff",
-      "#cbd5e1",
-      "Bright light catch tracing the machined chrome edge",
-      "Crisp milled aluminum top highlight",
-    ),
-    fx(
-      "chrome-sparkles",
-      "Silver Glints",
-      "Fine metallic light pinpoints",
-      "sparkles",
-      "#ffffff",
-      "#64748b",
-      "Subtle metallic specular glints twinkling on chrome",
-      "Poised crisp silver glint accents",
-    ),
-    fx(
-      "chrome-grid",
-      "Machined Scale",
-      "Precision hairline calibration",
-      "micro-grid",
-      "#5f6e80",
-      "#ffffff",
-      "Faint shimmering CNC reference micro-grid",
-      "Ultra-subtle machined blueprint lines",
-    ),
-    fx(
-      "chrome-mist",
-      "Anodized Satin",
-      "Soft diffused metallic sheen",
-      "breeze",
-      "#ffffff",
-      "#94a3b8",
-      "Gentle horizontal studio reflection breathing",
-      "Clean diffused satin metallic wash",
-    ),
-  ],
 
   "brushed-titanium": [
     fx(
@@ -1233,7 +1181,62 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
     ),
   ],
 
-  // ── 15 World-Class Brushed Metal Finishes (5 bespoke effects each) ────────
+  "aerospace-carbon": [
+    fx(
+      "aero-sheen",
+      "Anisotropic Fiber Sweep",
+      "Longitudinal UD prepreg glide",
+      "metal-sheen",
+      "#cfe2f7",
+      "#475c75",
+      "Silky directional specular glide sweeping along 12K carbon filaments",
+      "Crisp angled longitudinal prepreg clear-coat reflection",
+      true,
+    ),
+    fx(
+      "aero-chamfer",
+      "Titanium Rim Catchlight",
+      "Smoked resin top-bevel glint",
+      "chamfer",
+      "#e2eeff",
+      "#7a96b8",
+      "Razor-clean specular highlight tracing the composite upper edge",
+      "Precision smoked titanium-obsidian top bevel light catch",
+      true,
+    ),
+    fx(
+      "aero-grid",
+      "Prepreg Ply Telemetry",
+      "Autoclave composite micro-mesh",
+      "micro-grid",
+      "#94b4d8",
+      "#243244",
+      "Subtle shimmering aerospace coordinate telemetry mesh",
+      "Ultra-fine smoked-slate composite calibration grid",
+    ),
+    fx(
+      "aero-meteors",
+      "Wind-Tunnel Flow",
+      "Sleek aerodynamic light filaments",
+      "meteors",
+      "#bfdcff",
+      "#6086b4",
+      "Occasional sleek high-altitude aerodynamic light streaks",
+      "Minimalist etched laminar wind-tunnel flow traces",
+    ),
+    fx(
+      "aero-vignette",
+      "Autoclave Depth",
+      "Smoked clear-coat edge framing",
+      "vignette",
+      "#0a0e14",
+      "#36475c",
+      "Quiet breathing deep-resin perimeter optical depth",
+      "Deep smoked-obsidian optical clear-coat vignette",
+    ),
+  ],
+
+  // ── Non-Machined Luxury Metal Finishes (5 bespoke effects each) ───────────
   "natural-titanium": [
     fx(
       "ntitanium-sheen",
@@ -1784,116 +1787,6 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
     ),
   ],
 
-  "brushed-brass": [
-    fx(
-      "brass-sheen",
-      "C360 Brass Sweep",
-      "Warm golden-straw studio glide",
-      "metal-sheen",
-      "#fff3cc",
-      "#b89c52",
-      "Luminous champagne-brass reflection gliding over coarse milled grain",
-      "Bold architectural C360 brass specular sheen",
-      true,
-    ),
-    fx(
-      "brass-chamfer",
-      "Milled Brass Chamfer",
-      "Golden diamond-cut top bevel",
-      "chamfer",
-      "#fff9e3",
-      "#d9be71",
-      "Razor-bright golden catchlight traveling the architectural edge",
-      "Crisp milled solid-brass top chamfer",
-      true,
-    ),
-    fx(
-      "brass-goldleaf",
-      "Milled Brass Flecks",
-      "Warm golden micro-shimmer",
-      "goldleaf",
-      "#e6c465",
-      "#fff2bf",
-      "Fine warm brass metallic dust glinting inside catchlights",
-      "Crisp burnished architectural brass flecks",
-    ),
-    fx(
-      "brass-sunbeams",
-      "Lobby Sun Shafts",
-      "Warm modernist daylight bands",
-      "sunbeams",
-      "#ebcb73",
-      "#fff8db",
-      "Warm architectural gallery sunbeams shifting gently",
-      "Slanted golden-brass studio light shafts",
-    ),
-    fx(
-      "brass-grid",
-      "Architectural Scale",
-      "Fine drafting-rule micro-grid",
-      "micro-grid",
-      "#8c7538",
-      "#fcf2cf",
-      "Subtle shimmering drafting-scale coordinate mesh",
-      "Clean architectural brass hairline micro-grid",
-    ),
-  ],
-
-  "black-rhodium-geneva": [
-    fx(
-      "brhodium-sheen",
-      "Rhodium Bridge Sweep",
-      "Liquid dark-rhodium stripe glare",
-      "metal-sheen",
-      "#b5c6db",
-      "#47566b",
-      "Silky liquid-rhodium reflection sweeping across Geneva stripes",
-      "Sculpted dark haute-horlogerie specular sheen",
-      true,
-    ),
-    fx(
-      "brhodium-chamfer",
-      "Anglage Bevel Glint",
-      "Hand-beveled movement rim",
-      "chamfer",
-      "#dce8f7",
-      "#6f829c",
-      "Mirror-polished anglage highlight gliding along the top rim",
-      "Crisp Swiss watch-bridge anglage top bevel",
-      true,
-    ),
-    fx(
-      "brhodium-sparks",
-      "Caliber Glints",
-      "Cool silver-rhodium micro-flecks",
-      "sparks",
-      "#c4d5eb",
-      "#55657a",
-      "Delicate sparkling silver-rhodium horological glints",
-      "Fine pinpoint black-rhodium luster flecks",
-    ),
-    fx(
-      "brhodium-halo",
-      "Rhodium Horizon",
-      "Stealth cool-slate top trace",
-      "edge-halo",
-      "#6d88ad",
-      "#bfd3ed",
-      "Quiet liquid-rhodium edge pulse sweeping along the top",
-      "Precision dark-rhodium top horizon line",
-    ),
-    fx(
-      "brhodium-vignette",
-      "Obsidian Caliber Shade",
-      "Deep dark-mirror edge framing",
-      "vignette",
-      "#0a0d12",
-      "#3d4a5e",
-      "Calm breathing dark-obsidian caliber perimeter falloff",
-      "Architectural mirror-obsidian vignette framing",
-    ),
-  ],
-
   "burgundy-titanium": [
     fx(
       "oxblood-sheen",
@@ -1948,116 +1841,6 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "Velvety dark-claret edge vignette framing",
     ),
   ],
-
-  "geneva-silver": [
-    fx(
-      "gsilver-sheen",
-      "Geneva Stripe Sheen",
-      "Rhodium-silver horology sweep",
-      "metal-sheen",
-      "#ffffff",
-      "#9ca8b8",
-      "Silky overhead studio light gliding across silver Geneva stripes",
-      "Refined Patek rhodium-silver studio reflection",
-      true,
-    ),
-    fx(
-      "gsilver-chamfer",
-      "Mirror Anglage Rim",
-      "Hand-beveled bright silver edge",
-      "chamfer",
-      "#ffffff",
-      "#cbd5e1",
-      "Blazing hand-beveled silver anglage glint tracing the top",
-      "Crisp Swiss mirror-anglage top bevel",
-      true,
-    ),
-    fx(
-      "gsilver-sparkles",
-      "Rhodium Sparkles",
-      "Crisp white-silver dial glints",
-      "sparkles",
-      "#ffffff",
-      "#7b8899",
-      "Delicate rhodium-silver specular stars twinkling cleanly",
-      "Fine pinpoint silver horological glints",
-    ),
-    fx(
-      "gsilver-breeze",
-      "Atelier Light Veil",
-      "Cool watchmaker skylight wash",
-      "breeze",
-      "#f5f8fc",
-      "#a6b3c4",
-      "Soft northern-window Geneva workshop light drifting gently",
-      "Serene cool rhodium-silver light veil",
-    ),
-    fx(
-      "gsilver-grid",
-      "Caliber Blueprint",
-      "Ultra-fine movement grid",
-      "micro-grid",
-      "#728091",
-      "#ffffff",
-      "Faint shimmering horological precision micro-grid",
-      "Crisp watchmaker blueprint hairline mesh",
-    ),
-  ],
-
-  "forged-damascus": [
-    fx(
-      "damascus-sheen",
-      "Damasteel Sweep",
-      "Studio sheen over folded billet",
-      "metal-sheen",
-      "#b8c9de",
-      "#49586b",
-      "Silky overhead studio reflection gliding over acid-etched strata",
-      "Sculpted folded-steel anisotropic luster",
-      true,
-    ),
-    fx(
-      "damascus-chamfer",
-      "Forged Spine Bevel",
-      "Hand-ground steel edge catchlight",
-      "chamfer",
-      "#dbe8f7",
-      "#6d8099",
-      "Razor-sharp steel spine highlight tracing the top bevel",
-      "Crisp honed Damasteel top chamfer",
-      true,
-    ),
-    fx(
-      "damascus-sparks",
-      "Forge Micro-Sparks",
-      "Fine cool-steel crystalline dust",
-      "sparks",
-      "#c4d6eb",
-      "#596a80",
-      "Subtle shimmering forged nickel-steel micro-flecks",
-      "Fine etched crystalline steel glints",
-    ),
-    fx(
-      "damascus-mist",
-      "Quench Oil Sheen",
-      "Oiled steel surface depth veil",
-      "mist",
-      "#6b7f99",
-      "#12161e",
-      "Calm oiled-steel surface mist breathing subtly",
-      "Velvety dark quench-oiled steel sheen",
-    ),
-    fx(
-      "damascus-vignette",
-      "Martensite Shadow",
-      "Deep acid-etched edge framing",
-      "vignette",
-      "#0c1017",
-      "#3f4d61",
-      "Understated breathing forged-iron perimeter depth",
-      "Deep acid-etched dark-steel vignette framing",
-    ),
-  ],
 };
 
 export const ALL_THEME_EFFECT_MAP: ReadonlyMap<
@@ -2076,8 +1859,22 @@ export const ALL_THEME_EFFECT_MAP: ReadonlyMap<
  * Resolves any preset ID (including `-e2`, `-e3` PBR editions and `legacy-*` variants)
  * back to its canonical primary family key in `THEME_EFFECTS_BY_PRESET`.
  */
+const DEPRECATED_EFFECT_FAMILY_MAP: Readonly<Record<string, PrimaryThemePresetId>> = {
+  "brushed-chrome": "daylight-brushed-metal",
+  "brushed-brass": "champagne-gold",
+  "geneva-silver": "platinum-satin",
+  "black-rhodium-geneva": "dark-ruthenium",
+  "forged-damascus": "dark-brushed-metal",
+  "midnight-ink-e2": "aerospace-carbon",
+};
+
 export function resolvePrimaryThemePresetId(presetId: BrowserThemePresetId): PrimaryThemePresetId {
-  let base: string = presetId;
+  const raw: string = presetId;
+  if (Object.hasOwn(DEPRECATED_EFFECT_FAMILY_MAP, raw)) {
+    const mapped = DEPRECATED_EFFECT_FAMILY_MAP[raw];
+    if (mapped) return mapped;
+  }
+  let base = raw;
   if (base.startsWith("legacy-")) {
     base = base.slice(7);
   } else if (base.endsWith("-e2") || base.endsWith("-e3")) {
@@ -2086,14 +1883,14 @@ export function resolvePrimaryThemePresetId(presetId: BrowserThemePresetId): Pri
   if (Object.hasOwn(THEME_EFFECTS_BY_PRESET, base)) {
     return base as PrimaryThemePresetId;
   }
-  return "brushed-chrome";
+  return "natural-titanium";
 }
 
 export function getThemeEffectOptions(
   presetId: BrowserThemePresetId,
 ): readonly ThemeEffectOption[] {
   const familyId = resolvePrimaryThemePresetId(presetId);
-  return THEME_EFFECTS_BY_PRESET[familyId] ?? THEME_EFFECTS_BY_PRESET["brushed-chrome"];
+  return THEME_EFFECTS_BY_PRESET[familyId] ?? THEME_EFFECTS_BY_PRESET["natural-titanium"];
 }
 
 export function getDefaultThemeEffectIds(presetId: BrowserThemePresetId): string[] {

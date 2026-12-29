@@ -25,6 +25,7 @@ import type {
   ExtensionsViewMode,
   FolderIconStyle,
   FontWeightMode,
+  LegacyBaseThemeId,
   LegacyThemePresetId,
   MenuItemDensity,
   MetalFinishId,
@@ -41,8 +42,6 @@ import type {
   SiteRuleMode,
   StudioThemeMode,
   SurfaceTexture,
-  ThemeEditionRank,
-  ThemeEditionTier,
   ThemeMode,
   ThemePresetCategory,
   ThemeSurfaceMode,
@@ -94,7 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   visualStyle: "native",
   themeMode: "auto",
   themeSurfaceMode: "auto",
-  themePresetId: "brushed-chrome",
+  themePresetId: "natural-titanium",
   surfaceTexture: "smooth",
   customBarHex: "#d2d6dc",
   customMenuHex: "",
@@ -420,9 +419,7 @@ export interface BrowserThemePreset {
   juryRank?: 1 | 2 | 3 | 4 | 5;
   juryScore?: number;
   familyId?: BaseNonMetalThemeId;
-  editionRank?: ThemeEditionRank;
   editionName?: string;
-  editionTier?: ThemeEditionTier;
   pbrFinishId?: PbrSurfaceFinishId;
   nonMetalJuryRank?: 1 | 2 | 3 | 4 | 5;
   isLegacy?: boolean;
@@ -433,7 +430,7 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   {
     id: "spring-blossom",
     name: "Spring Blossom",
-    tagline: "Echizen sakura washi mulberry fibers",
+    tagline: "Echizen sakura washi kozo mulberry fibers & pressed petals",
     category: "seasons",
     barHex: "#f5ede8",
     menuHex: "#fcf8f5",
@@ -441,16 +438,15 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "rose",
     isDark: false,
     familyId: "spring-blossom",
-    editionRank: 1,
     editionName: "Echizen Sakura Washi",
-    editionTier: "authentic-pure",
     pbrFinishId: "spring-blossom",
-    juryScore: 93,
+    nonMetalJuryRank: 4,
+    juryScore: 96,
   },
   {
     id: "summer-solstice",
     name: "Summer Solstice",
-    tagline: "Mediterranean Venetian tadelakt lime plaster",
+    tagline: "Hand-troweled Mediterranean Venetian tadelakt lime plaster",
     category: "seasons",
     barHex: "#f4e8d1",
     menuHex: "#fdf8ed",
@@ -458,16 +454,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "amber",
     isDark: false,
     familyId: "summer-solstice",
-    editionRank: 1,
-    editionName: "Mediterranean Lime Plaster",
-    editionTier: "authentic-pure",
+    editionName: "Mediterranean Venetian Tadelakt Plaster",
     pbrFinishId: "summer-solstice",
-    juryScore: 94,
+    juryScore: 95,
   },
   {
     id: "autumn-ember",
     name: "Fall Harvest",
-    tagline: "Chatoyant smoked curly fiddleback maple",
+    tagline: "Heirloom Stradivarius walnut-oil smoked curly maple",
     category: "seasons",
     barHex: "#2a1d16",
     menuHex: "#36261d",
@@ -475,17 +469,15 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "amber",
     isDark: true,
     familyId: "autumn-ember",
-    editionRank: 1,
-    editionName: "Smoked Curly Maple",
-    editionTier: "collector-atelier",
+    editionName: "Heirloom Smoked Curly Maple",
     pbrFinishId: "autumn-ember",
     nonMetalJuryRank: 2,
-    juryScore: 97,
+    juryScore: 98,
   },
   {
     id: "winter-frost",
     name: "Winter Frost",
-    tagline: "Acid-etched frosted architectural quartz pane",
+    tagline: "Crystalline frosted architectural ice-glass facets & hoarfrost",
     category: "seasons",
     barHex: "#e2edf6",
     menuHex: "#f2f7fc",
@@ -493,9 +485,7 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "blue",
     isDark: false,
     familyId: "winter-frost",
-    editionRank: 1,
-    editionName: "Etched Frosted Quartz Pane",
-    editionTier: "authentic-pure",
+    editionName: "Crystalline Frosted Architectural Ice-Glass",
     pbrFinishId: "winter-frost",
     juryScore: 94,
   },
@@ -503,16 +493,16 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   // ── 3 Curated Dark Themes ─────────────────────────────────────────────────
   {
     id: "dark-brushed-metal",
-    name: "CNC Dark Gunmetal",
-    tagline: "Machined 240-grit dark gunmetal",
+    name: "Dark Satin Titanium",
+    tagline: "Velvety dark pewter-charcoal bead-satin titanium alloy",
     category: "dark",
-    barHex: "#2e343d",
-    menuHex: "#363d47",
+    barHex: "#333539",
+    menuHex: "#292b2f",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: true,
     metalFinishId: "dark-brushed-metal",
-    juryScore: 88,
+    juryScore: 95,
   },
   {
     id: "dark-oled",
@@ -525,11 +515,9 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "blue",
     isDark: true,
     familyId: "dark-oled",
-    editionRank: 1,
     editionName: "Pure OLED Obsidian",
-    editionTier: "authentic-pure",
     pbrFinishId: "dark-oled",
-    juryScore: 96,
+    juryScore: 95,
   },
   {
     id: "kyoto-obsidian",
@@ -542,33 +530,30 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "amber",
     isDark: true,
     familyId: "kyoto-obsidian",
-    editionRank: 1,
     editionName: "Sumi-Ink Silk & Gold Horizon",
-    editionTier: "authentic-pure",
     pbrFinishId: "kyoto-obsidian",
     nonMetalJuryRank: 3,
-    juryScore: 96,
+    juryScore: 97,
   },
 
   // ── 3 Curated Daylight Themes ─────────────────────────────────────────────
   {
     id: "daylight-brushed-metal",
     name: "Satin Silver Aluminum",
-    tagline: "Anodized 6061 satin aluminum",
+    tagline: "6061 anodized bead-hairline architectural satin silver",
     category: "daylight",
-    barHex: "#d6dce3",
-    menuHex: "#e6ebf1",
+    barHex: "#cbd2dc",
+    menuHex: "#e3e8ef",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: false,
     metalFinishId: "daylight-brushed-metal",
-    juryRank: 5,
-    juryScore: 92,
+    juryScore: 94,
   },
   {
     id: "warm-oled",
     name: "Warm OLED",
-    tagline: "Low-blue 300gsm museum cotton-rag vellum",
+    tagline: "Low-blue 300gsm Arches museum cotton-rag vellum",
     category: "daylight",
     barHex: "#f4ead7",
     menuHex: "#fcf6e9",
@@ -576,16 +561,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "amber",
     isDark: false,
     familyId: "warm-oled",
-    editionRank: 1,
-    editionName: "Museum Cotton-Rag Vellum",
-    editionTier: "authentic-pure",
+    editionName: "300gsm Museum Cotton-Rag Vellum",
     pbrFinishId: "warm-oled",
-    juryScore: 96,
+    juryScore: 95,
   },
   {
     id: "botanical-porcelain",
     name: "Sage Porcelain",
-    tagline: "Song-dynasty celadon glaze ice-crackle craquelure",
+    tagline: "Song-dynasty celadon vitreous glaze & ice-crackle craquelure",
     category: "daylight",
     barHex: "#e3ece6",
     menuHex: "#f2f7f4",
@@ -593,19 +576,17 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "emerald",
     isDark: false,
     familyId: "botanical-porcelain",
-    editionRank: 1,
     editionName: "Song Celadon Craquelure",
-    editionTier: "collector-atelier",
     pbrFinishId: "botanical-porcelain",
     nonMetalJuryRank: 1,
-    juryScore: 98,
+    juryScore: 99,
   },
 
   // ── 2 Weather Themes ──────────────────────────────────────────────────────
   {
     id: "rainy-day",
     name: "Rainy Day",
-    tagline: "Storm-mist refractive condensed window glass",
+    tagline: "Twilight storm-mist condensed glass & 3D water beads",
     category: "weather",
     barHex: "#212b38",
     menuHex: "#2a3747",
@@ -613,16 +594,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "blue",
     isDark: true,
     familyId: "rainy-day",
-    editionRank: 1,
-    editionName: "Storm-Mist Condensed Glass",
-    editionTier: "authentic-pure",
+    editionName: "Storm-Mist Condensed Window Glass",
     pbrFinishId: "rainy-day",
-    juryScore: 94,
+    juryScore: 96,
   },
   {
     id: "sunny-day",
     name: "Sunny Day",
-    tagline: "Golden-hour vein-cut architectural travertine",
+    tagline: "Morning-ivory honed limestone & golden-hour skylight caustics",
     category: "weather",
     barHex: "#f7f0dc",
     menuHex: "#fffdf5",
@@ -630,21 +609,19 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "amber",
     isDark: false,
     familyId: "sunny-day",
-    editionRank: 1,
-    editionName: "Golden-Hour Travertine",
-    editionTier: "authentic-pure",
+    editionName: "Sunlit Limestone & Morning Caustics",
     pbrFinishId: "sunny-day",
     juryScore: 93,
   },
 
-  // ── 15 World-Class Brushed Metals (combined with 5 upgraded metals = 20 Total) ──
+  // ── 11 Non-Machined Luxury Metals (combined with 4 dark/daylight/classic alloys = 15 Total) ──
   {
     id: "natural-titanium",
     name: "Raw Grade-5 Titanium",
-    tagline: "Bead-hairline Ti-6Al-4V pewter",
+    tagline: "Ti-6Al-4V micro-crystalline steel-taupe velvet satin",
     category: "metals",
-    barHex: "#cbc7bf",
-    menuHex: "#dedad3",
+    barHex: "#c6c2b9",
+    menuHex: "#dcd9d1",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: false,
@@ -655,220 +632,169 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   {
     id: "sunburst-slate",
     name: "Sunburst Slate Dial",
-    tagline: "Swiss sunray rhodium-slate dial",
+    tagline: "Haute-horlogerie whisper-smooth radial soleillage slate",
     category: "metals",
-    barHex: "#2b3440",
-    menuHex: "#343f4d",
+    barHex: "#273240",
+    menuHex: "#1f2834",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "blue",
     isDark: true,
     metalFinishId: "sunburst-slate",
-    juryRank: 2,
+    juryRank: 3,
     juryScore: 96,
   },
   {
     id: "dark-ruthenium",
     name: "Smoked Ruthenium",
-    tagline: "Cross-brushed dark platinum alloy",
+    tagline: "Velvety platinum-group liquid-satin with smoky violet depth",
     category: "metals",
-    barHex: "#2b292c",
-    menuHex: "#363338",
+    barHex: "#2e2933",
+    menuHex: "#25202a",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: true,
     metalFinishId: "dark-ruthenium",
-    juryRank: 3,
-    juryScore: 95,
-  },
-  {
-    id: "aged-bronze",
-    name: "Oil-Rubbed Architectural Bronze",
-    tagline: "Burnished espresso-gold patina",
-    category: "metals",
-    barHex: "#2e241b",
-    menuHex: "#3a2d22",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "amber",
-    isDark: true,
-    metalFinishId: "aged-bronze",
     juryRank: 4,
-    juryScore: 93,
-  },
-  {
-    id: "arctic-nickel",
-    name: "Brushed Warm Nickel",
-    tagline: "24° diagonal German-silver satin",
-    category: "metals",
-    barHex: "#d9d7d0",
-    menuHex: "#e8e6e0",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "slate",
-    isDark: false,
-    metalFinishId: "arctic-nickel",
-    juryScore: 91,
+    juryScore: 96,
   },
   {
     id: "champagne-gold",
-    name: "Brushed Champagne Gold",
-    tagline: "Hushed 18k satin champagne alloy",
+    name: "Satin Champagne Gold",
+    tagline: "Hushed 18k Starlight champagne bead-hairline satin gold",
     category: "metals",
-    barHex: "#dfd3b8",
-    menuHex: "#ece2cd",
+    barHex: "#d6c5a0",
+    menuHex: "#ede1c6",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "amber",
     isDark: false,
     metalFinishId: "champagne-gold",
-    juryScore: 90,
+    juryRank: 5,
+    juryScore: 95,
   },
   {
-    id: "platinum-satin",
-    name: "Brushed Platinum 950",
-    tagline: "Silky soleillage icy platinum",
+    id: "aged-bronze",
+    name: "Oil-Rubbed Bronze",
+    tagline: "Hand-burnished espresso-bronze velvet patina with antique glow",
     category: "metals",
-    barHex: "#dce1e8",
-    menuHex: "#eaeef3",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "slate",
-    isDark: false,
-    metalFinishId: "platinum-satin",
-    juryScore: 87,
-  },
-  {
-    id: "satin-copper",
-    name: "Burnished Brushed Copper",
-    tagline: "Fiery electrolytic dark copper",
-    category: "metals",
-    barHex: "#3d241c",
-    menuHex: "#4b2d23",
+    barHex: "#2d2216",
+    menuHex: "#241b11",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "amber",
     isDark: true,
-    metalFinishId: "satin-copper",
-    juryScore: 86,
-  },
-  {
-    id: "emerald-anodized",
-    name: "Racing Emerald Alloy",
-    tagline: "Anodized British racing green",
-    category: "metals",
-    barHex: "#1a332a",
-    menuHex: "#224236",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "emerald",
-    isDark: true,
-    metalFinishId: "emerald-anodized",
-    juryScore: 85,
+    metalFinishId: "aged-bronze",
+    juryScore: 95,
   },
   {
     id: "brushed-rose-gold",
-    name: "Brushed 18k Rose Gold",
-    tagline: "Silky Everose blush-gold satin",
+    name: "Satin 18k Rose Gold",
+    tagline: "Luminous 18k Everose blush-gold micro-bead satin",
     category: "metals",
-    barHex: "#dfc8be",
-    menuHex: "#eedcd4",
+    barHex: "#dcbaa9",
+    menuHex: "#efddd4",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "rose",
     isDark: false,
     metalFinishId: "brushed-rose-gold",
-    juryScore: 83,
+    juryScore: 94,
   },
   {
-    id: "brushed-brass",
-    name: "Architectural Satin Brass",
-    tagline: "Milled C360 heavy belt brass",
+    id: "emerald-anodized",
+    name: "Racing Emerald Satin",
+    tagline: "Bead-blasted anodized British racing green jewel alloy",
     category: "metals",
-    barHex: "#d4c298",
-    menuHex: "#e6d8b7",
+    barHex: "#15382c",
+    menuHex: "#102c22",
     surfaceTexture: "brushed-metal",
-    suggestedAccent: "amber",
-    isDark: false,
-    metalFinishId: "brushed-brass",
-    juryScore: 82,
-  },
-  {
-    id: "black-rhodium-geneva",
-    name: "Black Rhodium Geneva",
-    tagline: "Dark horology Côtes de Genève",
-    category: "metals",
-    barHex: "#1e232a",
-    menuHex: "#272e37",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "slate",
+    suggestedAccent: "emerald",
     isDark: true,
-    metalFinishId: "black-rhodium-geneva",
-    juryScore: 80,
+    metalFinishId: "emerald-anodized",
+    juryScore: 94,
   },
   {
     id: "burgundy-titanium",
-    name: "Anodized Oxblood Alloy",
-    tagline: "Dyed satin claret-wine alloy",
+    name: "Anodized Oxblood Satin",
+    tagline: "Bead-blasted anodized claret-oxblood titanium with ruby sheen",
     category: "metals",
-    barHex: "#391d25",
-    menuHex: "#48252f",
+    barHex: "#441925",
+    menuHex: "#35131d",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "rose",
     isDark: true,
     metalFinishId: "burgundy-titanium",
-    juryScore: 78,
+    juryScore: 94,
   },
   {
-    id: "geneva-silver",
-    name: "Côtes de Genève Silver",
-    tagline: "Swiss watchmaker silver stripes",
+    id: "platinum-satin",
+    name: "Satin Platinum 950",
+    tagline: "Dense liquid-satin precious icy platinum with pearl luster",
     category: "metals",
-    barHex: "#d7dce2",
-    menuHex: "#e7ebf0",
+    barHex: "#cbd6e4",
+    menuHex: "#e4ebf4",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: false,
-    metalFinishId: "geneva-silver",
-    juryScore: 74,
+    metalFinishId: "platinum-satin",
+    juryScore: 93,
   },
   {
-    id: "forged-damascus",
-    name: "Brushed Damascus Steel",
-    tagline: "Acid-etched folded steel strata",
+    id: "arctic-nickel",
+    name: "Warm Satin Nickel",
+    tagline: "Whisper-fine silky Maillechort German-silver satin",
     category: "metals",
-    barHex: "#252a32",
-    menuHex: "#2f3640",
+    barHex: "#dad3c2",
+    menuHex: "#eeeae0",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
+    isDark: false,
+    metalFinishId: "arctic-nickel",
+    juryScore: 93,
+  },
+  {
+    id: "satin-copper",
+    name: "Burnished Satin Copper",
+    tagline: "Velvety electrolytic satin copper with glowing ember sheen",
+    category: "metals",
+    barHex: "#422015",
+    menuHex: "#341910",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "amber",
     isDark: true,
-    metalFinishId: "forged-damascus",
-    juryScore: 70,
+    metalFinishId: "satin-copper",
+    juryScore: 93,
   },
 
-  // ── Classic & Studio Swatches ─────────────────────────────────────────────
-  {
-    id: "brushed-chrome",
-    name: "Brushed Stainless #4",
-    tagline: "Architectural 180-grit 316L steel",
-    category: "classic",
-    barHex: "#cfd5dd",
-    menuHex: "#e2e6ec",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "slate",
-    isDark: false,
-    metalFinishId: "brushed-chrome",
-    juryScore: 84,
-  },
+  // ── 10 Classic & Studio Finishes ──────────────────────────────────────────
   {
     id: "brushed-titanium",
     name: "Space Black Titanium",
-    tagline: "DLC micro-bead dark titanium",
+    tagline: "DLC micro-bead velvet obsidian-graphite titanium",
     category: "classic",
-    barHex: "#22262c",
-    menuHex: "#2d323a",
+    barHex: "#191d24",
+    menuHex: "#13171d",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: true,
     metalFinishId: "brushed-titanium",
-    juryScore: 89,
+    juryRank: 2,
+    juryScore: 97,
+  },
+  {
+    id: "cobalt-steel",
+    name: "Satin Cobalt Alloy",
+    tagline: "PVD silky anodized midnight-sapphire bead-satin alloy",
+    category: "classic",
+    barHex: "#182d4f",
+    menuHex: "#132440",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "blue",
+    isDark: true,
+    metalFinishId: "cobalt-steel",
+    juryScore: 92,
   },
   {
     id: "classic-light",
     name: "Classic Light",
-    tagline: "Precision native architectural satin polymer",
+    tagline: "Micro-etched frosted studio alabaster ceramic-glass",
     category: "classic",
     barHex: "#f1f3f4",
     menuHex: "#ffffff",
@@ -876,16 +802,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "blue",
     isDark: false,
     familyId: "classic-light",
-    editionRank: 1,
-    editionName: "Precision Native Satin Polymer",
-    editionTier: "authentic-pure",
+    editionName: "Frosted Studio Alabaster Ceramic",
     pbrFinishId: "classic-light",
-    juryScore: 92,
+    juryScore: 94,
   },
   {
     id: "classic-dark",
     name: "Classic Dark",
-    tagline: "Soft-touch matte architectural graphite elastomer",
+    tagline: "Velvety micro-stippled Leica sintered graphite elastomer",
     category: "classic",
     barHex: "#202124",
     menuHex: "#292a2d",
@@ -893,16 +817,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "blue",
     isDark: true,
     familyId: "classic-dark",
-    editionRank: 1,
-    editionName: "Soft-Touch Graphite Elastomer",
-    editionTier: "authentic-pure",
+    editionName: "Soft-Touch Sintered Graphite",
     pbrFinishId: "classic-dark",
-    juryScore: 93,
+    juryScore: 95,
   },
   {
     id: "nord-frost",
     name: "Nord Frost",
-    tagline: "Bead-blasted anodized polar slate alloy",
+    tagline: "Stratified Scandinavian cleft polar slate & quartz sheen",
     category: "classic",
     barHex: "#2e3440",
     menuHex: "#3b4252",
@@ -910,16 +832,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "blue",
     isDark: true,
     familyId: "nord-frost",
-    editionRank: 1,
-    editionName: "Bead-Blasted Polar Slate",
-    editionTier: "authentic-pure",
+    editionName: "Scandinavian Cleft Polar Slate",
     pbrFinishId: "nord-frost",
-    juryScore: 93,
+    juryScore: 92,
   },
   {
     id: "forest-pine",
     name: "Forest Pine",
-    tagline: "Bead-blasted British evergreen anodized matte",
+    tagline: "Luminous British evergreen glazed Oribe stoneware & sub-glaze craze",
     category: "classic",
     barHex: "#1f3a2e",
     menuHex: "#284a3b",
@@ -927,29 +847,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "emerald",
     isDark: true,
     familyId: "forest-pine",
-    editionRank: 1,
-    editionName: "Bead-Blasted Evergreen Matte",
-    editionTier: "authentic-pure",
+    editionName: "Glazed Botanical Evergreen Stoneware",
     pbrFinishId: "forest-pine",
-    juryScore: 94,
-  },
-  {
-    id: "cobalt-steel",
-    name: "Brushed Cobalt Steel",
-    tagline: "PVD navy-sapphire steel alloy",
-    category: "classic",
-    barHex: "#1d2e47",
-    menuHex: "#253b5a",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "blue",
-    isDark: true,
-    metalFinishId: "cobalt-steel",
-    juryScore: 81,
+    juryScore: 95,
   },
   {
     id: "warm-sand",
     name: "Warm Sand",
-    tagline: "Cross-woven 1/1 Belgian sunlit flax linen",
+    tagline: "Hand-loomed Belgian flax linen with organic yarn slubs",
     category: "classic",
     barHex: "#eae2d3",
     menuHex: "#f5f0e6",
@@ -957,17 +862,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "amber",
     isDark: false,
     familyId: "warm-sand",
-    editionRank: 1,
-    editionName: "Cross-Woven Belgian Linen",
-    editionTier: "authentic-pure",
+    editionName: "Hand-Loomed Belgian Flax Linen",
     pbrFinishId: "warm-sand",
-    nonMetalJuryRank: 5,
     juryScore: 94,
   },
   {
     id: "anodized-rose",
     name: "Anodized Rose",
-    tagline: "Ceramic bead-blasted plum-rose anodized slate",
+    tagline: "Satin plum-rose ceramic quartz with velvety crystalline glow",
     category: "classic",
     barHex: "#3d2630",
     menuHex: "#4b303c",
@@ -975,16 +877,14 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "rose",
     isDark: true,
     familyId: "anodized-rose",
-    editionRank: 1,
-    editionName: "Ceramic Bead-Blasted Rose-Slate",
-    editionTier: "authentic-pure",
+    editionName: "Satin Plum-Rose Ceramic Quartz",
     pbrFinishId: "anodized-rose",
-    juryScore: 93,
+    juryScore: 92,
   },
   {
     id: "midnight-ink",
     name: "Midnight Ink",
-    tagline: "3K 2×2 twill clear-coat woven carbon fiber",
+    tagline: "Autoclave 3K 2×2 twill carbon under indigo-obsidian clear coat",
     category: "classic",
     barHex: "#14161f",
     menuHex: "#1d202d",
@@ -992,305 +892,29 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     suggestedAccent: "indigo",
     isDark: true,
     familyId: "midnight-ink",
-    editionRank: 1,
-    editionName: "3K 2×2 Twill Carbon Fiber",
-    editionTier: "collector-atelier",
+    editionName: "Autoclave 3K 2×2 Twill Carbon",
     pbrFinishId: "midnight-ink",
-    nonMetalJuryRank: 4,
-    juryScore: 95,
-  },
-];
-
-interface SecondaryEditionSpec {
-  readonly familyId: BaseNonMetalThemeId;
-  readonly editionRank: 2 | 3;
-  readonly editionName: string;
-  readonly tagline: string;
-  readonly editionTier: ThemeEditionTier;
-  readonly juryScore: number;
-}
-
-const SECONDARY_PBR_EDITION_SPECS: readonly SecondaryEditionSpec[] = [
-  // Seasons (8 secondary editions)
-  {
-    familyId: "spring-blossom",
-    editionRank: 2,
-    editionName: "Morning Dew Silk-Linen",
-    tagline: "Raw shantung sakura silk-linen with sunlit slubs",
-    editionTier: "sculpted-tactile",
-    juryScore: 91,
-  },
-  {
-    familyId: "spring-blossom",
-    editionRank: 3,
-    editionName: "Blossom Honed Alabaster",
-    tagline: "Translucent pale rose-ivory honed alabaster stone",
-    editionTier: "collector-atelier",
-    juryScore: 88,
-  },
-  {
-    familyId: "summer-solstice",
-    editionRank: 2,
-    editionName: "Honed Coastal Travertine",
-    tagline: "Vein-cut Roman Tivoli porous travertine stone",
-    editionTier: "sculpted-tactile",
-    juryScore: 93,
-  },
-  {
-    familyId: "summer-solstice",
-    editionRank: 3,
-    editionName: "Sunlit Limestone Caustics",
-    tagline: "Capri coastal limestone with golden pool caustics",
-    editionTier: "collector-atelier",
-    juryScore: 91,
-  },
-  {
-    familyId: "autumn-ember",
-    editionRank: 2,
-    editionName: "Shou Sugi Ban Cedar",
-    tagline: "Japanese wire-brushed charred cedar & warm ember valleys",
-    editionTier: "sculpted-tactile",
-    juryScore: 95,
-  },
-  {
-    familyId: "autumn-ember",
-    editionRank: 3,
-    editionName: "Hearth Smoked Amber Lacquer",
-    tagline: "Translucent fuki-urushi amber glaze over smoked timber",
-    editionTier: "authentic-pure",
-    juryScore: 95,
-  },
-  {
-    familyId: "winter-frost",
-    editionRank: 2,
-    editionName: "Glacial Subsurface Ice",
-    tagline: "Arctic glacier cleavage fractures & cerulean depth",
-    editionTier: "sculpted-tactile",
-    juryScore: 93,
-  },
-  {
-    familyId: "winter-frost",
-    editionRank: 3,
-    editionName: "Polar Blue-Ice Slate",
-    tagline: "Finely cleft arctic blue-ice slate striations",
-    editionTier: "collector-atelier",
-    juryScore: 92,
-  },
-  // Curated Dark (4 secondary editions)
-  {
-    familyId: "dark-oled",
-    editionRank: 2,
-    editionName: "Bead-Blasted Matte Ceramic",
-    tagline: "Micro-blasted sintered black ZrO₂ ceramic tactility",
-    editionTier: "sculpted-tactile",
-    juryScore: 91,
-  },
-  {
-    familyId: "dark-oled",
-    editionRank: 3,
-    editionName: "Smoked Sapphire OLED Prism",
-    tagline: "Anti-reflective smoked watch-crystal prism over OLED black",
-    editionTier: "collector-atelier",
-    juryScore: 94,
-  },
-  {
-    familyId: "kyoto-obsidian",
-    editionRank: 2,
-    editionName: "Kuro-Raku Hand-Glazed Stoneware",
-    tagline: "Hand-pinched Kyoto tea-bowl glaze & yōhen bronze rim",
-    editionTier: "sculpted-tactile",
-    juryScore: 95,
-  },
-  {
-    familyId: "kyoto-obsidian",
-    editionRank: 3,
-    editionName: "Urushi Lacquer & Gold Kintsugi",
-    tagline: "Mirror roiro-urushi black lacquer & 24k gold kintsugi seams",
-    editionTier: "collector-atelier",
-    juryScore: 95,
-  },
-  // Curated Daylight (4 secondary editions)
-  {
-    familyId: "warm-oled",
-    editionRank: 2,
-    editionName: "Raw Bisque Stoneware",
-    tagline: "Unglazed warm cream ceramic bisque with iron-oxide grog",
-    editionTier: "sculpted-tactile",
+    nonMetalJuryRank: 5,
     juryScore: 96,
   },
   {
-    familyId: "warm-oled",
-    editionRank: 3,
-    editionName: "Honed Warm Alabaster Stone",
-    tagline: "Sculpted Volterra honey-ivory veined alabaster marble",
-    editionTier: "collector-atelier",
-    juryScore: 95,
-  },
-  {
-    familyId: "botanical-porcelain",
-    editionRank: 2,
-    editionName: "Matte Jadeite Porcelain Bisque",
-    tagline: "Velvet-matte unglazed Jingdezhen pale jadeite porcelain",
-    editionTier: "authentic-pure",
-    juryScore: 95,
-  },
-  {
-    familyId: "botanical-porcelain",
-    editionRank: 3,
-    editionName: "Wheel-Thrown Sage Stoneware",
-    tagline: "Hand-thrown concentric pottery ribs with pooled celadon glaze",
-    editionTier: "sculpted-tactile",
-    juryScore: 93,
-  },
-  // Weather (4 secondary editions)
-  {
-    familyId: "rainy-day",
-    editionRank: 2,
-    editionName: "Overcast Rain-Streak Glass",
-    tagline: "Wind-sheared rain rivulets & diffused storm-mist bokeh",
-    editionTier: "sculpted-tactile",
-    juryScore: 89,
-  },
-  {
-    familyId: "rainy-day",
-    editionRank: 3,
-    editionName: "Harbor Fog Frosted Sea-Glass",
-    tagline: "Ocean-tumbled micro-pitted storm-blue frosted sea-glass",
-    editionTier: "collector-atelier",
-    juryScore: 88,
-  },
-  {
-    familyId: "sunny-day",
-    editionRank: 2,
-    editionName: "Sun-Bleached Coastal Quartz",
-    tagline: "Luminous white-gold quartzite with crisp sparkling facets",
-    editionTier: "sculpted-tactile",
-    juryScore: 92,
-  },
-  {
-    familyId: "sunny-day",
-    editionRank: 3,
-    editionName: "Morning Skylight Caustics",
-    tagline: "Refracted sunlit skylight caustic lace & prismatic warmth",
-    editionTier: "collector-atelier",
-    juryScore: 91,
-  },
-  // Classic & Studio (14 secondary editions)
-  {
-    familyId: "classic-light",
-    editionRank: 2,
-    editionName: "Micro-Milled Anodized Pearl",
-    tagline: "Fine CNC micro-milled pearl-silver architectural satin",
-    editionTier: "sculpted-tactile",
-    juryScore: 93,
-  },
-  {
-    familyId: "classic-light",
-    editionRank: 3,
-    editionName: "Frosted Architectural Quartz",
-    tagline: "Low-iron acid-etched frosted studio quartz glass",
-    editionTier: "collector-atelier",
-    juryScore: 91,
-  },
-  {
-    familyId: "classic-dark",
-    editionRank: 2,
-    editionName: "Micro-Knurled Graphite",
-    tagline: "3D beveled 45° Leica diamond micro-knurled dark graphite",
-    editionTier: "sculpted-tactile",
-    juryScore: 93,
-  },
-  {
-    familyId: "classic-dark",
-    editionRank: 3,
-    editionName: "Honed Dark Basalt Stone",
-    tagline: "Architectural honed volcanic basalt with mineral micro-veins",
-    editionTier: "collector-atelier",
-    juryScore: 91,
-  },
-  {
-    familyId: "nord-frost",
-    editionRank: 2,
-    editionName: "Nordic Frosted Blue-Steel",
-    tagline: "Cold-rolled Swedish blue-steel with icy anisotropic bloom",
-    editionTier: "sculpted-tactile",
-    juryScore: 92,
-  },
-  {
-    familyId: "nord-frost",
-    editionRank: 3,
-    editionName: "Arctic Slate & Glacier Quartz",
-    tagline: "Honed Norwegian Alta slate foliation with glacier-quartz veins",
-    editionTier: "collector-atelier",
-    juryScore: 87,
-  },
-  {
-    familyId: "forest-pine",
-    editionRank: 2,
-    editionName: "Pine-Canopy Acoustic Wool Twill",
-    tagline: "Woven 2/2 Kvadrat-grade evergreen architectural wool twill",
-    editionTier: "sculpted-tactile",
-    juryScore: 93,
-  },
-  {
-    familyId: "forest-pine",
-    editionRank: 3,
-    editionName: "Dark Emerald Glazed Ceramic",
-    tagline: "Kiln-glazed evergreen Oribe stoneware with fine craquelure",
-    editionTier: "collector-atelier",
-    juryScore: 89,
-  },
-  {
-    familyId: "warm-sand",
-    editionRank: 2,
-    editionName: "Raw Cashmere Herringbone",
-    tagline: "Bespoke 45° woven cashmere-sand herringbone twill",
-    editionTier: "sculpted-tactile",
-    juryScore: 94,
-  },
-  {
-    familyId: "warm-sand",
-    editionRank: 3,
-    editionName: "Honed Champagne Travertine",
-    tagline: "Roman vein-cut champagne travertine with recessed pores",
-    editionTier: "collector-atelier",
-    juryScore: 92,
-  },
-  {
-    familyId: "anodized-rose",
-    editionRank: 2,
-    editionName: "Satin Bordeaux Micro-Grain",
-    tagline: "Conductor-tinted deep wine-rose horizontally brushed satin",
-    editionTier: "sculpted-tactile",
-    juryScore: 87,
-  },
-  {
-    familyId: "anodized-rose",
-    editionRank: 3,
-    editionName: "Velvet Plum Micro-Suede",
-    tagline: "Touchable dusty-rose architectural Alcantara micro-suede",
-    editionTier: "collector-atelier",
-    juryScore: 90,
-  },
-  {
-    familyId: "midnight-ink",
-    editionRank: 2,
+    id: "aerospace-carbon",
+    name: "Aerospace Carbon",
+    tagline: "Longitudinal 12K UD aerospace prepreg plies under smoked clear coat",
+    category: "classic",
+    barHex: "#161b22",
+    menuHex: "#1d242e",
+    surfaceTexture: "carbon",
+    suggestedAccent: "blue",
+    isDark: true,
+    familyId: "aerospace-carbon",
     editionName: "UD Aerospace Prepreg Carbon",
-    tagline: "Stealth unidirectional carbon composite with fluid fiber sheen",
-    editionTier: "authentic-pure",
-    juryScore: 94,
-  },
-  {
-    familyId: "midnight-ink",
-    editionRank: 3,
-    editionName: "Hexagonal Micro-Lattice Carbon",
-    tagline: "Precision-molded 3D beveled micro-hexagonal stealth carbon",
-    editionTier: "sculpted-tactile",
-    juryScore: 92,
+    pbrFinishId: "aerospace-carbon",
+    juryScore: 95,
   },
 ];
 
-const LEGACY_ORIGINAL_TAGLINES: Readonly<Record<BaseNonMetalThemeId, string>> = {
+const LEGACY_ORIGINAL_TAGLINES: Readonly<Record<LegacyBaseThemeId, string>> = {
   "spring-blossom": "Original pure-CSS · Sakura petal & morning sage",
   "summer-solstice": "Original pure-CSS · Sun-warmed coastal travertine",
   "autumn-ember": "Original pure-CSS · Roasted maple & burnished copper",
@@ -1310,40 +934,14 @@ const LEGACY_ORIGINAL_TAGLINES: Readonly<Record<BaseNonMetalThemeId, string>> = 
   "midnight-ink": "Original pure-CSS · OLED micro-carbon",
 };
 
-const PRIMARY_PRESET_LOOKUP = new Map<PrimaryThemePresetId, BrowserThemePreset>(
-  PRIMARY_BROWSER_THEME_PRESETS.map((preset) => [preset.id as PrimaryThemePresetId, preset]),
-);
-
-const PBR_SECONDARY_EDITION_PRESETS: readonly BrowserThemePreset[] =
-  SECONDARY_PBR_EDITION_SPECS.map((spec) => {
-    const base = PRIMARY_PRESET_LOOKUP.get(spec.familyId);
-    if (!base) {
-      throw new Error(`Missing base theme preset for ${spec.familyId}`);
-    }
-    const id = `${spec.familyId}-e${spec.editionRank}` as PbrSurfaceFinishId;
-    return {
-      id,
-      name: `${base.name} · ${spec.editionName}`,
-      tagline: spec.tagline,
-      category: base.category,
-      barHex: base.barHex,
-      menuHex: base.menuHex,
-      surfaceTexture: base.surfaceTexture,
-      suggestedAccent: base.suggestedAccent,
-      isDark: base.isDark,
-      familyId: spec.familyId,
-      editionRank: spec.editionRank,
-      editionName: spec.editionName,
-      editionTier: spec.editionTier,
-      pbrFinishId: id,
-      juryScore: spec.juryScore,
-    };
-  });
-
 export const LEGACY_THEME_PRESETS: readonly BrowserThemePreset[] =
   PRIMARY_BROWSER_THEME_PRESETS.filter(
-    (preset): preset is BrowserThemePreset & { familyId: BaseNonMetalThemeId } =>
-      Boolean(preset.familyId && preset.pbrFinishId),
+    (preset): preset is BrowserThemePreset & { familyId: LegacyBaseThemeId } =>
+      Boolean(
+        preset.familyId &&
+          preset.pbrFinishId &&
+          Object.hasOwn(LEGACY_ORIGINAL_TAGLINES, preset.familyId),
+      ),
   ).map((base) => {
     const id = `legacy-${base.familyId}` as LegacyThemePresetId;
     return {
@@ -1365,7 +963,6 @@ export const PRIMARY_THEME_PRESETS: readonly BrowserThemePreset[] = PRIMARY_BROW
 
 export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   ...PRIMARY_THEME_PRESETS,
-  ...PBR_SECONDARY_EDITION_PRESETS,
   ...LEGACY_THEME_PRESETS,
 ];
 
@@ -1377,26 +974,9 @@ export const BROWSER_THEME_PRESET_MAP = new Map<BrowserThemePresetId, BrowserThe
   BROWSER_THEME_PRESETS.map((preset) => [preset.id, preset]),
 );
 
-export const UPGRADED_THEME_FAMILIES: ReadonlyMap<
-  BaseNonMetalThemeId,
-  readonly [BrowserThemePreset, BrowserThemePreset, BrowserThemePreset]
-> = new Map(
-  PRIMARY_THEME_PRESETS.filter(
-    (preset): preset is BrowserThemePreset & { familyId: BaseNonMetalThemeId } =>
-      Boolean(preset.familyId && preset.pbrFinishId),
-  ).map((e1) => {
-    const e2 = BROWSER_THEME_PRESET_MAP.get(`${e1.familyId}-e2` as BrowserThemePresetId);
-    const e3 = BROWSER_THEME_PRESET_MAP.get(`${e1.familyId}-e3` as BrowserThemePresetId);
-    if (!e2 || !e3) {
-      throw new Error(`Incomplete 3-edition family for ${e1.familyId}`);
-    }
-    return [e1.familyId, [e1, e2, e3] as const];
-  }),
-);
-
-export const LEGACY_THEME_BY_FAMILY: ReadonlyMap<BaseNonMetalThemeId, BrowserThemePreset> = new Map(
+export const LEGACY_THEME_BY_FAMILY: ReadonlyMap<LegacyBaseThemeId, BrowserThemePreset> = new Map(
   LEGACY_THEME_PRESETS.filter(
-    (preset): preset is BrowserThemePreset & { familyId: BaseNonMetalThemeId } =>
+    (preset): preset is BrowserThemePreset & { familyId: LegacyBaseThemeId } =>
       Boolean(preset.familyId),
   ).map((preset) => [preset.familyId, preset]),
 );
@@ -1405,6 +985,42 @@ const LEGACY_THEME_ID_SET = new Set<string>(LEGACY_THEME_PRESETS.map((p) => p.id
 
 export function isLegacyThemePresetId(value: string): value is LegacyThemePresetId {
   return LEGACY_THEME_ID_SET.has(value);
+}
+
+const DEPRECATED_PRESET_MIGRATIONS: Readonly<Record<string, BrowserThemePresetId>> = {
+  // Removed machined metals -> nearest silky non-machined equivalent
+  "brushed-chrome": "daylight-brushed-metal",
+  "brushed-brass": "champagne-gold",
+  "geneva-silver": "platinum-satin",
+  "black-rhodium-geneva": "dark-ruthenium",
+  "forged-damascus": "dark-brushed-metal",
+  // Promoted standalone UD Aerospace Prepreg Carbon (formerly Midnight Ink #2 Silver)
+  "midnight-ink-e2": "aerospace-carbon",
+};
+
+/**
+ * Resolves a stored or imported themePresetId, gracefully migrating removed machined
+ * metals and deprecated `-e2`/`-e3` edition IDs (`midnight-ink-e2` -> `aerospace-carbon`,
+ * all other `*-e2`/`*-e3` -> their canonical perfected winner).
+ */
+export function migrateThemePresetId(raw: unknown): BrowserThemePresetId | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (BROWSER_THEME_PRESET_MAP.has(trimmed as BrowserThemePresetId)) {
+    return trimmed as BrowserThemePresetId;
+  }
+  if (Object.hasOwn(DEPRECATED_PRESET_MIGRATIONS, trimmed)) {
+    const migrated = DEPRECATED_PRESET_MIGRATIONS[trimmed];
+    if (migrated) return migrated;
+  }
+  if (trimmed.endsWith("-e2") || trimmed.endsWith("-e3")) {
+    const base = trimmed.slice(0, -3);
+    if (BROWSER_THEME_PRESET_MAP.has(base as BrowserThemePresetId)) {
+      return base as BrowserThemePresetId;
+    }
+  }
+  return null;
 }
 
 export function getThemeFamilyId(presetId: BrowserThemePresetId): PrimaryThemePresetId {
@@ -1950,11 +1566,13 @@ export function sanitizeSettings(raw: unknown): Settings {
     !Array.isArray(input.themeEffectsByTheme)
   ) {
     for (const [k, v] of Object.entries(input.themeEffectsByTheme as Record<string, unknown>)) {
-      if (FORBIDDEN_KEYS.has(k) || !BROWSER_THEME_PRESET_MAP.has(k as BrowserThemePresetId)) {
+      if (FORBIDDEN_KEYS.has(k)) {
         continue;
       }
+      const presetId = migrateThemePresetId(k);
+      if (!presetId) continue;
+      if (k !== presetId && Object.hasOwn(safeEffectsByTheme, presetId)) continue;
       if (!Array.isArray(v)) continue;
-      const presetId = k as BrowserThemePresetId;
       const allowed = new Set(getThemeEffectOptions(presetId).map((opt) => opt.id));
       const cleanIds: string[] = [];
       for (const entry of v) {
@@ -1986,6 +1604,8 @@ export function sanitizeSettings(raw: unknown): Settings {
       }
     }
   }
+
+  const migratedPresetId = migrateThemePresetId(input.themePresetId);
 
   return {
     triggerMode:
@@ -2032,9 +1652,8 @@ export function sanitizeSettings(raw: unknown): Settings {
         ? (input.themeSurfaceMode as ThemeSurfaceMode)
         : DEFAULT_SETTINGS.themeSurfaceMode,
     themePresetId:
-      typeof input.themePresetId === "string" &&
-      BROWSER_THEME_IDS.has(input.themePresetId as BrowserThemePresetId)
-        ? (input.themePresetId as BrowserThemePresetId)
+      migratedPresetId && BROWSER_THEME_IDS.has(migratedPresetId)
+        ? migratedPresetId
         : DEFAULT_SETTINGS.themePresetId,
     surfaceTexture:
       typeof input.surfaceTexture === "string" &&
