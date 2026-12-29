@@ -1870,7 +1870,7 @@
   color: var(--hb-text);
   font: inherit;
   font-size: max(10px, calc(var(--hb-font-size) - 1px));
-  line-height: 1;
+  line-height: normal;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -1887,11 +1887,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .hb-workspace-btn svg {
   width: clamp(10px, calc(var(--hb-font-size) * 0.9), 15px);
   height: clamp(10px, calc(var(--hb-font-size) * 0.9), 15px);
+  display: block;
   flex-shrink: 0;
 }
 
@@ -2073,15 +2079,28 @@
   white-space: nowrap;
 }
 
+.hb-empty-cta > span {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 .hb-empty-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(20px, calc(var(--hb-font-size) + 10px), 28px);
   border: 1px solid var(--hb-border);
   border-radius: 999px;
   background: transparent;
   color: var(--hb-accent-text);
-  padding: 2px 8px;
+  padding: 0 9px;
   font: inherit;
   font-size: max(10px, calc(var(--hb-font-size) - 1px));
+  line-height: normal;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -2260,7 +2279,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   unicode-bidi: plaintext;
+}
+
+.hb-badge-label,
+.hb-btn-label,
+.hb-pill-label,
+.hb-kbd-label {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .hb-folder-badge {
@@ -2274,7 +2308,7 @@
   background: var(--hb-badge-bg);
   color: var(--hb-badge-text);
   font-size: clamp(9px, calc(var(--hb-font-size) - 2px), 13px);
-  line-height: 1;
+  line-height: normal;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -2337,7 +2371,7 @@
 }
 
 .hb-root[data-density="icon-only"] .hb-item[data-kind="folder"] .hb-item-label {
-  display: inline;
+  display: block;
   font-size: max(10px, calc(var(--hb-font-size) - 1px));
 }
 
@@ -2358,7 +2392,7 @@
 .hb-root[data-show-favicons="false"][data-density="icon-only"]
   .hb-item:not([data-kind="folder"])
   .hb-item-label {
-  display: inline;
+  display: block;
 }
 
 /* ==========================================================================
@@ -2524,7 +2558,11 @@
 
 .hb-tooltip-title {
   font-size: 11px;
-  line-height: 15px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   font-weight: 600;
   color: var(--hb-menu-text);
   overflow: hidden;
@@ -2536,7 +2574,11 @@
 
 .hb-tooltip-sub {
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   color: var(--hb-menu-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -2764,6 +2806,7 @@
 
 .hb-search-input {
   width: 100%;
+  height: 100%;
   min-width: 0;
   border: 0;
   outline: none;
@@ -2771,6 +2814,7 @@
   color: var(--hb-text);
   font: inherit;
   font-size: var(--hb-font-size);
+  line-height: normal;
 }
 
 .hb-search-input::placeholder {
@@ -3087,7 +3131,10 @@
   margin-inline-start: auto;
   padding-inline-start: 14px;
   font-size: var(--hb-font-size-sub);
-  line-height: 1;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
   flex-shrink: 0;
 }
@@ -3126,12 +3173,43 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
+.hb-menu-item-text:has(> .hb-menu-item-sub) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-block: 0;
+  overflow: visible;
+  text-box-trim: none;
+}
+
+.hb-menu-item-text:has(> .hb-menu-item-sub) > :first-child {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .hb-menu-item-sub {
   display: block;
+  min-width: 0;
   font-size: var(--hb-font-size-sub);
-  line-height: calc(var(--hb-font-size-sub) + 4px);
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   color: var(--hb-menu-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3150,8 +3228,15 @@
 }
 
 .hb-menu-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--hb-menu-text-muted);
   flex-shrink: 0;
+}
+
+.hb-menu-chevron > * {
+  display: block;
 }
 
 .hb-menu-sep {
@@ -3287,14 +3372,27 @@
   display: none;
 }
 
+.hb-toast-msg {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 .hb-toast-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(24px, calc(var(--hb-font-size) + 12px), 32px);
   border: 0;
   border-radius: 6px;
-  padding: 4px 10px;
+  padding: 0 10px;
   background: var(--hb-accent);
   color: var(--hb-accent-fg);
   font: inherit;
+  line-height: normal;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 90ms ease,
@@ -3444,13 +3542,19 @@ dialog.hb-dialog::backdrop {
 
 .hb-shortcut-placeholder {
   font-size: 12px;
-  line-height: 16px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
 }
 
 .hb-kbd-plus {
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
   font-weight: 600;
 }
@@ -3479,6 +3583,7 @@ dialog.hb-dialog::backdrop {
   background: var(--hb-menu-input-bg);
   color: var(--hb-menu-text);
   font: inherit;
+  line-height: normal;
 }
 
 .hb-field input:focus-visible,
@@ -3495,6 +3600,9 @@ dialog.hb-dialog::backdrop {
 }
 
 .hb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 30px;
   padding: 0 12px;
   border-radius: 7px;
@@ -3502,7 +3610,9 @@ dialog.hb-dialog::backdrop {
   background: transparent;
   color: var(--hb-menu-text);
   font: inherit;
+  line-height: normal;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 90ms ease,
@@ -3582,6 +3692,7 @@ dialog.hb-dialog::backdrop {
 .hb-ext-search-wrap > :first-child {
   width: 13px;
   height: 13px;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -3594,13 +3705,14 @@ dialog.hb-dialog::backdrop {
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
+  height: 100%;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--hb-menu-text);
   font: inherit;
   font-size: 12px;
-  line-height: 16px;
+  line-height: normal;
 }
 
 .hb-ext-search::placeholder {
@@ -3624,6 +3736,10 @@ dialog.hb-dialog::backdrop {
     color 80ms ease,
     border-color 80ms ease,
     transform var(--hb-dur-micro) var(--hb-ease-out);
+}
+
+.hb-ext-view-btn > * {
+  display: block;
 }
 
 .hb-ext-view-btn:hover {
@@ -3650,7 +3766,7 @@ dialog.hb-dialog::backdrop {
   box-shadow: var(--hb-kbd-shadow);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3661,17 +3777,24 @@ dialog.hb-dialog::backdrop {
   min-height: 16px;
   padding: 0 4px;
   font-size: 9px;
-  line-height: 12px;
 }
 
 .hb-kbd-tile {
   min-height: 15px;
+  min-width: 0;
   max-width: 100%;
   padding: 0 4px;
   font-size: 9px;
-  line-height: 12px;
+  overflow: hidden;
+}
+
+.hb-kbd-tile > .hb-kbd-label {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 3px;
 }
 
 .hb-kbd-lg {
@@ -3680,7 +3803,6 @@ dialog.hb-dialog::backdrop {
   padding: 0 8px;
   border-radius: 6px;
   font-size: 12px;
-  line-height: 18px;
 }
 
 /* Compact 1-Click Extension Profile Switcher Strip */
@@ -3724,7 +3846,7 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text);
   font: inherit;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -3740,6 +3862,11 @@ dialog.hb-dialog::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   unicode-bidi: plaintext;
 }
 
@@ -3782,7 +3909,7 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text-muted);
   font: inherit;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -3839,7 +3966,7 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text-muted);
   font: inherit;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 500;
   cursor: pointer;
   transition:
@@ -3866,7 +3993,10 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-tab-count {
   font-size: 10px;
-  line-height: 12px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   font-variant-numeric: tabular-nums;
   opacity: 0.88;
 }
@@ -3921,18 +4051,26 @@ dialog.hb-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 8px 2px;
+  padding: 6px 8px 4px;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 700;
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--hb-menu-text-muted);
 }
 
+.hb-ext-section-title,
+.hb-ext-section-count {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 .hb-ext-section-head:not(:first-child) {
   margin-top: 4px;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--hb-menu-border);
 }
 
@@ -3996,7 +4134,11 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-name {
   font-size: 12px;
-  line-height: 16px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   font-weight: 500;
   color: var(--hb-menu-text);
   overflow: hidden;
@@ -4011,8 +4153,12 @@ dialog.hb-dialog::backdrop {
 }
 
 .hb-ext-version {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 16px;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   padding: 0 5px;
   border-radius: 999px;
   background: transparent;
@@ -4031,8 +4177,10 @@ dialog.hb-dialog::backdrop {
 .hb-ext-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 16px;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   padding: 0 5px;
   border-radius: 4px;
   background: var(--hb-menu-accent-soft, var(--hb-accent-soft));
@@ -4369,7 +4517,11 @@ dialog.hb-dialog::backdrop {
 .hb-ext-tile-name {
   width: 100%;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4406,7 +4558,11 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-preview-name {
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   font-weight: 600;
   color: var(--hb-menu-text);
   overflow: hidden;
@@ -4418,7 +4574,10 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-preview-meta {
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -4426,7 +4585,11 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-preview-hint {
   font-size: 10px;
-  line-height: 13px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   color: var(--hb-menu-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4457,8 +4620,9 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text-muted);
   font: inherit;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 80ms ease,
@@ -4469,6 +4633,7 @@ dialog.hb-dialog::backdrop {
 .hb-ext-footer-btn > :first-child {
   width: 13px;
   height: 13px;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -4505,6 +4670,7 @@ dialog.hb-dialog::backdrop {
 .hb-ext-onboard-badge > * {
   width: 20px;
   height: 20px;
+  display: block;
 }
 
 .hb-ext-onboard-title {

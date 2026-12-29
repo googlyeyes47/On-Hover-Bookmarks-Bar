@@ -30,7 +30,6 @@ import {
   sanitizeCustomPresets,
   sanitizeOptionalHex,
   sanitizeSettings,
-  UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
   ACCENT_PRESET_OPTIONS,
@@ -80,7 +79,6 @@ import type {
   AccentPreset,
   ApplyExtensionProfileResult,
   BarBorderStyle,
-  BaseNonMetalThemeId,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
@@ -105,7 +103,6 @@ import type {
   SiteRuleMode,
   StudioThemeMode,
   SurfaceTexture,
-  ThemeEditionTier,
   ThemeEffectOption,
   ThemeEffectPrimitive,
   ThemePresetCategory,
@@ -414,7 +411,7 @@ const TEXTURE_STAGE_LABELS: Record<Settings["surfaceTexture"], string> = {
 type ThemeCategoryFilter = "all" | ThemePresetCategory;
 
 const THEME_CATEGORY_LABELS: Record<ThemePresetCategory, string> = {
-  metals: "Brushed Metals",
+  metals: "Metals",
   seasons: "Seasons",
   dark: "Dark",
   daylight: "Daylight",
@@ -441,18 +438,12 @@ const THEME_CATEGORY_FILTER_ORDER: readonly ThemeCategoryFilter[] = [
   "classic",
 ];
 
-type ThemeGalleryViewMode = "families" | "editions";
-
-const THEME_EDITION_TIER_LABELS: Record<ThemeEditionTier, string> = {
-  "authentic-pure": "Authentic Pure",
-  "sculpted-tactile": "Sculpted Tactile",
-  "collector-atelier": "Collector Atelier",
-};
-
-const THEME_EDITION_MEDAL_LABELS: Record<1 | 2 | 3, string> = {
-  1: "Gold",
-  2: "Silver",
-  3: "Bronze",
+const JURY_RANK_MEDAL_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: "#1 Gold",
+  2: "#2 Silver",
+  3: "#3 Bronze",
+  4: "#4",
+  5: "#5",
 };
 
 const LEGACY_CATEGORY_ORDER: readonly Exclude<ThemePresetCategory, "metals">[] = [
@@ -463,7 +454,7 @@ const LEGACY_CATEGORY_ORDER: readonly Exclude<ThemePresetCategory, "metals">[] =
   "classic",
 ];
 
-const BRUSHED_METAL_PRESETS: readonly BrowserThemePreset[] = [
+const LUXURY_METAL_PRESETS: readonly BrowserThemePreset[] = [
   ...PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId)),
 ].sort((a, b) => {
   const ra = a.juryRank ?? Number.POSITIVE_INFINITY;
@@ -474,20 +465,6 @@ const BRUSHED_METAL_PRESETS: readonly BrowserThemePreset[] = [
   if (sa !== sb) return sb - sa;
   return 0;
 });
-
-const ALL_PBR_GALLERY_PRESETS: readonly BrowserThemePreset[] = (() => {
-  const ordered: BrowserThemePreset[] = [];
-  for (const primary of PRIMARY_THEME_PRESETS) {
-    ordered.push(primary);
-    if (primary.familyId && primary.pbrFinishId) {
-      const family = UPGRADED_THEME_FAMILIES.get(primary.familyId);
-      if (family) {
-        ordered.push(family[1], family[2]);
-      }
-    }
-  }
-  return ordered;
-})();
 
 function formatThemePresetDisplayName(preset: BrowserThemePreset): string {
   if (preset.editionName && !preset.name.includes(preset.editionName)) {
@@ -515,7 +492,7 @@ function buildThemePresetSearchHaystack(p: BrowserThemePreset): string {
   ];
   if (p.metalFinishId) {
     const metalMeta = METAL_FINISH_MAP.get(p.metalFinishId);
-    parts.push("brushed metal", "brushed metals", "metal", "metallic", "alloy", p.metalFinishId);
+    parts.push("luxury metals", "metals", "metal", "metallic", "satin", "alloy", p.metalFinishId);
     if (metalMeta) {
       parts.push(
         metalMeta.name,
@@ -526,26 +503,10 @@ function buildThemePresetSearchHaystack(p: BrowserThemePreset): string {
     }
   }
   if (p.editionName) {
-    parts.push(p.editionName, "pbr", "procedural", "edition", "editions");
+    parts.push(p.editionName, "pbr", "procedural", "craft", "material");
   }
-  if (p.editionTier) {
-    parts.push(p.editionTier, THEME_EDITION_TIER_LABELS[p.editionTier]);
-  }
-  if (p.editionRank) {
-    parts.push(
-      `edition ${p.editionRank}`,
-      `edition #${p.editionRank}`,
-      `ed ${p.editionRank}`,
-      `ed #${p.editionRank}`,
-      THEME_EDITION_MEDAL_LABELS[p.editionRank],
-      "top 3",
-      "jury editions",
-    );
-    if (p.editionRank === 1) {
-      parts.push("3 editions");
-    }
-  }
-  if (p.juryRank) {
+  const medalRank = p.juryRank ?? p.nonMetalJuryRank;
+  if (medalRank) {
     parts.push(
       "top 5",
       "top5",
@@ -554,19 +515,9 @@ function buildThemePresetSearchHaystack(p: BrowserThemePreset): string {
       "jury pick",
       "winner",
       "podium",
-      `#${p.juryRank}`,
-    );
-  }
-  if (p.nonMetalJuryRank) {
-    parts.push(
-      "top 5",
-      "top5",
-      "grand jury",
-      "jury",
-      "jury pick",
-      "winner",
-      "podium",
-      `#${p.nonMetalJuryRank}`,
+      "medal",
+      JURY_RANK_MEDAL_LABELS[medalRank],
+      `#${medalRank}`,
     );
   }
   if (p.isLegacy) {
@@ -575,6 +526,23 @@ function buildThemePresetSearchHaystack(p: BrowserThemePreset): string {
   const raw = parts.join(" ").toLowerCase();
   const folded = normalizeThemeSearchText(raw);
   return folded === raw ? raw : `${raw} ${folded}`;
+}
+
+function uiLabel(text = "", extraClass = ""): HTMLSpanElement {
+  return el("span", {
+    className: extraClass ? `ui-label ${extraClass}` : "ui-label",
+    text,
+  });
+}
+
+function setUiLabelText(container: HTMLElement, text: string): void {
+  const existing = container.querySelector<HTMLElement>(".ui-label");
+  if (existing) {
+    existing.textContent = text;
+    return;
+  }
+  clearNode(container);
+  container.appendChild(uiLabel(text));
 }
 
 const ACCENT_PRESET_MAP = new Map<AccentPreset, (typeof ACCENT_PRESET_OPTIONS)[number]>(
@@ -1691,10 +1659,7 @@ function createLivePreview(
     text: "Live Preview · Edge · Native · Elevated Shadow",
   });
 
-  const stageTagEl = el("span", {
-    className: "preview-stage-tag",
-    text: "Subtle 3D · Spring",
-  });
+  const stageTagEl = el("span", { className: "preview-stage-tag" }, uiLabel("Subtle 3D · Spring"));
 
   const browserBar = el(
     "div",
@@ -1706,7 +1671,7 @@ function createLivePreview(
       el("span", { className: "preview-win-dot" }),
       el("span", { className: "preview-win-dot" }),
     ),
-    el("div", { className: "preview-omnibox", text: "hoverbar.app" }),
+    el("div", { className: "preview-omnibox" }, uiLabel("hoverbar.app", "ui-label-ellipsis")),
     stageTagEl,
   );
 
@@ -1926,10 +1891,15 @@ function createLivePreview(
   });
 
   const tooltipTitleEl = el("span", { className: "hb-tooltip-title" });
-  const tooltipKbdEl = el("kbd", {
-    className: "hb-kbd hb-kbd-sm",
-    attrs: { hidden: "" },
-  });
+  const tooltipKbdLabelEl = el("span");
+  const tooltipKbdEl = el(
+    "kbd",
+    {
+      className: "hb-kbd hb-kbd-sm",
+      attrs: { hidden: "" },
+    },
+    tooltipKbdLabelEl,
+  );
   const tooltipSubEl = el("span", {
     className: "hb-tooltip-sub",
     attrs: { hidden: "" },
@@ -2022,10 +1992,10 @@ function createLivePreview(
     tooltipTitleEl.textContent = target.title;
 
     if (target.shortcutBadge) {
-      tooltipKbdEl.textContent = target.shortcutBadge;
+      tooltipKbdLabelEl.textContent = target.shortcutBadge;
       tooltipKbdEl.hidden = false;
     } else {
-      tooltipKbdEl.textContent = "";
+      tooltipKbdLabelEl.textContent = "";
       tooltipKbdEl.hidden = true;
     }
 
@@ -2737,7 +2707,7 @@ function createLivePreview(
               attrs: { "aria-pressed": isActive ? "true" : "false" },
             },
             makeProfileIconSvg(prof.icon, 10),
-            prof.name,
+            el("span", { text: prof.name }),
           ),
         );
       }
@@ -2745,24 +2715,27 @@ function createLivePreview(
       for (const prof of SAMPLE_PREVIEW_PROFILES) {
         const isActive = activeSampleProfileId === prof.id;
         profilesRow.appendChild(
-          el("button", {
-            className: "hb-preview-ext-profile-chip",
-            type: "button",
-            text: prof.name,
-            attrs: { "aria-pressed": isActive ? "true" : "false" },
-            on: {
-              click: () => {
-                activeSampleProfileId = prof.id;
-                const targetSet =
-                  prof.enabledIds === "all" ? null : new Set<string>(prof.enabledIds);
-                for (const ext of previewExtensions) {
-                  ext.enabled = targetSet === null ? true : targetSet.has(ext.id);
-                }
-                renderPreviewPinnedCluster(getCurrentSettings(), true);
-                renderPreviewExtensions(getCurrentSettings());
+          el(
+            "button",
+            {
+              className: "hb-preview-ext-profile-chip",
+              type: "button",
+              attrs: { "aria-pressed": isActive ? "true" : "false" },
+              on: {
+                click: () => {
+                  activeSampleProfileId = prof.id;
+                  const targetSet =
+                    prof.enabledIds === "all" ? null : new Set<string>(prof.enabledIds);
+                  for (const ext of previewExtensions) {
+                    ext.enabled = targetSet === null ? true : targetSet.has(ext.id);
+                  }
+                  renderPreviewPinnedCluster(getCurrentSettings(), true);
+                  renderPreviewExtensions(getCurrentSettings());
+                },
               },
             },
-          }),
+            el("span", { text: prof.name }),
+          ),
         );
       }
     }
@@ -2832,7 +2805,9 @@ function createLivePreview(
             el("span", { className: "hb-preview-ext-dot", attrs: { "aria-hidden": "true" } }),
           ),
           el("span", { className: "hb-preview-ext-tile-name", text: ext.shortName }),
-          badgeChord ? el("kbd", { className: "hb-preview-ext-kbd", text: badgeChord }) : null,
+          badgeChord
+            ? el("kbd", { className: "hb-preview-ext-kbd" }, el("span", { text: badgeChord }))
+            : null,
         );
         grid.appendChild(tile);
       }
@@ -2883,7 +2858,9 @@ function createLivePreview(
               makeStarSvg(true, 10),
             )
           : null,
-        badgeChord ? el("kbd", { className: "hb-preview-ext-kbd", text: badgeChord }) : null,
+        badgeChord
+          ? el("kbd", { className: "hb-preview-ext-kbd" }, el("span", { text: badgeChord }))
+          : null,
         el("span", { className: "hb-preview-ext-switch", attrs: { "aria-hidden": "true" } }),
       );
       list.appendChild(row);
@@ -3013,10 +2990,11 @@ function createLivePreview(
           node.children && node.children.length > 0
             ? node.children.filter((c) => c.type !== "separator").length
             : 4;
-        const badge = el("span", {
-          className: "hb-folder-badge",
-          text: String(childCount),
-        });
+        const badge = el(
+          "span",
+          { className: "hb-folder-badge" },
+          el("span", { text: String(childCount) }),
+        );
         badge.hidden = !showBadges;
         folderBadges.push(badge);
 
@@ -3207,17 +3185,20 @@ function createLivePreview(
 
   for (const [id, label] of backdropOpts) {
     const selected = id === backdrop;
-    const btn = el("button", {
-      className: "backdrop-btn",
-      type: "button",
-      text: label,
-      attrs: {
-        role: "radio",
-        "aria-checked": selected ? "true" : "false",
-        tabindex: selected ? "0" : "-1",
+    const btn = el(
+      "button",
+      {
+        className: "backdrop-btn",
+        type: "button",
+        attrs: {
+          role: "radio",
+          "aria-checked": selected ? "true" : "false",
+          tabindex: selected ? "0" : "-1",
+        },
+        on: { click: () => setBackdrop(id) },
       },
-      on: { click: () => setBackdrop(id) },
-    });
+      uiLabel(label),
+    );
     btn.addEventListener("keydown", (ev) => {
       const idx = backdropOpts.findIndex(([optId]) => optId === id);
       let nextIdx = -1;
@@ -3249,7 +3230,7 @@ function createLivePreview(
       stageWrap.hidden = false;
       previewCard.dataset.collapsed = "false";
       collapseBtn.setAttribute("aria-expanded", "true");
-      collapseBtn.textContent = "Collapse";
+      setUiLabelText(collapseBtn, "Collapse");
     }
     closePreviewMenu(true);
     if (revealRaf1 !== null) {
@@ -3296,7 +3277,7 @@ function createLivePreview(
             stageWrap.hidden = false;
             previewCard.dataset.collapsed = "false";
             collapseBtn.setAttribute("aria-expanded", "true");
-            collapseBtn.textContent = "Collapse";
+            setUiLabelText(collapseBtn, "Collapse");
           }
           menuPinned = true;
           syncMenuToggleBtn();
@@ -3312,7 +3293,7 @@ function createLivePreview(
       ],
       12,
     ),
-    "Menu",
+    uiLabel("Menu"),
   );
   syncMenuToggleBtn = () => {
     menuToggleBtn.setAttribute(
@@ -3339,14 +3320,14 @@ function createLivePreview(
             stageWrap.hidden = false;
             previewCard.dataset.collapsed = "false";
             collapseBtn.setAttribute("aria-expanded", "true");
-            collapseBtn.textContent = "Collapse";
+            setUiLabelText(collapseBtn, "Collapse");
           }
           openPreviewExtensions(true);
         },
       },
     },
     makePuzzleSvg(12),
-    "Ext",
+    uiLabel("Ext"),
   );
   syncExtToggleBtn = () => {
     extToggleBtn.setAttribute(
@@ -3373,7 +3354,7 @@ function createLivePreview(
             stageWrap.hidden = false;
             previewCard.dataset.collapsed = "false";
             collapseBtn.setAttribute("aria-expanded", "true");
-            collapseBtn.textContent = "Collapse";
+            setUiLabelText(collapseBtn, "Collapse");
           }
           openPreviewContextMenu(null, true);
         },
@@ -3387,7 +3368,7 @@ function createLivePreview(
       ],
       12,
     ),
-    "Right-Click",
+    uiLabel("Right-Click"),
   );
   syncCtxToggleBtn = (s = getCurrentSettings()) => {
     const hiddenCount = countHiddenRightIcons(s);
@@ -3406,43 +3387,43 @@ function createLivePreview(
       on: { click: () => replayReveal(getCurrentSettings()) },
     },
     svgIcon([{ tag: "polygon", attrs: { points: "6 4 20 12 6 20 6 4" } }], 11),
-    "Test Reveal",
+    uiLabel("Test Reveal"),
   );
 
-  const collapseBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Collapse",
-    attrs: { "aria-expanded": "true", "aria-controls": "hb-preview-stage" },
-    on: {
-      click: () => {
-        collapsed = !collapsed;
-        stageWrap.hidden = collapsed;
-        previewCard.dataset.collapsed = collapsed ? "true" : "false";
-        collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-        collapseBtn.textContent = collapsed ? "Expand" : "Collapse";
-        if (collapsed) {
-          hidePreviewTooltip(false);
-          closePreviewMenu(true);
-        } else {
-          requestAnimationFrame(() => {
-            if (!collapsed && barEl.isConnected) {
-              syncPreviewMetalCanvas(
-                lastRenderedSettings ?? getCurrentSettings(),
-                lastEffectiveDark,
-                lastSurfaceBarHex,
-              );
-            }
-          });
-        }
+  const collapseBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      attrs: { "aria-expanded": "true", "aria-controls": "hb-preview-stage" },
+      on: {
+        click: () => {
+          collapsed = !collapsed;
+          stageWrap.hidden = collapsed;
+          previewCard.dataset.collapsed = collapsed ? "true" : "false";
+          collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+          setUiLabelText(collapseBtn, collapsed ? "Expand" : "Collapse");
+          if (collapsed) {
+            hidePreviewTooltip(false);
+            closePreviewMenu(true);
+          } else {
+            requestAnimationFrame(() => {
+              if (!collapsed && barEl.isConnected) {
+                syncPreviewMetalCanvas(
+                  lastRenderedSettings ?? getCurrentSettings(),
+                  lastEffectiveDark,
+                  lastSurfaceBarHex,
+                );
+              }
+            });
+          }
+        },
       },
     },
-  });
+    uiLabel("Collapse"),
+  );
 
-  const telemetryWcagEl = el("span", {
-    className: "telemetry-wcag",
-    text: "AAA 12.6:1",
-  });
+  const telemetryWcagEl = el("span", { className: "telemetry-wcag" }, uiLabel("AAA 12.6:1"));
   const telemetrySpecEl = el("span", {
     className: "telemetry-spec",
     text: "Edge · 34px · 12px · r8",
@@ -3805,7 +3786,10 @@ function createLivePreview(
       s.visualStyle !== "high-contrast" && s.surfaceTexture !== "smooth"
         ? `${TEXTURE_STAGE_LABELS[s.surfaceTexture]} · `
         : "";
-    stageTagEl.textContent = `${activeTexture}${DEPTH_STAGE_LABELS[s.depth3d]} · ${MOTION_STAGE_LABELS[s.motionStyle]}`;
+    setUiLabelText(
+      stageTagEl,
+      `${activeTexture}${DEPTH_STAGE_LABELS[s.depth3d]} · ${MOTION_STAGE_LABELS[s.motionStyle]}`,
+    );
 
     const activeThemePreset =
       s.themeSurfaceMode === "preset" ? BROWSER_THEME_PRESET_MAP.get(s.themePresetId) : undefined;
@@ -3827,7 +3811,7 @@ function createLivePreview(
       deriveSurfaceThemeTokens(isDarkBar ? "#292a2d" : "#ffffff", "", "", isDarkBar);
     const barCr = s.visualStyle === "high-contrast" ? 21.0 : telemetryTokens.barTextContrast;
     const wcagGrade = barCr >= 7.0 ? "AAA" : "AA";
-    telemetryWcagEl.textContent = `${wcagGrade} ${barCr.toFixed(1)}:1`;
+    setUiLabelText(telemetryWcagEl, `${wcagGrade} ${barCr.toFixed(1)}:1`);
     telemetryWcagEl.title = `Bar text contrast ${barCr.toFixed(1)}:1 · Menu text ${telemetryTokens.menuTextContrast.toFixed(1)}:1`;
 
     telemetrySpecEl.textContent = `${LAYOUT_LABELS[s.barLayout]} · ${s.barHeightPx}px · ${s.fontSizePx}px · r${s.itemRadiusPx}`;
@@ -3868,7 +3852,7 @@ function createLivePreview(
       stageWrap.hidden = false;
       previewCard.dataset.collapsed = "false";
       collapseBtn.setAttribute("aria-expanded", "true");
-      collapseBtn.textContent = "Collapse";
+      setUiLabelText(collapseBtn, "Collapse");
     }
     closePreviewMenu(true);
     const target = firstBookmarkTooltipTarget ?? firstItemTooltipTarget;
@@ -3936,7 +3920,7 @@ async function initOptions(): Promise<void> {
   ) => {
     statusMsgEl.textContent = msg;
     if (opts?.actionLabel && opts.onAction) {
-      statusActionBtn.textContent = opts.actionLabel;
+      setUiLabelText(statusActionBtn, opts.actionLabel);
       statusActionBtn.hidden = false;
       statusActionHandler = opts.onAction;
     } else {
@@ -4232,14 +4216,16 @@ async function initOptions(): Promise<void> {
         ? aliasedInitial
         : "appearance";
 
-  const wsTabBadge = el("span", {
-    className: "tab-badge",
-    text: `${settings.workspaceFolderIds.length}/${MAX_WORKSPACES}`,
-  });
-  const sitesTabBadge = el("span", {
-    className: "tab-badge",
-    text: String(Object.keys(settings.siteRules).length),
-  });
+  const wsTabBadge = el(
+    "span",
+    { className: "tab-badge" },
+    uiLabel(`${settings.workspaceFolderIds.length}/${MAX_WORKSPACES}`),
+  );
+  const sitesTabBadge = el(
+    "span",
+    { className: "tab-badge" },
+    uiLabel(String(Object.keys(settings.siteRules).length)),
+  );
 
   const tabDefinitions: ReadonlyArray<{
     id: TabId;
@@ -4325,7 +4311,7 @@ async function initOptions(): Promise<void> {
       ),
     ),
     searchInput,
-    el("span", { className: "sidebar-search-kbd", text: "/", attrs: { "aria-hidden": "true" } }),
+    el("span", { className: "sidebar-search-kbd", attrs: { "aria-hidden": "true" } }, uiLabel("/")),
   );
 
   const tabIndicator = el("span", {
@@ -4507,11 +4493,14 @@ async function initOptions(): Promise<void> {
         "div",
         { className: "brand-title-row" },
         el("h1", { text: "Hover Bar" }),
-        el("span", {
-          className: "version-chip",
-          text: `v${shortVer}`,
-          title: `Hover Bar v${manifestVer}`,
-        }),
+        el(
+          "span",
+          {
+            className: "version-chip",
+            title: `Hover Bar v${manifestVer}`,
+          },
+          uiLabel(`v${shortVer}`),
+        ),
       ),
       el("p", { className: "brand-sub", text: "Settings" }),
       railThemeBar,
@@ -4525,7 +4514,9 @@ async function initOptions(): Promise<void> {
         "div",
         { className: "pill" },
         el("span", { className: "pill-dot", attrs: { "aria-hidden": "true" } }),
-        initState.wasmActive ? "Rust/WASM Background Engine Active" : "TS Fallback Engine Active",
+        uiLabel(
+          initState.wasmActive ? "Rust/WASM Background Engine Active" : "TS Fallback Engine Active",
+        ),
       ),
       el("p", {
         className: "sidebar-hint",
@@ -4544,7 +4535,7 @@ async function initOptions(): Promise<void> {
             },
           },
         },
-        "Open Playground",
+        uiLabel("Open Playground"),
       ),
     ),
   );
@@ -4569,34 +4560,40 @@ async function initOptions(): Promise<void> {
 
   const makeStudioPageHeader = (tabId: TabId, title: string, subtitle: string): HTMLElement => {
     const keys = SECTION_RESET_KEYS[tabId];
-    const modPill = el("span", {
-      className: "studio-mod-pill",
-      dataset: { modified: "false" },
-      text: "Defaults",
-    });
-    const resetSectionBtn = el("button", {
-      className: "btn btn-sm studio-reset-section-btn",
-      type: "button",
-      text: "Reset Section",
-      on: {
-        click: () => {
-          if (keys.length === 0) return;
-          const prevSnapshot: Partial<Settings> = {};
-          const resetPatch: Partial<Settings> = {};
-          for (const key of keys) {
-            (prevSnapshot as Record<string, unknown>)[key] = settings[key];
-            (resetPatch as Record<string, unknown>)[key] = DEFAULT_SETTINGS[key];
-          }
-          void patch(resetPatch, `Reset ${title} to defaults`, {
-            durationMs: 4500,
-            actionLabel: "Undo",
-            onAction: () => {
-              void patch(prevSnapshot, `Restored ${title} settings`);
-            },
-          });
+    const modPill = el(
+      "span",
+      {
+        className: "studio-mod-pill",
+        dataset: { modified: "false" },
+      },
+      uiLabel("Defaults"),
+    );
+    const resetSectionBtn = el(
+      "button",
+      {
+        className: "btn btn-sm studio-reset-section-btn",
+        type: "button",
+        on: {
+          click: () => {
+            if (keys.length === 0) return;
+            const prevSnapshot: Partial<Settings> = {};
+            const resetPatch: Partial<Settings> = {};
+            for (const key of keys) {
+              (prevSnapshot as Record<string, unknown>)[key] = settings[key];
+              (resetPatch as Record<string, unknown>)[key] = DEFAULT_SETTINGS[key];
+            }
+            void patch(resetPatch, `Reset ${title} to defaults`, {
+              durationMs: 4500,
+              actionLabel: "Undo",
+              onAction: () => {
+                void patch(prevSnapshot, `Restored ${title} settings`);
+              },
+            });
+          },
         },
       },
-    }) as HTMLButtonElement;
+      uiLabel("Reset Section"),
+    ) as HTMLButtonElement;
 
     const actionsWrap =
       keys.length > 0
@@ -4607,7 +4604,7 @@ async function initOptions(): Promise<void> {
       syncControlFns.push((s) => {
         const count = countSectionModifications(tabId, s);
         modPill.dataset.modified = count > 0 ? "true" : "false";
-        modPill.textContent = count === 0 ? "All defaults" : `${count} modified`;
+        setUiLabelText(modPill, count === 0 ? "All defaults" : `${count} modified`);
         resetSectionBtn.disabled = count === 0;
       });
     }
@@ -4650,11 +4647,11 @@ async function initOptions(): Promise<void> {
             "aria-controls": bodyId,
           },
         },
-        el("span", { text: title }),
+        uiLabel(title),
         el(
           "span",
           { className: "studio-drawer-meta" },
-          el("span", { text: metaText }),
+          uiLabel(metaText),
           el("span", { className: "studio-drawer-chevron" }, makeChevronDownSvg(14)),
         ),
       ) as HTMLButtonElement,
@@ -4768,19 +4765,22 @@ async function initOptions(): Promise<void> {
       if (!opt) continue;
       const [val, text] = opt;
       const selected = String(settings[key]) === val;
-      const btn = el("button", {
-        className: "seg-option",
-        type: "button",
-        text,
-        attrs: {
-          role: "radio",
-          "aria-checked": selected ? "true" : "false",
-          tabindex: selected ? "0" : "-1",
+      const btn = el(
+        "button",
+        {
+          className: "seg-option",
+          type: "button",
+          attrs: {
+            role: "radio",
+            "aria-checked": selected ? "true" : "false",
+            tabindex: selected ? "0" : "-1",
+          },
+          on: {
+            click: () => selectOption(val),
+          },
         },
-        on: {
-          click: () => selectOption(val),
-        },
-      });
+        uiLabel(text),
+      );
 
       btn.addEventListener("keydown", (ev) => {
         let nextIdx = -1;
@@ -5171,12 +5171,15 @@ async function initOptions(): Promise<void> {
   });
 
   let customLookBusy = false;
-  const saveCustomLookBtn = el("button", {
-    className: "btn btn-primary btn-sm",
-    id: "hb-save-custom-look-btn",
-    type: "button",
-    text: "Save Current Look",
-  }) as HTMLButtonElement;
+  const saveCustomLookBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm",
+      id: "hb-save-custom-look-btn",
+      type: "button",
+    },
+    uiLabel("Save Current Look"),
+  ) as HTMLButtonElement;
 
   const resolveLookPreviewDots = (lookPatch: Partial<Settings>): [string, string] => {
     let surfaceHex = "#d2d6dc";
@@ -5237,7 +5240,7 @@ async function initOptions(): Promise<void> {
           surfaceDot,
           accentDot,
         ),
-        el("span", { text: look.name }),
+        uiLabel(look.name),
       );
 
       const deleteIdx = idx;
@@ -5503,7 +5506,7 @@ async function initOptions(): Promise<void> {
       el("h2", { text: "Hover Bar Themes & Surface Material" }),
       el("span", {
         className: "card-sub",
-        text: "71 Procedural PBR Finishes · 37 Families · 17 Legacy",
+        text: `${PRIMARY_THEME_PRESETS.length} Procedural PBR Themes · ${LEGACY_THEME_PRESETS.length} Legacy`,
       }),
     ),
   );
@@ -5534,7 +5537,7 @@ async function initOptions(): Promise<void> {
     ),
   );
 
-  // Block 2 — Categorized Hover Bar Theme Gallery (Families 37 / All Editions 71)
+  // Block 2 — Categorized Hover Bar Theme Gallery (33 Perfected PBR Themes: 15 Luxury Metals + 18 PBR Surfaces)
   const swatchBlockLabelId = `hb-theme-swatches-${++controlCounter}`;
   const swatchBlockLabel = el("span", {
     id: swatchBlockLabelId,
@@ -5543,32 +5546,16 @@ async function initOptions(): Promise<void> {
   });
   const swatchBlockDesc = el("span", {
     className: "row-desc",
-    text: "Procedural PBR metals & tactile materials pairing surfaces, dropdowns & accents.",
+    text: "Procedural PBR luxury metals & crafted tactile materials pairing surfaces, dropdowns & accents.",
   });
 
-  let activeGalleryViewMode: ThemeGalleryViewMode = "families";
   let activeThemeCatFilter: ThemeCategoryFilter = "all";
   let activeSettingsSearchTokens: string[] = [];
   const themeCatFilterBtns = new Map<ThemeCategoryFilter, HTMLButtonElement>();
-  const themeCatCountEls = new Map<ThemeCategoryFilter, HTMLElement>();
   const themeCatFilterBar = el("div", {
     className: "theme-cat-filter-bar",
     attrs: { role: "group", "aria-label": "Filter themes by category" },
   });
-
-  const themeViewModeBtns = new Map<ThemeGalleryViewMode, HTMLButtonElement>();
-  const themeViewModeBar = el("div", {
-    id: "hb-theme-view-mode",
-    className: "theme-view-mode",
-    attrs: { role: "group", "aria-label": "Theme gallery view mode" },
-  });
-
-  const themeGalleryToolbar = el(
-    "div",
-    { className: "theme-gallery-toolbar" },
-    themeCatFilterBar,
-    themeViewModeBar,
-  );
 
   const themeSwatchGrid = el("div", {
     id: "hb-theme-swatch-grid",
@@ -5576,31 +5563,23 @@ async function initOptions(): Promise<void> {
     attrs: { role: "radiogroup", "aria-labelledby": swatchBlockLabelId },
   });
   const themeChipBtns = new Map<BrowserThemePresetId, HTMLButtonElement>();
-  const themeChipCanvases = new Map<BrowserThemePresetId, HTMLCanvasElement>();
-  const themeChipEditionPills = new Map<BrowserThemePresetId, HTMLElement>();
   const themePresetSearchHaystack = new Map<BrowserThemePresetId, string>(
     BROWSER_THEME_PRESETS.map((p) => [p.id, buildThemePresetSearchHaystack(p)]),
   );
 
-  const getActiveGalleryPool = (): readonly BrowserThemePreset[] =>
-    activeGalleryViewMode === "editions" ? ALL_PBR_GALLERY_PRESETS : PRIMARY_THEME_PRESETS;
-
-  const getPresetsForCategory = (
-    cat: ThemeCategoryFilter,
-    pool: readonly BrowserThemePreset[] = getActiveGalleryPool(),
-  ): readonly BrowserThemePreset[] => {
-    if (cat === "all") return pool;
-    if (cat === "metals") return BRUSHED_METAL_PRESETS;
-    return pool.filter((p) => p.category === cat);
+  const getPresetsForCategory = (cat: ThemeCategoryFilter): readonly BrowserThemePreset[] => {
+    if (cat === "all") return PRIMARY_THEME_PRESETS;
+    if (cat === "metals") return LUXURY_METAL_PRESETS;
+    return PRIMARY_THEME_PRESETS.filter((p) => p.category === cat);
   };
 
   const getVisibleThemePresets = (): readonly BrowserThemePreset[] => {
     if (activeSettingsSearchTokens.length > 0) {
-      const tokenMatches = ALL_PBR_GALLERY_PRESETS.filter((p) => {
+      const tokenMatches = PRIMARY_THEME_PRESETS.filter((p) => {
         const hay = themePresetSearchHaystack.get(p.id) ?? "";
         return activeSettingsSearchTokens.every((tok) => hay.includes(tok));
       });
-      if (tokenMatches.length === 0) return getActiveGalleryPool();
+      if (tokenMatches.length === 0) return PRIMARY_THEME_PRESETS;
       if (
         tokenMatches.some((p) => p.juryRank !== undefined) &&
         tokenMatches.every((p) => Boolean(p.metalFinishId))
@@ -5608,6 +5587,17 @@ async function initOptions(): Promise<void> {
         return [...tokenMatches].sort((a, b) => {
           const ra = a.juryRank ?? Number.POSITIVE_INFINITY;
           const rb = b.juryRank ?? Number.POSITIVE_INFINITY;
+          if (ra !== rb) return ra - rb;
+          return (b.juryScore ?? 0) - (a.juryScore ?? 0);
+        });
+      }
+      if (
+        tokenMatches.some((p) => p.nonMetalJuryRank !== undefined) &&
+        tokenMatches.every((p) => Boolean(p.pbrFinishId))
+      ) {
+        return [...tokenMatches].sort((a, b) => {
+          const ra = a.nonMetalJuryRank ?? Number.POSITIVE_INFINITY;
+          const rb = b.nonMetalJuryRank ?? Number.POSITIVE_INFINITY;
           if (ra !== rb) return ra - rb;
           return (b.juryScore ?? 0) - (a.juryScore ?? 0);
         });
@@ -5620,32 +5610,19 @@ async function initOptions(): Promise<void> {
   const swatchDpr = Math.min(2, window.devicePixelRatio || 1);
   let lastSwatchDomOrderKey = "";
 
-  const syncThemeCategoryCounts = () => {
-    const pool = getActiveGalleryPool();
-    for (const cat of THEME_CATEGORY_FILTER_ORDER) {
-      const countEl = themeCatCountEls.get(cat);
-      if (countEl) {
-        countEl.textContent = `(${getPresetsForCategory(cat, pool).length})`;
-      }
-    }
-  };
-
   const syncThemeChipStates = (s: Settings) => {
     const isSearching = activeSettingsSearchTokens.length > 0;
-    themeGalleryToolbar.hidden = isSearching;
     themeCatFilterBar.hidden = isSearching;
-    themeViewModeBar.hidden = isSearching;
-    themeSwatchGrid.dataset.galleryView = activeGalleryViewMode;
 
     const visiblePresets = getVisibleThemePresets();
     const visibleSet = new Set(visiblePresets.map((p) => p.id));
 
     const orderedIds: BrowserThemePresetId[] =
       !isSearching && activeThemeCatFilter !== "metals"
-        ? ALL_PBR_GALLERY_PRESETS.map((p) => p.id)
+        ? PRIMARY_THEME_PRESETS.map((p) => p.id)
         : [
             ...visiblePresets.map((p) => p.id),
-            ...ALL_PBR_GALLERY_PRESETS.filter((p) => !visibleSet.has(p.id)).map((p) => p.id),
+            ...PRIMARY_THEME_PRESETS.filter((p) => !visibleSet.has(p.id)).map((p) => p.id),
           ];
     const nextOrderKey = orderedIds.join(",");
     let preserveFocus: HTMLElement | null = null;
@@ -5660,95 +5637,23 @@ async function initOptions(): Promise<void> {
       }
     }
 
-    const activePreset =
-      s.themeSurfaceMode === "preset" ? BROWSER_THEME_PRESET_MAP.get(s.themePresetId) : undefined;
-    const isFamiliesMode = !isSearching && activeGalleryViewMode === "families";
-
     let anyVisibleChecked = false;
     let firstVisibleBtn: HTMLButtonElement | undefined;
     for (const id of orderedIds) {
       const btn = themeChipBtns.get(id);
       if (!btn) continue;
-      const preset = BROWSER_THEME_PRESET_MAP.get(id);
       const isVisible = visibleSet.has(id);
       btn.hidden = !isVisible;
       if (isVisible && !firstVisibleBtn) {
         firstVisibleBtn = btn;
       }
 
-      const isPrimaryUpgraded = Boolean(
-        preset?.familyId && preset.pbrFinishId && preset.editionRank === 1,
-      );
-      const activeEditionInFamily =
-        isFamiliesMode &&
-        isPrimaryUpgraded &&
-        activePreset &&
-        !activePreset.isLegacy &&
-        activePreset.familyId === preset?.familyId
-          ? activePreset
-          : null;
-
-      const checked = isVisible
-        ? isFamiliesMode && isPrimaryUpgraded
-          ? Boolean(activeEditionInFamily)
-          : s.themeSurfaceMode === "preset" && s.themePresetId === id
-        : false;
-
-      if (checked && isVisible) {
+      const checked = isVisible && s.themeSurfaceMode === "preset" && s.themePresetId === id;
+      if (checked) {
         anyVisibleChecked = true;
       }
       btn.setAttribute("aria-checked", checked ? "true" : "false");
-      btn.tabIndex = checked && isVisible ? 0 : -1;
-
-      // Sync miniature procedural PBR canvas (live-updates family card to active Ed. #2/#3 in Families mode;
-      // lazily paints secondary edition canvases the first time they become visible)
-      if (isVisible && preset) {
-        const chipCanvas = themeChipCanvases.get(id);
-        if (chipCanvas) {
-          const displayPreset = activeEditionInFamily ?? preset;
-          const finish = getSurfaceFinishDescriptorForPreset(displayPreset.id);
-          if (finish) {
-            renderSurfaceSwatchToCanvas(chipCanvas, finish, 160, 44, swatchDpr);
-            if (finish.kind === "pbr") {
-              btn.dataset.pbrFinish = finish.id;
-            }
-          }
-        }
-      }
-
-      // Sync inline 3-Editions / active edition pill inside .theme-chip-meta
-      const editionPill = themeChipEditionPills.get(id);
-      if (editionPill && preset?.editionRank) {
-        if (isPrimaryUpgraded && isFamiliesMode) {
-          if (activeEditionInFamily?.editionRank === 2) {
-            editionPill.textContent = "Ed. #2";
-            editionPill.dataset.activeEdition = "2";
-            editionPill.title = `Edition #2 of 3 active · ${activeEditionInFamily.editionName ?? ""}`;
-          } else if (activeEditionInFamily?.editionRank === 3) {
-            editionPill.textContent = "Ed. #3";
-            editionPill.dataset.activeEdition = "3";
-            editionPill.title = `Edition #3 of 3 active · ${activeEditionInFamily.editionName ?? ""}`;
-          } else if (activeEditionInFamily?.editionRank === 1) {
-            editionPill.textContent = "Ed. 1/3";
-            editionPill.dataset.activeEdition = "1";
-            editionPill.title = `Edition #1 of 3 active · ${activeEditionInFamily.editionName ?? ""}`;
-          } else {
-            editionPill.textContent = "3 Editions";
-            delete editionPill.dataset.activeEdition;
-            editionPill.title = "3 blind-jury PBR editions available";
-          }
-        } else {
-          editionPill.textContent = `Ed. #${preset.editionRank}`;
-          if (checked) {
-            editionPill.dataset.activeEdition = String(preset.editionRank);
-          } else {
-            delete editionPill.dataset.activeEdition;
-          }
-          editionPill.title = preset.editionName
-            ? `Edition #${preset.editionRank} · ${preset.editionName}`
-            : `Edition #${preset.editionRank}`;
-        }
-      }
+      btn.tabIndex = checked ? 0 : -1;
     }
     if (!anyVisibleChecked && firstVisibleBtn) {
       firstVisibleBtn.tabIndex = 0;
@@ -5766,39 +5671,10 @@ async function initOptions(): Promise<void> {
     syncThemeChipStates(settings);
   };
 
-  const setGalleryViewMode = (nextMode: ThemeGalleryViewMode) => {
-    if (activeGalleryViewMode === nextMode) return;
-    activeGalleryViewMode = nextMode;
-    for (const [mode, btn] of themeViewModeBtns) {
-      btn.setAttribute("aria-pressed", mode === nextMode ? "true" : "false");
-    }
-    syncThemeCategoryCounts();
-    syncThemeChipStates(settings);
-  };
-
-  for (const [mode, label] of [
-    ["families", `Families (${PRIMARY_THEME_PRESETS.length})`],
-    ["editions", `All Editions (${ALL_PBR_GALLERY_PRESETS.length})`],
-  ] as const) {
-    const viewBtn = el("button", {
-      className: "theme-view-mode-btn",
-      type: "button",
-      dataset: { galleryView: mode },
-      attrs: { "aria-pressed": mode === activeGalleryViewMode ? "true" : "false" },
-      text: label,
-      on: {
-        click: () => setGalleryViewMode(mode),
-      },
-    });
-    themeViewModeBtns.set(mode, viewBtn);
-    themeViewModeBar.appendChild(viewBtn);
-  }
-
   for (const cat of THEME_CATEGORY_FILTER_ORDER) {
     const count = getPresetsForCategory(cat).length;
     const labelText = cat === "all" ? "All" : THEME_CATEGORY_LABELS[cat];
     const countSpan = el("span", { className: "theme-cat-count", text: `(${count})` });
-    themeCatCountEls.set(cat, countSpan);
     const filterBtn = el(
       "button",
       {
@@ -5810,21 +5686,16 @@ async function initOptions(): Promise<void> {
           click: () => setThemeCategoryFilter(cat),
         },
       },
-      labelText,
+      uiLabel(labelText),
       countSpan,
     );
     themeCatFilterBtns.set(cat, filterBtn);
     themeCatFilterBar.appendChild(filterBtn);
   }
 
-  for (let i = 0; i < ALL_PBR_GALLERY_PRESETS.length; i++) {
-    const swatch = ALL_PBR_GALLERY_PRESETS[i];
+  for (let i = 0; i < PRIMARY_THEME_PRESETS.length; i++) {
+    const swatch = PRIMARY_THEME_PRESETS[i];
     if (!swatch) continue;
-
-    const isSecondaryEdition = Boolean(swatch.editionRank && swatch.editionRank > 1);
-    const isUpgradedPrimary = Boolean(
-      swatch.familyId && swatch.pbrFinishId && swatch.editionRank === 1,
-    );
 
     const accentOpt = ACCENT_PRESET_MAP.get(swatch.suggestedAccent);
     const chipAccentHex = accentOpt
@@ -5840,23 +5711,23 @@ async function initOptions(): Promise<void> {
         className: "theme-chip-metal-canvas",
         attrs: { "aria-hidden": "true" },
       });
-      // Render all 37 primary cards immediately on init; secondary (-e2/-e3) cards paint lazily on reveal
-      if (!isSecondaryEdition) {
-        renderSurfaceSwatchToCanvas(surfaceCanvas, finishDesc, 160, 44, swatchDpr);
-      }
-      themeChipCanvases.set(swatch.id, surfaceCanvas);
+      renderSurfaceSwatchToCanvas(surfaceCanvas, finishDesc, 160, 44, swatchDpr);
     }
 
     const overallJuryRank = swatch.juryRank ?? swatch.nonMetalJuryRank;
     const juryBadge = overallJuryRank
-      ? el("span", {
-          className: "theme-chip-jury-badge",
-          dataset: {
-            rank: String(overallJuryRank),
-            collection: swatch.juryRank ? "metals" : "non-metal",
+      ? el(
+          "span",
+          {
+            className: "theme-chip-jury-badge",
+            dataset: {
+              rank: String(overallJuryRank),
+              collection: swatch.juryRank ? "metals" : "non-metal",
+            },
+            title: `${swatch.juryRank ? "Luxury Metals" : "PBR Surfaces"} Grand Jury ${JURY_RANK_MEDAL_LABELS[overallJuryRank]}${swatch.juryScore !== undefined ? ` (${swatch.juryScore}/100)` : ""}`,
           },
-          text: `Top 5 · #${overallJuryRank}`,
-        })
+          uiLabel(JURY_RANK_MEDAL_LABELS[overallJuryRank]),
+        )
       : null;
 
     const previewSwatch = el(
@@ -5889,49 +5760,32 @@ async function initOptions(): Promise<void> {
     if (swatch.pbrFinishId) {
       chipDataset.pbrFinish = swatch.pbrFinishId;
     }
+    if (swatch.editionName) {
+      chipDataset.material = swatch.editionName;
+    }
     if (swatch.juryRank) {
       chipDataset.juryRank = String(swatch.juryRank);
     }
     if (swatch.nonMetalJuryRank) {
       chipDataset.nonMetalJuryRank = String(swatch.nonMetalJuryRank);
     }
-    if (swatch.editionRank) {
-      chipDataset.editionRank = String(swatch.editionRank);
-    }
-    if (isSecondaryEdition) {
-      chipDataset.secondaryEdition = "true";
-    }
 
-    let editionsPillEl: HTMLElement | null = null;
-    let chipMetaRow: HTMLElement | null = null;
-    if (isUpgradedPrimary || isSecondaryEdition) {
-      editionsPillEl = el("span", {
-        className: "theme-chip-editions-pill",
-        text: isUpgradedPrimary ? "3 Editions" : `Ed. #${swatch.editionRank}`,
-      });
-      themeChipEditionPills.set(swatch.id, editionsPillEl);
-      const tierTag =
-        isSecondaryEdition && swatch.editionTier
-          ? el("span", {
-              className: "theme-chip-tier-micro",
-              text: THEME_EDITION_TIER_LABELS[swatch.editionTier],
-            })
-          : null;
-      chipMetaRow = el("span", { className: "theme-chip-meta" }, editionsPillEl, tierTag);
-    }
+    const cardSubtitle = swatch.editionName ?? swatch.tagline;
+    const cardTooltip = swatch.editionName
+      ? `${swatch.name} · ${swatch.editionName} — ${swatch.tagline}`
+      : `${swatch.name} — ${swatch.tagline}`;
 
     const chipBtn = el(
       "button",
       {
-        // Strictly keep `.theme-chip` on the 37 canonical family cards; secondary editions use `.theme-sub-chip`
-        className: isSecondaryEdition ? "theme-sub-chip" : "theme-chip",
+        className: "theme-chip",
         type: "button",
+        title: cardTooltip,
         dataset: chipDataset,
         attrs: {
           role: "radio",
           "aria-checked": "false",
           tabindex: i === 0 ? "0" : "-1",
-          ...(isSecondaryEdition ? { hidden: "" } : {}),
         },
         on: {
           click: () => {
@@ -5957,14 +5811,16 @@ async function initOptions(): Promise<void> {
         "span",
         { className: "theme-chip-head" },
         el("span", { className: "theme-chip-name", text: swatch.name }),
-        el("span", {
-          className: "theme-chip-cat-badge",
-          dataset: { category: swatch.category },
-          text: THEME_CATEGORY_BADGE_LABELS[swatch.category],
-        }),
+        el(
+          "span",
+          {
+            className: "theme-chip-cat-badge",
+            dataset: { category: swatch.category },
+          },
+          uiLabel(THEME_CATEGORY_BADGE_LABELS[swatch.category]),
+        ),
       ),
-      el("span", { className: "theme-chip-tag", text: swatch.tagline }),
-      chipMetaRow,
+      el("span", { className: "theme-chip-tag", text: cardSubtitle }),
     );
     chipBtn.style.setProperty("--chip-bar", swatch.barHex);
     chipBtn.style.setProperty("--chip-menu", swatch.menuHex);
@@ -6007,236 +5863,14 @@ async function initOptions(): Promise<void> {
     themeChipBtns.set(swatch.id, chipBtn);
     themeSwatchGrid.appendChild(chipBtn);
   }
-  lastSwatchDomOrderKey = ALL_PBR_GALLERY_PRESETS.map((p) => p.id).join(",");
-
-  // Block 2A — Museum-Grade "Top 3 Jury Editions" Picker (shown directly below swatch grid for all 17 upgraded families)
-  const editionsTitleId = `hb-theme-editions-title-${++controlCounter}`;
-  const editionsTitleEl = el("span", {
-    id: editionsTitleId,
-    className: "editions-title",
-    text: "Top 3 Jury Editions",
-  });
-  const editionsBadgeEl = el("span", {
-    className: "editions-header-pill",
-    attrs: { hidden: "" },
-  });
-  const editionsDescEl = el("span", {
-    className: "row-desc",
-    text: "Blind World-Class Jury picks — compare Authentic Pure, Sculpted Tactile & Collector Atelier craft",
-  });
-  const editionsGrid = el("div", {
-    className: "edition-card-grid",
-    attrs: { role: "radiogroup", "aria-labelledby": editionsTitleId },
-  });
-  const editionsBlock = el(
-    "div",
-    {
-      id: "hb-theme-editions-block",
-      className: "theme-editions-block",
-      attrs: { hidden: "" },
-    },
-    el(
-      "div",
-      { className: "editions-header" },
-      el("div", { className: "editions-title-row" }, editionsTitleEl, editionsBadgeEl),
-      editionsDescEl,
-    ),
-    editionsGrid,
-  );
-
-  let renderedEditionsFamilyId: BaseNonMetalThemeId | null = null;
-  let renderedEditionBtns: Array<{
-    preset: BrowserThemePreset;
-    btn: HTMLButtonElement;
-  }> = [];
-
-  const buildEditionCardsForFamily = (familyId: BaseNonMetalThemeId) => {
-    clearNode(editionsGrid);
-    renderedEditionBtns = [];
-    const familyEditions = UPGRADED_THEME_FAMILIES.get(familyId);
-    if (!familyEditions) {
-      renderedEditionsFamilyId = null;
-      return;
-    }
-
-    const familyName = familyEditions[0].name;
-    editionsTitleEl.textContent = `Top 3 Jury Editions · ${familyName}`;
-
-    for (let idx = 0; idx < familyEditions.length; idx++) {
-      const ed = familyEditions[idx];
-      if (!ed?.pbrFinishId || !ed.editionRank) continue;
-
-      const canvas = el("canvas", {
-        className: "edition-card-canvas",
-        attrs: { "aria-hidden": "true" },
-      });
-      renderSurfaceSwatchToCanvas(canvas, { kind: "pbr", id: ed.pbrFinishId }, 200, 52, swatchDpr);
-
-      const medalText = `#${ed.editionRank} ${THEME_EDITION_MEDAL_LABELS[ed.editionRank]}${ed.juryScore !== undefined ? ` · ${ed.juryScore}` : ""}`;
-      const medalBadge = el("span", {
-        className: "edition-medal-badge",
-        dataset: { rank: String(ed.editionRank) },
-        text: medalText,
-      });
-
-      const checkEl = el(
-        "span",
-        { className: "edition-card-check", attrs: { "aria-hidden": "true" } },
-        makeCheckSvg(10),
-      );
-
-      const previewEl = el(
-        "div",
-        {
-          className: "edition-card-preview",
-          dataset: { texture: ed.surfaceTexture },
-        },
-        canvas,
-        medalBadge,
-        checkEl,
-      );
-
-      const tierPill = ed.editionTier
-        ? el("span", {
-            className: "edition-tier-pill",
-            dataset: { tier: ed.editionTier },
-            text: THEME_EDITION_TIER_LABELS[ed.editionTier],
-          })
-        : null;
-
-      const cardBtn = el(
-        "button",
-        {
-          className: "edition-card",
-          type: "button",
-          dataset: {
-            editionCard: ed.id,
-            editionRank: String(ed.editionRank),
-            ...(ed.editionTier ? { editionTier: ed.editionTier } : {}),
-            dark: ed.isDark ? "true" : "false",
-          },
-          attrs: {
-            role: "radio",
-            "aria-checked": "false",
-            tabindex: idx === 0 ? "0" : "-1",
-          },
-          on: {
-            click: () => {
-              void patch(
-                {
-                  themeSurfaceMode: "preset",
-                  themePresetId: ed.id,
-                  surfaceTexture: ed.surfaceTexture,
-                  accentPreset: ed.suggestedAccent,
-                },
-                `Applied "${formatThemePresetDisplayName(ed)}"`,
-              );
-            },
-          },
-        },
-        previewEl,
-        el(
-          "span",
-          { className: "edition-card-body" },
-          tierPill,
-          el("span", { className: "edition-card-name", text: ed.editionName ?? ed.name }),
-          el("span", {
-            className: "edition-card-tagline",
-            text: ed.tagline,
-            title: ed.tagline,
-          }),
-        ),
-      );
-      cardBtn.style.setProperty("--chip-bar", ed.barHex);
-
-      cardBtn.addEventListener("keydown", (ev) => {
-        if (renderedEditionBtns.length === 0) return;
-        let nextIdx = -1;
-        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
-          nextIdx = (idx + 1) % renderedEditionBtns.length;
-        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
-          nextIdx = (idx - 1 + renderedEditionBtns.length) % renderedEditionBtns.length;
-        } else if (ev.key === "Home") {
-          nextIdx = 0;
-        } else if (ev.key === "End") {
-          nextIdx = renderedEditionBtns.length - 1;
-        }
-        if (nextIdx >= 0) {
-          ev.preventDefault();
-          const target = renderedEditionBtns[nextIdx];
-          if (target) {
-            void patch(
-              {
-                themeSurfaceMode: "preset",
-                themePresetId: target.preset.id,
-                surfaceTexture: target.preset.surfaceTexture,
-                accentPreset: target.preset.suggestedAccent,
-              },
-              `Applied "${formatThemePresetDisplayName(target.preset)}"`,
-            );
-            target.btn.focus();
-          }
-        }
-      });
-
-      editionsGrid.appendChild(cardBtn);
-      renderedEditionBtns.push({ preset: ed, btn: cardBtn });
-    }
-    renderedEditionsFamilyId = familyId;
-  };
-
-  const syncThemeEditionsUi = (s: Settings) => {
-    const familyId = getThemeFamilyId(s.themePresetId);
-    const familyEditions =
-      s.themeSurfaceMode === "preset"
-        ? UPGRADED_THEME_FAMILIES.get(familyId as BaseNonMetalThemeId)
-        : undefined;
-
-    if (!familyEditions) {
-      editionsBlock.hidden = true;
-      return;
-    }
-
-    editionsBlock.hidden = false;
-    editionsBlock.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
-
-    if (renderedEditionsFamilyId !== familyId) {
-      buildEditionCardsForFamily(familyId as BaseNonMetalThemeId);
-    }
-
-    const activeIsLegacy = isLegacyThemePresetId(s.themePresetId);
-    const nonMetalRank = familyEditions[0].nonMetalJuryRank;
-    if (activeIsLegacy) {
-      editionsBadgeEl.textContent = "Legacy Pure CSS Active";
-      editionsBadgeEl.dataset.state = "muted";
-      editionsBadgeEl.hidden = false;
-    } else if (nonMetalRank) {
-      editionsBadgeEl.textContent = `Grand Jury Top 5 · #${nonMetalRank}`;
-      editionsBadgeEl.dataset.state = "jury";
-      editionsBadgeEl.hidden = false;
-    } else {
-      editionsBadgeEl.hidden = true;
-    }
-
-    let anyChecked = false;
-    for (const ref of renderedEditionBtns) {
-      const checked = s.themePresetId === ref.preset.id;
-      if (checked) anyChecked = true;
-      ref.btn.setAttribute("aria-checked", checked ? "true" : "false");
-      ref.btn.tabIndex = checked ? 0 : -1;
-    }
-    if (!anyChecked && renderedEditionBtns[0]) {
-      renderedEditionBtns[0].btn.tabIndex = 0;
-    }
-  };
+  lastSwatchDomOrderKey = PRIMARY_THEME_PRESETS.map((p) => p.id).join(",");
 
   const swatchBlockRow = el(
     "div",
     { className: "row row-stack" },
     el("div", { className: "row-info" }, swatchBlockLabel, swatchBlockDesc),
-    themeGalleryToolbar,
+    themeCatFilterBar,
     themeSwatchGrid,
-    editionsBlock,
   );
   searchableRows.push({
     panelId: "appearance",
@@ -6246,14 +5880,13 @@ async function initOptions(): Promise<void> {
     originalLabel: "Hover Bar Theme Gallery",
     descEl: swatchBlockDesc,
     originalDesc:
-      "Procedural PBR metals & tactile materials pairing surfaces, dropdowns & accents.",
+      "Procedural PBR luxury metals & crafted tactile materials pairing surfaces, dropdowns & accents.",
     keywords:
-      `hover bar theme gallery browser swatches palette families all editions brushed metals seasons dark daylight weather classic top 5 top 3 grand jury editions authentic pure sculpted tactile collector atelier pbr procedural ${ALL_PBR_GALLERY_PRESETS.map((p) => themePresetSearchHaystack.get(p.id) ?? "").join(" ")}`.toLowerCase(),
+      `hover bar theme gallery browser swatches palette luxury metals metals seasons dark daylight weather classic top 5 grand jury gold silver bronze pbr procedural aerospace carbon prepreg celadon craquelure ${PRIMARY_THEME_PRESETS.map((p) => themePresetSearchHaystack.get(p.id) ?? "").join(" ")}`.toLowerCase(),
   });
   syncControlFns.push((s) => {
     swatchBlockRow.dataset.dimmed = s.visualStyle === "high-contrast" ? "true" : "false";
     syncThemeChipStates(s);
-    syncThemeEditionsUi(s);
   });
   themeMatchCard.appendChild(swatchBlockRow);
 
@@ -6262,10 +5895,7 @@ async function initOptions(): Promise<void> {
     className: "row-label",
     text: "Theme Effects",
   });
-  const fxStatusPill = el("span", {
-    className: "fx-status-pill",
-    text: "",
-  });
+  const fxStatusPill = el("span", { className: "fx-status-pill" }, uiLabel(""));
   const fxBlockDesc = el("span", {
     className: "row-desc",
     text: "Layer up to 5 theme-matched effects — toggle Animated or Static per effect.",
@@ -6289,39 +5919,45 @@ async function initOptions(): Promise<void> {
     );
   });
 
-  const fxAnimatedBtn = el("button", {
-    className: "seg-option",
-    type: "button",
-    dataset: { fxGlobalMotion: "animated" },
-    attrs: {
-      role: "radio",
-      "aria-checked": settings.themeEffectsAnimated ? "true" : "false",
-      tabindex: settings.themeEffectsAnimated ? "0" : "-1",
-    },
-    text: "Animated",
-    on: {
-      click: () => {
-        void patch({ themeEffectsAnimated: true }, "Theme effects set to Animated");
+  const fxAnimatedBtn = el(
+    "button",
+    {
+      className: "seg-option",
+      type: "button",
+      dataset: { fxGlobalMotion: "animated" },
+      attrs: {
+        role: "radio",
+        "aria-checked": settings.themeEffectsAnimated ? "true" : "false",
+        tabindex: settings.themeEffectsAnimated ? "0" : "-1",
+      },
+      on: {
+        click: () => {
+          void patch({ themeEffectsAnimated: true }, "Theme effects set to Animated");
+        },
       },
     },
-  });
+    uiLabel("Animated"),
+  );
 
-  const fxStaticBtn = el("button", {
-    className: "seg-option",
-    type: "button",
-    dataset: { fxGlobalMotion: "static" },
-    attrs: {
-      role: "radio",
-      "aria-checked": !settings.themeEffectsAnimated ? "true" : "false",
-      tabindex: !settings.themeEffectsAnimated ? "0" : "-1",
-    },
-    text: "Static",
-    on: {
-      click: () => {
-        void patch({ themeEffectsAnimated: false }, "Theme effects set to Static");
+  const fxStaticBtn = el(
+    "button",
+    {
+      className: "seg-option",
+      type: "button",
+      dataset: { fxGlobalMotion: "static" },
+      attrs: {
+        role: "radio",
+        "aria-checked": !settings.themeEffectsAnimated ? "true" : "false",
+        tabindex: !settings.themeEffectsAnimated ? "0" : "-1",
+      },
+      on: {
+        click: () => {
+          void patch({ themeEffectsAnimated: false }, "Theme effects set to Static");
+        },
       },
     },
-  });
+    uiLabel("Static"),
+  );
 
   const fxMotionBtns: readonly HTMLButtonElement[] = [fxAnimatedBtn, fxStaticBtn];
   for (let i = 0; i < fxMotionBtns.length; i++) {
@@ -6363,89 +5999,98 @@ async function initOptions(): Promise<void> {
     fxStaticBtn,
   );
 
-  const fxDefaultsBtn = el("button", {
-    id: "hb-theme-effects-defaults-btn",
-    className: "fx-action-link",
-    type: "button",
-    text: "Reset Theme Defaults",
-    on: {
-      click: () => {
-        const presetId = settings.themePresetId;
-        const familyId = getThemeFamilyId(presetId);
-        const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
-          ...settings.themeEffectsByTheme,
-        };
-        delete nextByTheme[presetId];
-        if (familyId !== presetId) {
-          delete nextByTheme[familyId];
-        }
-        const presetOptionIds = new Set(getThemeEffectOptions(presetId).map((o) => o.id));
-        const nextStaticIds = settings.themeEffectsStaticIds.filter(
-          (id) => !presetOptionIds.has(id),
-        );
-        const presetName =
-          BROWSER_THEME_PRESET_MAP.get(familyId)?.name ??
-          BROWSER_THEME_PRESET_MAP.get(presetId)?.name ??
-          presetId;
-        void patch(
-          {
-            themeEffectsByTheme: nextByTheme,
-            themeEffectsStaticIds: nextStaticIds,
-          },
-          `Restored default effects for ${presetName}`,
-        );
-      },
-    },
-  });
-
-  const fxClearBtn = el("button", {
-    id: "hb-theme-effects-clear-btn",
-    className: "fx-action-link",
-    type: "button",
-    text: "Clear All",
-    on: {
-      click: () => {
-        const presetId = settings.themePresetId;
-        const familyId = getThemeFamilyId(presetId);
-        const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
-          ...settings.themeEffectsByTheme,
-          [familyId]: [],
-        };
-        if (familyId !== presetId) {
+  const fxDefaultsBtn = el(
+    "button",
+    {
+      id: "hb-theme-effects-defaults-btn",
+      className: "fx-action-link",
+      type: "button",
+      on: {
+        click: () => {
+          const presetId = settings.themePresetId;
+          const familyId = getThemeFamilyId(presetId);
+          const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
+            ...settings.themeEffectsByTheme,
+          };
           delete nextByTheme[presetId];
-        }
-        const presetName =
-          BROWSER_THEME_PRESET_MAP.get(familyId)?.name ??
-          BROWSER_THEME_PRESET_MAP.get(presetId)?.name ??
-          presetId;
-        void patch({ themeEffectsByTheme: nextByTheme }, `Cleared effects for ${presetName}`);
+          if (familyId !== presetId) {
+            delete nextByTheme[familyId];
+          }
+          const presetOptionIds = new Set(getThemeEffectOptions(presetId).map((o) => o.id));
+          const nextStaticIds = settings.themeEffectsStaticIds.filter(
+            (id) => !presetOptionIds.has(id),
+          );
+          const presetName =
+            BROWSER_THEME_PRESET_MAP.get(familyId)?.name ??
+            BROWSER_THEME_PRESET_MAP.get(presetId)?.name ??
+            presetId;
+          void patch(
+            {
+              themeEffectsByTheme: nextByTheme,
+              themeEffectsStaticIds: nextStaticIds,
+            },
+            `Restored default effects for ${presetName}`,
+          );
+        },
       },
     },
-  });
+    uiLabel("Reset Theme Defaults"),
+  );
+
+  const fxClearBtn = el(
+    "button",
+    {
+      id: "hb-theme-effects-clear-btn",
+      className: "fx-action-link",
+      type: "button",
+      on: {
+        click: () => {
+          const presetId = settings.themePresetId;
+          const familyId = getThemeFamilyId(presetId);
+          const nextByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {
+            ...settings.themeEffectsByTheme,
+            [familyId]: [],
+          };
+          if (familyId !== presetId) {
+            delete nextByTheme[presetId];
+          }
+          const presetName =
+            BROWSER_THEME_PRESET_MAP.get(familyId)?.name ??
+            BROWSER_THEME_PRESET_MAP.get(presetId)?.name ??
+            presetId;
+          void patch({ themeEffectsByTheme: nextByTheme }, `Cleared effects for ${presetName}`);
+        },
+      },
+    },
+    uiLabel("Clear All"),
+  );
 
   const fxModeNoticeText = el("span", {
     className: "fx-mode-notice-text",
     text: "Theme Effects appear when a Hover Bar Theme Swatch is active.",
   });
-  const fxSwitchPresetBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Use Theme Swatch",
-    on: {
-      click: () => {
-        const preset = BROWSER_THEME_PRESET_MAP.get(settings.themePresetId);
-        void patch(
-          {
-            themeSurfaceMode: "preset",
-            themePresetId: settings.themePresetId,
-            ...(preset ? { surfaceTexture: preset.surfaceTexture } : {}),
-            themeEffectsEnabled: true,
-          },
-          preset ? `Switched to "${preset.name}" theme` : "Switched to Theme Swatch mode",
-        );
+  const fxSwitchPresetBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          const preset = BROWSER_THEME_PRESET_MAP.get(settings.themePresetId);
+          void patch(
+            {
+              themeSurfaceMode: "preset",
+              themePresetId: settings.themePresetId,
+              ...(preset ? { surfaceTexture: preset.surfaceTexture } : {}),
+              themeEffectsEnabled: true,
+            },
+            preset ? `Switched to "${preset.name}" theme` : "Switched to Theme Swatch mode",
+          );
+        },
       },
     },
-  });
+    uiLabel("Use Theme Swatch"),
+  );
   const fxModeNotice = el(
     "div",
     { className: "fx-mode-notice", attrs: { hidden: "" } },
@@ -6647,19 +6292,22 @@ async function initOptions(): Promise<void> {
         title: opt.animatedDesc,
       });
 
-      const motionBtn = el("button", {
-        className: "fx-card-motion-btn",
-        type: "button",
-        dataset: { fxMotionToggle: opt.id },
-        attrs: {
-          "aria-pressed": "true",
-          "aria-label": `${opt.name} motion mode: Animated`,
+      const motionBtn = el(
+        "button",
+        {
+          className: "fx-card-motion-btn",
+          type: "button",
+          dataset: { fxMotionToggle: opt.id },
+          attrs: {
+            "aria-pressed": "true",
+            "aria-label": `${opt.name} motion mode: Animated`,
+          },
+          on: {
+            click: () => toggleSingleEffectMotion(opt),
+          },
         },
-        text: "Animated",
-        on: {
-          click: () => toggleSingleEffectMotion(opt),
-        },
-      });
+        uiLabel("Animated"),
+      );
 
       const cardEl = el(
         "div",
@@ -6725,16 +6373,19 @@ async function initOptions(): Promise<void> {
     fxStaticBtn.disabled = isHighContrast;
 
     if (isHighContrast) {
-      fxStatusPill.textContent = "Paused in High-Contrast";
+      setUiLabelText(fxStatusPill, "Paused in High-Contrast");
       fxStatusPill.dataset.state = "muted";
     } else if (!isPresetMode) {
-      fxStatusPill.textContent = `${presetName} · Switch to Preset`;
+      setUiLabelText(fxStatusPill, `${presetName} · Switch to Preset`);
       fxStatusPill.dataset.state = "muted";
     } else if (!s.themeEffectsEnabled) {
-      fxStatusPill.textContent = `${presetName} · Off`;
+      setUiLabelText(fxStatusPill, `${presetName} · Off`);
       fxStatusPill.dataset.state = "muted";
     } else {
-      fxStatusPill.textContent = `${presetName} · ${configuredIds.length}/${MAX_EFFECTS_PER_THEME} active`;
+      setUiLabelText(
+        fxStatusPill,
+        `${presetName} · ${configuredIds.length}/${MAX_EFFECTS_PER_THEME} active`,
+      );
       fxStatusPill.dataset.state = configuredIds.length > 0 ? "active" : "muted";
     }
 
@@ -6753,7 +6404,7 @@ async function initOptions(): Promise<void> {
     }
 
     fxModeNotice.hidden = isHighContrast || isPresetMode;
-    fxSwitchPresetBtn.textContent = `Use ${presetName}`;
+    setUiLabelText(fxSwitchPresetBtn, `Use ${presetName}`);
 
     fxDefaultsBtn.disabled = isHighContrast || matchesDefaultSelection;
     fxClearBtn.disabled = isHighContrast || configuredIds.length === 0;
@@ -6774,7 +6425,7 @@ async function initOptions(): Promise<void> {
       ref.descEl.textContent = caption;
       ref.descEl.title = caption;
 
-      ref.motionBtn.textContent = effectiveAnimated ? "Animated" : "Static";
+      setUiLabelText(ref.motionBtn, effectiveAnimated ? "Animated" : "Static");
       ref.motionBtn.setAttribute("aria-pressed", effectiveAnimated ? "true" : "false");
       ref.motionBtn.setAttribute(
         "aria-label",
@@ -6857,27 +6508,30 @@ async function initOptions(): Promise<void> {
     className: "legacy-active-notice-text",
     text: "",
   });
-  const legacyUpgradePbrBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Switch to PBR Edition #1",
-    on: {
-      click: () => {
-        const familyId = getThemeFamilyId(settings.themePresetId);
-        const pbrEdition1 = BROWSER_THEME_PRESET_MAP.get(familyId);
-        if (!pbrEdition1) return;
-        void patch(
-          {
-            themeSurfaceMode: "preset",
-            themePresetId: pbrEdition1.id,
-            surfaceTexture: pbrEdition1.surfaceTexture,
-            accentPreset: pbrEdition1.suggestedAccent,
-          },
-          `Switched to "${formatThemePresetDisplayName(pbrEdition1)}"`,
-        );
+  const legacyUpgradePbrBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          const familyId = getThemeFamilyId(settings.themePresetId);
+          const pbrWinner = BROWSER_THEME_PRESET_MAP.get(familyId);
+          if (!pbrWinner) return;
+          void patch(
+            {
+              themeSurfaceMode: "preset",
+              themePresetId: pbrWinner.id,
+              surfaceTexture: pbrWinner.surfaceTexture,
+              accentPreset: pbrWinner.suggestedAccent,
+            },
+            `Switched to "${formatThemePresetDisplayName(pbrWinner)}"`,
+          );
+        },
       },
     },
-  });
+    uiLabel("Switch to PBR Theme"),
+  );
   const legacyActiveNotice = el(
     "div",
     {
@@ -6981,7 +6635,7 @@ async function initOptions(): Promise<void> {
           "span",
           { className: "theme-chip-head" },
           el("span", { className: "theme-chip-name", text: displayName }),
-          el("span", { className: "legacy-pure-css-badge", text: "Pure CSS" }),
+          el("span", { className: "legacy-pure-css-badge" }, uiLabel("Pure CSS")),
         ),
         el("span", { className: "theme-chip-tag", text: displayTag }),
       );
@@ -7144,18 +6798,25 @@ async function initOptions(): Promise<void> {
     },
     textColorInput,
   );
-  const textAutoBtn = el("button", {
-    className: "chip-toggle chip-toggle-sm",
-    type: "button",
-    text: "Auto",
-    title: "Automatically compute WCAG AAA text contrast from bar color",
-    attrs: { "aria-pressed": settings.customTextHex === "" ? "true" : "false" },
-  });
+  const textAutoBtn = el(
+    "button",
+    {
+      className: "chip-toggle chip-toggle-sm",
+      type: "button",
+      title: "Automatically compute WCAG AAA text contrast from bar color",
+      attrs: { "aria-pressed": settings.customTextHex === "" ? "true" : "false" },
+    },
+    uiLabel("Auto"),
+  );
 
-  const surfaceContrastBadge = el("span", {
-    className: "contrast-badge",
-    attrs: { "aria-live": "polite" },
-  });
+  const surfaceContrastBadge = el(
+    "span",
+    {
+      className: "contrast-badge",
+      attrs: { "aria-live": "polite" },
+    },
+    uiLabel(""),
+  );
 
   const menuColorInput = el("input", {
     type: "color",
@@ -7170,13 +6831,16 @@ async function initOptions(): Promise<void> {
     },
     menuColorInput,
   );
-  const menuAutoBtn = el("button", {
-    className: "chip-toggle chip-toggle-sm",
-    type: "button",
-    text: "Auto",
-    title: "Automatically derive elevated dropdown surface from bar color",
-    attrs: { "aria-pressed": settings.customMenuHex === "" ? "true" : "false" },
-  });
+  const menuAutoBtn = el(
+    "button",
+    {
+      className: "chip-toggle chip-toggle-sm",
+      type: "button",
+      title: "Automatically derive elevated dropdown surface from bar color",
+      attrs: { "aria-pressed": settings.customMenuHex === "" ? "true" : "false" },
+    },
+    uiLabel("Auto"),
+  );
 
   const computePanelSurfaceTokens = (s: Settings) => {
     const resolved = resolveEffectiveSurfaceTokens(s, currentBrowserTheme, darkMedia.matches);
@@ -7223,9 +6887,12 @@ async function initOptions(): Promise<void> {
 
     const ratio = tokens.barTextContrast;
     const grade = ratio >= 7.0 ? "AAA" : "AA";
-    surfaceContrastBadge.textContent = tokens.textAutoAdjusted
-      ? `${grade} ${ratio.toFixed(1)}:1 · Auto-adjusted`
-      : `${grade} ${ratio.toFixed(1)}:1`;
+    setUiLabelText(
+      surfaceContrastBadge,
+      tokens.textAutoAdjusted
+        ? `${grade} ${ratio.toFixed(1)}:1 · Auto-adjusted`
+        : `${grade} ${ratio.toFixed(1)}:1`,
+    );
     surfaceContrastBadge.title = `Bar text contrast: ${tokens.barTextContrast.toFixed(1)}:1 · Menu text contrast: ${tokens.menuTextContrast.toFixed(1)}:1${tokens.textAutoAdjusted ? " (custom text color auto-adjusted to meet WCAG contrast)" : ""}`;
   };
 
@@ -7257,7 +6924,7 @@ async function initOptions(): Promise<void> {
       ],
       14,
     ),
-    "Pick from Chrome Toolbar",
+    uiLabel("Pick from Chrome Toolbar"),
   );
 
   eyedropperBtn.addEventListener("click", () => {
@@ -7354,7 +7021,7 @@ async function initOptions(): Promise<void> {
       ],
       14,
     ),
-    "Import Chrome Theme…",
+    uiLabel("Import Chrome Theme…"),
   );
 
   // Live 60fps scrubbing & persistence for Bar Base, Text, and Dropdown colors
@@ -7580,22 +7247,25 @@ async function initOptions(): Promise<void> {
     for (const [val, label] of options) {
       const flatIdx = ALL_TEXTURE_OPTIONS.findIndex((o) => o[0] === val);
       const selected = settings.surfaceTexture === val;
-      const pillBtn = el("button", {
-        className: "texture-pill",
-        type: "button",
-        text: label,
-        dataset: { textureOption: val },
-        attrs: {
-          role: "radio",
-          "aria-checked": selected ? "true" : "false",
-          tabindex: selected ? "0" : "-1",
-        },
-        on: {
-          click: () => {
-            void patch({ surfaceTexture: val }, `Surface finish: ${label}`);
+      const pillBtn = el(
+        "button",
+        {
+          className: "texture-pill",
+          type: "button",
+          dataset: { textureOption: val },
+          attrs: {
+            role: "radio",
+            "aria-checked": selected ? "true" : "false",
+            tabindex: selected ? "0" : "-1",
+          },
+          on: {
+            click: () => {
+              void patch({ surfaceTexture: val }, `Surface finish: ${label}`);
+            },
           },
         },
-      });
+        uiLabel(label),
+      );
       pillBtn.addEventListener("keydown", (ev) => {
         let nextIdx = -1;
         if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
@@ -7895,10 +7565,14 @@ async function initOptions(): Promise<void> {
   }) as HTMLInputElement;
   hexInput.value = sanitizeAccentHex(settings.accentCustomHex);
 
-  const contrastBadge = el("span", {
-    className: "contrast-badge",
-    attrs: { "aria-live": "polite" },
-  });
+  const contrastBadge = el(
+    "span",
+    {
+      className: "contrast-badge",
+      attrs: { "aria-live": "polite" },
+    },
+    uiLabel(""),
+  );
 
   const updateContrastBadge = (preset: AccentPreset, customHex: string, s: Settings = settings) => {
     const surfaceTokens = resolveEffectiveSurfaceTokens(s, currentBrowserTheme, darkMedia.matches);
@@ -7908,7 +7582,7 @@ async function initOptions(): Promise<void> {
     const tokens = deriveAccentTokens(preset, customHex, isDark, surfaceTokens?.barRgbTuple);
     const minRatio = Math.min(tokens.fgContrast, tokens.textContrast);
     const grade = minRatio >= 7.0 ? "AAA" : "AA";
-    contrastBadge.textContent = `${grade} ${minRatio.toFixed(1)}:1`;
+    setUiLabelText(contrastBadge, `${grade} ${minRatio.toFixed(1)}:1`);
     contrastBadge.title = `Button contrast: ${tokens.fgContrast.toFixed(1)}:1 · Text contrast: ${tokens.textContrast.toFixed(1)}:1`;
   };
 
@@ -8118,18 +7792,21 @@ async function initOptions(): Promise<void> {
     const opt = borderStyleOpts[i];
     if (!opt) continue;
     const [val, text] = opt;
-    const btn = el("button", {
-      className: "seg-option",
-      type: "button",
-      text,
-      attrs: {
-        role: "radio",
-        "data-bar-border-style": val,
-        "aria-checked": initialBorderStyle === val ? "true" : "false",
-        tabindex: initialBorderStyle === val ? "0" : "-1",
+    const btn = el(
+      "button",
+      {
+        className: "seg-option",
+        type: "button",
+        attrs: {
+          role: "radio",
+          "data-bar-border-style": val,
+          "aria-checked": initialBorderStyle === val ? "true" : "false",
+          tabindex: initialBorderStyle === val ? "0" : "-1",
+        },
+        on: { click: () => applyBorderStyle(val) },
       },
-      on: { click: () => applyBorderStyle(val) },
-    });
+      uiLabel(text),
+    );
     btn.addEventListener("keydown", (ev) => {
       let nextIdx = -1;
       if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
@@ -8349,7 +8026,7 @@ async function initOptions(): Promise<void> {
       ],
       13,
     ),
-    "Eyedropper",
+    uiLabel("Eyedropper"),
   );
 
   const commitCustomBorderHex = (hex: string, toast = "Custom border color saved") => {
@@ -8709,13 +8386,13 @@ async function initOptions(): Promise<void> {
       "span",
       { className: "geometry-ruler-pill" },
       el("span", { className: "geometry-ruler-icon" }),
-      el("span", { text: "GitHub" }),
+      uiLabel("GitHub"),
     ),
     el(
       "span",
       { className: "geometry-ruler-pill" },
       el("span", { className: "geometry-ruler-icon" }),
-      el("span", { text: "Design" }),
+      uiLabel("Design"),
     ),
   );
   const rulerSpecH = el("span", {
@@ -9555,12 +9232,15 @@ async function initOptions(): Promise<void> {
       "div",
       { className: "card-head" },
       el("h2", { text: "Folder Dropdown Menus" }),
-      el("button", {
-        className: "btn btn-sm",
-        type: "button",
-        text: "Toggle Preview Menu",
-        on: { click: () => preview.toggleFolderMenu() },
-      }),
+      el(
+        "button",
+        {
+          className: "btn btn-sm",
+          type: "button",
+          on: { click: () => preview.toggleFolderMenu() },
+        },
+        uiLabel("Toggle Preview Menu"),
+      ),
     ),
   );
   registerCard("bookmarks", dropdownTuningCard);
@@ -9601,43 +9281,49 @@ async function initOptions(): Promise<void> {
     attrs: { "aria-live": "polite" },
   });
 
-  const showAllIconsBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Show All",
-    on: {
-      click: () => {
-        void patch(
-          {
-            showSearchButton: true,
-            showQuickBookmarkButton: true,
-            showPinButton: true,
-            showSettingsButton: true,
-          },
-          "Showing all right-side bar icons",
-        );
+  const showAllIconsBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          void patch(
+            {
+              showSearchButton: true,
+              showQuickBookmarkButton: true,
+              showPinButton: true,
+              showSettingsButton: true,
+            },
+            "Showing all right-side bar icons",
+          );
+        },
       },
     },
-  }) as HTMLButtonElement;
+    uiLabel("Show All"),
+  ) as HTMLButtonElement;
 
-  const hideAllIconsBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Hide All",
-    on: {
-      click: () => {
-        void patch(
-          {
-            showSearchButton: false,
-            showQuickBookmarkButton: false,
-            showPinButton: false,
-            showSettingsButton: false,
-          },
-          "Moved all right-side icons to right-click menu",
-        );
+  const hideAllIconsBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          void patch(
+            {
+              showSearchButton: false,
+              showQuickBookmarkButton: false,
+              showPinButton: false,
+              showSettingsButton: false,
+            },
+            "Moved all right-side icons to right-click menu",
+          );
+        },
       },
     },
-  }) as HTMLButtonElement;
+    uiLabel("Hide All"),
+  ) as HTMLButtonElement;
 
   // Interactive WYSIWYG Bar Icon Toggle Strip (click any icon on the mock bar to toggle live)
   type BarIconSettingKey =
@@ -9691,7 +9377,7 @@ async function initOptions(): Promise<void> {
         },
       },
       def.makeIcon(),
-      el("span", { text: def.label }),
+      uiLabel(def.label),
       stateEl,
     ) as HTMLButtonElement;
     wysiwygBtnMap.set(def.key, { btn, stateEl });
@@ -9718,7 +9404,7 @@ async function initOptions(): Promise<void> {
           "span",
           { className: "wysiwyg-mock-bm" },
           el("span", { className: "wysiwyg-mock-dot" }),
-          "GitHub",
+          uiLabel("GitHub"),
         ),
       ),
       wysiwygTogglesWrap,
@@ -9875,7 +9561,7 @@ async function initOptions(): Promise<void> {
     }
   })();
 
-  const extPermPillLabel = el("span", { text: "Optional Permission Required" });
+  const extPermPillLabel = uiLabel("Optional Permission Required");
   const extPermPill = el(
     "span",
     { className: "ext-perm-pill", dataset: { state: "required" } },
@@ -9887,11 +9573,14 @@ async function initOptions(): Promise<void> {
     text: "Grant optional Chrome extension access to pin, toggle, and switch extension profiles from Hover Bar.",
     attrs: { "aria-live": "polite" },
   });
-  const extPermBtn = el("button", {
-    className: "btn btn-primary btn-sm",
-    type: "button",
-    text: "Enable Extensions Access",
-  }) as HTMLButtonElement;
+  const extPermBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm",
+      type: "button",
+    },
+    uiLabel("Enable Extensions Access"),
+  ) as HTMLButtonElement;
 
   const extPermBanner = el(
     "div",
@@ -9966,16 +9655,22 @@ async function initOptions(): Promise<void> {
   });
 
   // 4-Pill Internal Sub-Tab Bar (WAI-ARIA 1.2 tablist / tab / tabpanel)
-  const extPinnedBadge = el("span", {
-    className: "ext-subtab-badge",
-    id: "hb-ext-pinned-badge",
-    text: "0",
-  });
-  const extProfilesBadge = el("span", {
-    className: "ext-subtab-badge",
-    id: "hb-ext-profiles-badge",
-    text: "0",
-  });
+  const extPinnedBadge = el(
+    "span",
+    {
+      className: "ext-subtab-badge",
+      id: "hb-ext-pinned-badge",
+    },
+    uiLabel("0"),
+  );
+  const extProfilesBadge = el(
+    "span",
+    {
+      className: "ext-subtab-badge",
+      id: "hb-ext-profiles-badge",
+    },
+    uiLabel("0"),
+  );
   const extBridgeDot = el("span", {
     className: "ext-bridge-dot",
     id: "hb-ext-bridge-dot",
@@ -9994,11 +9689,14 @@ async function initOptions(): Promise<void> {
   const extSubPanelCrumbs = new Map<ExtSubTabId, HTMLElement>();
 
   const makeExtSubPanel = (subId: ExtSubTabId): HTMLElement => {
-    const crumb = el("div", {
-      className: "ext-subpanel-search-crumb",
-      text: EXT_SUBTAB_CRUMBS[subId],
-      attrs: { hidden: "" },
-    });
+    const crumb = el(
+      "div",
+      {
+        className: "ext-subpanel-search-crumb",
+        attrs: { hidden: "" },
+      },
+      uiLabel(EXT_SUBTAB_CRUMBS[subId]),
+    );
     const panel = el(
       "div",
       {
@@ -10073,7 +9771,7 @@ async function initOptions(): Promise<void> {
           click: () => setActiveExtSubTab(def.id, true),
         },
       },
-      el("span", { text: def.label }),
+      uiLabel(def.label),
       def.extra ?? null,
     );
 
@@ -10299,11 +9997,14 @@ async function initOptions(): Promise<void> {
   // Sub-Tab 2: Pinned & Shortcuts (#hb-ext-panel-pinned)
   // --------------------------------------------------------------------------
   const makePermissionGateBox = (desc: string): HTMLElement => {
-    const ctaBtn = el("button", {
-      className: "btn btn-primary btn-sm",
-      type: "button",
-      text: "Enable Extensions Access",
-    }) as HTMLButtonElement;
+    const ctaBtn = el(
+      "button",
+      {
+        className: "btn btn-primary btn-sm",
+        type: "button",
+      },
+      uiLabel("Enable Extensions Access"),
+    ) as HTMLButtonElement;
     // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously
     ctaBtn.addEventListener("click", () => {
       requestManagementPermissionSync(ctaBtn);
@@ -10345,13 +10046,16 @@ async function initOptions(): Promise<void> {
     },
   }) as HTMLInputElement;
 
-  const pinnedOnlyBtn = el("button", {
-    className: "chip-toggle chip-toggle-sm",
-    id: "hb-ext-pinned-only-btn",
-    type: "button",
-    text: "Pinned only",
-    attrs: { "aria-pressed": "false" },
-  }) as HTMLButtonElement;
+  const pinnedOnlyBtn = el(
+    "button",
+    {
+      className: "chip-toggle chip-toggle-sm",
+      id: "hb-ext-pinned-only-btn",
+      type: "button",
+      attrs: { "aria-pressed": "false" },
+    },
+    uiLabel("Pinned only"),
+  ) as HTMLButtonElement;
 
   const openChromeShortcutsBtn = el(
     "button",
@@ -10371,7 +10075,7 @@ async function initOptions(): Promise<void> {
         },
       },
     },
-    "Chrome Shortcuts",
+    uiLabel("Chrome Shortcuts"),
     makeExternalLinkSvg(12),
   ) as HTMLButtonElement;
 
@@ -10382,12 +10086,15 @@ async function initOptions(): Promise<void> {
     text: "0 pinned extensions",
   });
 
-  const unpinAllBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Unpin All",
-    attrs: { disabled: "" },
-  }) as HTMLButtonElement;
+  const unpinAllBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      attrs: { disabled: "" },
+    },
+    uiLabel("Unpin All"),
+  ) as HTMLButtonElement;
 
   const pinnedListEl = el("div", {
     className: "ext-pinned-list",
@@ -10760,14 +10467,14 @@ async function initOptions(): Promise<void> {
         if (parsedSaved) {
           const badge = formatShortcutChord(parsedSaved, { platform: uiPlatform, style: "badge" });
           const spoken = formatShortcutChord(parsedSaved, { platform: uiPlatform, style: "aria" });
-          recorderBtn.appendChild(el("kbd", { text: badge }));
+          recorderBtn.appendChild(el("kbd", {}, uiLabel(badge)));
           recorderBtn.title = `Assigned shortcut: ${formatShortcutChord(parsedSaved, { platform: uiPlatform, style: "full" })} — click to change`;
           recorderBtn.setAttribute(
             "aria-label",
             `Shortcut for ${ext.name}: ${spoken}. Activate to record a new shortcut.`,
           );
         } else {
-          recorderBtn.textContent = "Set shortcut";
+          recorderBtn.appendChild(uiLabel("Set shortcut"));
           recorderBtn.title = `Record keyboard shortcut for ${ext.name}`;
           recorderBtn.setAttribute("aria-label", `Set shortcut for ${ext.name}`);
         }
@@ -10781,7 +10488,7 @@ async function initOptions(): Promise<void> {
         activeShortcutRecorderBtn = recorderBtn;
         recorderBtn.dataset.recording = "true";
         clearNode(recorderBtn);
-        recorderBtn.textContent = "Press keys… (Esc)";
+        recorderBtn.appendChild(uiLabel("Press keys… (Esc)"));
         recorderBtn.setAttribute(
           "aria-label",
           `Recording shortcut for ${ext.name}. Press a modifier plus key, Backspace to clear, or Escape to cancel.`,
@@ -10939,11 +10646,14 @@ async function initOptions(): Promise<void> {
       );
 
       const placementBadge = isPinned
-        ? el("span", {
-            className: "ext-bar-badge",
-            dataset: { placement: onBar ? "bar" : "dropdown" },
-            text: onBar ? "On Bar" : "Dropdown only",
-          })
+        ? el(
+            "span",
+            {
+              className: "ext-bar-badge",
+              dataset: { placement: onBar ? "bar" : "dropdown" },
+            },
+            uiLabel(onBar ? "On Bar" : "Dropdown only"),
+          )
         : null;
 
       const rowEl = el(
@@ -10999,15 +10709,18 @@ async function initOptions(): Promise<void> {
       type: "button",
     },
     makePlusSvg(12),
-    "Capture Current Active",
+    uiLabel("Capture Current Active"),
   ) as HTMLButtonElement;
 
-  const newProfileBtn = el("button", {
-    className: "btn btn-sm",
-    id: "hb-ext-new-profile-btn",
-    type: "button",
-    text: "New Profile",
-  }) as HTMLButtonElement;
+  const newProfileBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-ext-new-profile-btn",
+      type: "button",
+    },
+    uiLabel("New Profile"),
+  ) as HTMLButtonElement;
 
   const triggerProfileApply = async (
     req: { profileId?: string; preset?: "minimal" | "all-on" },
@@ -11061,31 +10774,37 @@ async function initOptions(): Promise<void> {
     }
   };
 
-  const minimalPresetBtn = el("button", {
-    className: "btn btn-sm",
-    id: "hb-ext-preset-minimal-btn",
-    type: "button",
-    text: "Minimal — All Off",
-    title: "Disable all non-policy extensions except Hover Bar (with 6s Undo)",
-    on: {
-      click: () => {
-        void triggerProfileApply({ preset: "minimal" }, minimalPresetBtn);
+  const minimalPresetBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-ext-preset-minimal-btn",
+      type: "button",
+      title: "Disable all non-policy extensions except Hover Bar (with 6s Undo)",
+      on: {
+        click: () => {
+          void triggerProfileApply({ preset: "minimal" }, minimalPresetBtn);
+        },
       },
     },
-  }) as HTMLButtonElement;
+    uiLabel("Minimal — All Off"),
+  ) as HTMLButtonElement;
 
-  const allOnPresetBtn = el("button", {
-    className: "btn btn-sm",
-    id: "hb-ext-preset-allon-btn",
-    type: "button",
-    text: "Restore All On",
-    title: "Enable all installed extensions (with 6s Undo)",
-    on: {
-      click: () => {
-        void triggerProfileApply({ preset: "all-on" }, allOnPresetBtn);
+  const allOnPresetBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-ext-preset-allon-btn",
+      type: "button",
+      title: "Enable all installed extensions (with 6s Undo)",
+      on: {
+        click: () => {
+          void triggerProfileApply({ preset: "all-on" }, allOnPresetBtn);
+        },
       },
     },
-  }) as HTMLButtonElement;
+    uiLabel("Restore All On"),
+  ) as HTMLButtonElement;
 
   // Inline Profile Editor (#hb-ext-profile-editor, [hidden] by default)
   let editorProfileId: string | null = null;
@@ -11202,17 +10921,20 @@ async function initOptions(): Promise<void> {
     const opt = modeOpts[i];
     if (!opt) continue;
     const [val, label] = opt;
-    const btn = el("button", {
-      className: "seg-option",
-      type: "button",
-      text: label,
-      attrs: {
-        role: "radio",
-        "aria-checked": val === editorMode ? "true" : "false",
-        tabindex: val === editorMode ? "0" : "-1",
+    const btn = el(
+      "button",
+      {
+        className: "seg-option",
+        type: "button",
+        attrs: {
+          role: "radio",
+          "aria-checked": val === editorMode ? "true" : "false",
+          tabindex: val === editorMode ? "0" : "-1",
+        },
+        on: { click: () => setEditorMode(val) },
       },
-      on: { click: () => setEditorMode(val) },
-    });
+      uiLabel(label),
+    );
     btn.addEventListener("keydown", (ev) => {
       let nextIdx = -1;
       if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
@@ -11302,56 +11024,71 @@ async function initOptions(): Promise<void> {
     renderEditorChecklist();
   });
 
-  const editorActiveNowBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Active Now",
-    on: {
-      click: () => {
-        editorSelectedIds = new Set(
-          (extensionsState?.items ?? [])
-            .filter((it) => !it.isSelf && it.enabled)
-            .map((it) => it.id),
-        );
-        renderEditorChecklist();
+  const editorActiveNowBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          editorSelectedIds = new Set(
+            (extensionsState?.items ?? [])
+              .filter((it) => !it.isSelf && it.enabled)
+              .map((it) => it.id),
+          );
+          renderEditorChecklist();
+        },
       },
     },
-  });
-  const editorAllBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "All",
-    on: {
-      click: () => {
-        editorSelectedIds = new Set(
-          (extensionsState?.items ?? []).filter((it) => !it.isSelf).map((it) => it.id),
-        );
-        renderEditorChecklist();
+    uiLabel("Active Now"),
+  );
+  const editorAllBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          editorSelectedIds = new Set(
+            (extensionsState?.items ?? []).filter((it) => !it.isSelf).map((it) => it.id),
+          );
+          renderEditorChecklist();
+        },
       },
     },
-  });
-  const editorNoneBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "None",
-    on: {
-      click: () => {
-        editorSelectedIds = new Set();
-        renderEditorChecklist();
+    uiLabel("All"),
+  );
+  const editorNoneBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          editorSelectedIds = new Set();
+          renderEditorChecklist();
+        },
       },
     },
-  });
+    uiLabel("None"),
+  );
 
-  const editorCancelBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Cancel",
-  }) as HTMLButtonElement;
-  const editorSaveBtn = el("button", {
-    className: "btn btn-primary btn-sm",
-    type: "button",
-    text: "Save Profile",
-  }) as HTMLButtonElement;
+  const editorCancelBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+    },
+    uiLabel("Cancel"),
+  ) as HTMLButtonElement;
+  const editorSaveBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm",
+      type: "button",
+    },
+    uiLabel("Save Profile"),
+  ) as HTMLButtonElement;
 
   const profileEditorEl = el(
     "div",
@@ -11652,49 +11389,58 @@ async function initOptions(): Promise<void> {
           ? `${previewNames.slice(0, 3).join(", ")}${previewNames.length > 3 ? ` +${previewNames.length - 3}` : ""}`
           : "No installed extensions selected";
 
-      const applyBtn = el("button", {
-        className: isActive ? "btn btn-sm" : "btn btn-primary btn-sm",
-        type: "button",
-        text: isActive ? "Re-apply" : "Apply",
-        dataset: { action: "apply" },
-        on: {
-          click: () => {
-            pendingProfileFocus = { profileId: prof.id, action: "apply", index: profIdx };
-            void triggerProfileApply({ profileId: prof.id }, applyBtn);
+      const applyBtn = el(
+        "button",
+        {
+          className: isActive ? "btn btn-sm" : "btn btn-primary btn-sm",
+          type: "button",
+          dataset: { action: "apply" },
+          on: {
+            click: () => {
+              pendingProfileFocus = { profileId: prof.id, action: "apply", index: profIdx };
+              void triggerProfileApply({ profileId: prof.id }, applyBtn);
+            },
           },
         },
-      }) as HTMLButtonElement;
+        uiLabel(isActive ? "Re-apply" : "Apply"),
+      ) as HTMLButtonElement;
 
-      const editBtn = el("button", {
-        className: "btn btn-sm",
-        type: "button",
-        text: "Edit",
-        dataset: { action: "edit" },
-        on: {
-          click: () => {
-            openProfileEditor({ mode: "edit", profile: prof });
+      const editBtn = el(
+        "button",
+        {
+          className: "btn btn-sm",
+          type: "button",
+          dataset: { action: "edit" },
+          on: {
+            click: () => {
+              openProfileEditor({ mode: "edit", profile: prof });
+            },
           },
         },
-      }) as HTMLButtonElement;
+        uiLabel("Edit"),
+      ) as HTMLButtonElement;
 
-      const deleteBtn = el("button", {
-        className: "btn btn-sm btn-danger",
-        type: "button",
-        text: "Delete",
-        dataset: { confirming: "false", action: "delete" },
-      }) as HTMLButtonElement;
+      const deleteBtn = el(
+        "button",
+        {
+          className: "btn btn-sm btn-danger",
+          type: "button",
+          dataset: { confirming: "false", action: "delete" },
+        },
+        uiLabel("Delete"),
+      ) as HTMLButtonElement;
 
       deleteBtn.addEventListener("click", async () => {
         if (deleteBtn.dataset.confirming !== "true") {
           deleteBtn.dataset.confirming = "true";
-          deleteBtn.textContent = "Confirm?";
+          setUiLabelText(deleteBtn, "Confirm?");
           const prevTimer = deleteConfirmTimers.get(prof.id);
           if (prevTimer !== undefined) window.clearTimeout(prevTimer);
           const timer = window.setTimeout(() => {
             deleteConfirmTimers.delete(prof.id);
             if (deleteBtn.isConnected) {
               deleteBtn.dataset.confirming = "false";
-              deleteBtn.textContent = "Delete";
+              setUiLabelText(deleteBtn, "Delete");
             }
           }, 4000);
           deleteConfirmTimers.set(prof.id, timer);
@@ -11718,7 +11464,7 @@ async function initOptions(): Promise<void> {
           flash(err instanceof Error ? err.message : "Could not delete profile");
           deleteBtn.disabled = false;
           deleteBtn.dataset.confirming = "false";
-          deleteBtn.textContent = "Delete";
+          setUiLabelText(deleteBtn, "Delete");
         }
       });
 
@@ -11745,12 +11491,13 @@ async function initOptions(): Promise<void> {
               "div",
               { className: "ext-profile-title-row" },
               el("span", { className: "ext-profile-name", text: prof.name }),
-              el("span", {
-                className: "ext-profile-mode-pill",
-                text: prof.mode === "exact" ? "Exact Switch" : "Additive",
-              }),
+              el(
+                "span",
+                { className: "ext-profile-mode-pill" },
+                uiLabel(prof.mode === "exact" ? "Exact Switch" : "Additive"),
+              ),
               isActive
-                ? el("span", { className: "ext-profile-active-pill", text: "Active" })
+                ? el("span", { className: "ext-profile-active-pill" }, uiLabel("Active"))
                 : null,
             ),
             el("span", {
@@ -11851,7 +11598,7 @@ async function initOptions(): Promise<void> {
   );
   extBridgePanel.appendChild(bridgeEnableRow);
 
-  const bridgeHealthLabel = el("span", { text: "Permission Required" });
+  const bridgeHealthLabel = uiLabel("Permission Required");
   const bridgeHealthPill = el(
     "span",
     { className: "ext-perm-pill", id: "hb-bridge-health-pill", dataset: { state: "required" } },
@@ -11864,19 +11611,25 @@ async function initOptions(): Promise<void> {
     attrs: { "aria-live": "polite" },
     text: "Grant optional Native Messaging permission, then run the companion installer below.",
   });
-  const bridgePermBtn = el("button", {
-    className: "btn btn-primary btn-sm",
-    id: "hb-bridge-perm-btn",
-    type: "button",
-    text: "Grant Native Messaging",
-  }) as HTMLButtonElement;
-  const bridgePingBtn = el("button", {
-    className: "btn btn-sm",
-    id: "hb-bridge-ping-btn",
-    type: "button",
-    text: "Test Bridge Connection",
-    attrs: { disabled: "" },
-  }) as HTMLButtonElement;
+  const bridgePermBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm",
+      id: "hb-bridge-perm-btn",
+      type: "button",
+    },
+    uiLabel("Grant Native Messaging"),
+  ) as HTMLButtonElement;
+  const bridgePingBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-bridge-ping-btn",
+      type: "button",
+      attrs: { disabled: "" },
+    },
+    uiLabel("Test Bridge Connection"),
+  ) as HTMLButtonElement;
 
   const bridgeBanner = el(
     "div",
@@ -11929,7 +11682,7 @@ async function initOptions(): Promise<void> {
     if (bridgePingBusy || !nativeBridgePermissionGranted) return;
     bridgePingBusy = true;
     bridgePingBtn.disabled = true;
-    bridgePingBtn.textContent = "Testing…";
+    setUiLabelText(bridgePingBtn, "Testing…");
     try {
       const res = await sendBg<NativeBridgePingResult>({ type: "PING_NATIVE_BRIDGE" });
       lastBridgePing = res;
@@ -11954,7 +11707,7 @@ async function initOptions(): Promise<void> {
       }
     } finally {
       bridgePingBusy = false;
-      bridgePingBtn.textContent = "Test Bridge Connection";
+      setUiLabelText(bridgePingBtn, "Test Bridge Connection");
       syncBridgeUi();
     }
   };
@@ -12028,7 +11781,7 @@ async function initOptions(): Promise<void> {
       },
     },
     makeCopySvg(12),
-    "Copy ID",
+    uiLabel("Copy ID"),
   );
 
   const bridgeCopyCmdBtn = el(
@@ -12044,7 +11797,7 @@ async function initOptions(): Promise<void> {
       },
     },
     makeCopySvg(12),
-    "Copy Command",
+    uiLabel("Copy Command"),
   );
 
   const bridgeOsPanel = el(
@@ -12090,19 +11843,22 @@ async function initOptions(): Promise<void> {
     const def = bridgeOsDefs[i];
     if (!def) continue;
     const selected = def.id === activeBridgeOs;
-    const btn = el("button", {
-      className: "seg-option",
-      id: `hb-bridge-os-${def.id}`,
-      type: "button",
-      text: def.label,
-      attrs: {
-        role: "tab",
-        "aria-selected": selected ? "true" : "false",
-        "aria-controls": "hb-bridge-os-panel",
-        tabindex: selected ? "0" : "-1",
+    const btn = el(
+      "button",
+      {
+        className: "seg-option",
+        id: `hb-bridge-os-${def.id}`,
+        type: "button",
+        attrs: {
+          role: "tab",
+          "aria-selected": selected ? "true" : "false",
+          "aria-controls": "hb-bridge-os-panel",
+          tabindex: selected ? "0" : "-1",
+        },
+        on: { click: () => setActiveBridgeOs(def.id) },
       },
-      on: { click: () => setActiveBridgeOs(def.id) },
-    });
+      uiLabel(def.label),
+    );
     btn.addEventListener("keydown", (ev) => {
       let nextIdx = -1;
       if (ev.key === "ArrowRight") nextIdx = (i + 1) % bridgeOsDefs.length;
@@ -12164,7 +11920,7 @@ async function initOptions(): Promise<void> {
 
     if (!nativeBridgePermissionGranted) {
       bridgePermBtn.className = "btn btn-primary btn-sm";
-      bridgePermBtn.textContent = "Grant Native Messaging";
+      setUiLabelText(bridgePermBtn, "Grant Native Messaging");
       bridgeBanner.dataset.state = "required";
       bridgeHealthPill.dataset.state = "required";
       bridgeHealthLabel.textContent = "Permission Needed";
@@ -12175,7 +11931,7 @@ async function initOptions(): Promise<void> {
     }
 
     bridgePermBtn.className = "btn btn-sm btn-danger";
-    bridgePermBtn.textContent = "Revoke Permission";
+    setUiLabelText(bridgePermBtn, "Revoke Permission");
 
     if (!lastBridgePing) {
       bridgeBanner.dataset.state = "idle";
@@ -12245,7 +12001,7 @@ async function initOptions(): Promise<void> {
 
     if (granted) {
       extPermBtn.className = "btn btn-sm btn-danger";
-      extPermBtn.textContent = "Revoke Access";
+      setUiLabelText(extPermBtn, "Revoke Access");
       if (counts) {
         const total = counts.enabled + counts.disabled;
         extPermSummary.textContent =
@@ -12257,7 +12013,7 @@ async function initOptions(): Promise<void> {
       }
     } else {
       extPermBtn.className = "btn btn-primary btn-sm";
-      extPermBtn.textContent = "Enable Extensions Access";
+      setUiLabelText(extPermBtn, "Enable Extensions Access");
       extPermSummary.textContent =
         "Grant optional Chrome extension access to pin, toggle, and switch extension profiles from Hover Bar.";
     }
@@ -12280,8 +12036,8 @@ async function initOptions(): Promise<void> {
         renderExtensionPermissionUi(false, null);
       }
 
-      extPinnedBadge.textContent = String(payload.pinnedExtensionIds.length);
-      extProfilesBadge.textContent = String(payload.extensionProfiles.length);
+      setUiLabelText(extPinnedBadge, String(payload.pinnedExtensionIds.length));
+      setUiLabelText(extProfilesBadge, String(payload.extensionProfiles.length));
       preview.setExtensionsState(payload);
       renderPinnedAndShortcutsList();
       renderProfilesPanel();
@@ -12424,20 +12180,23 @@ async function initOptions(): Promise<void> {
     attrs: { "aria-live": "polite" },
   });
 
-  const useDefaultBarBtn = el("button", {
-    className: "btn btn-sm",
-    id: "hb-use-default-bar-btn",
-    type: "button",
-    text: "Use Chrome Bookmarks Bar",
-    attrs: { hidden: "" },
-    on: {
-      click: () => {
-        void patch({ rootFolderId: "" }, "Switched to Chrome Bookmarks Bar").then(() =>
-          refreshBookmarksState({ ignoreRevisionGuard: true }),
-        );
+  const useDefaultBarBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      id: "hb-use-default-bar-btn",
+      type: "button",
+      attrs: { hidden: "" },
+      on: {
+        click: () => {
+          void patch({ rootFolderId: "" }, "Switched to Chrome Bookmarks Bar").then(() =>
+            refreshBookmarksState({ ignoreRevisionGuard: true }),
+          );
+        },
       },
     },
-  }) as HTMLButtonElement;
+    uiLabel("Use Chrome Bookmarks Bar"),
+  ) as HTMLButtonElement;
 
   let syncNowBusy = false;
   const syncNowBtn = el(
@@ -12448,7 +12207,7 @@ async function initOptions(): Promise<void> {
       type: "button",
     },
     makeRefreshSvg(13),
-    "Sync Now",
+    uiLabel("Sync Now"),
   ) as HTMLButtonElement;
 
   syncNowBtn.addEventListener("click", async () => {
@@ -12505,7 +12264,7 @@ async function initOptions(): Promise<void> {
       },
     },
     makeExternalLinkSvg(12),
-    "Open Bookmark Manager",
+    uiLabel("Open Bookmark Manager"),
   ) as HTMLButtonElement;
 
   const bmSyncBanner = el(
@@ -12603,33 +12362,39 @@ async function initOptions(): Promise<void> {
     },
   }) as HTMLInputElement;
 
-  const wsSelectedOnlyBtn = el("button", {
-    className: "chip-toggle",
-    type: "button",
-    text: "Selected only",
-    attrs: { "aria-pressed": "false" },
-    on: {
-      click: () => {
-        wsSelectedOnly = !wsSelectedOnly;
-        wsSelectedOnlyBtn.setAttribute("aria-pressed", wsSelectedOnly ? "true" : "false");
-        renderWorkspaceGrid();
+  const wsSelectedOnlyBtn = el(
+    "button",
+    {
+      className: "chip-toggle",
+      type: "button",
+      attrs: { "aria-pressed": "false" },
+      on: {
+        click: () => {
+          wsSelectedOnly = !wsSelectedOnly;
+          wsSelectedOnlyBtn.setAttribute("aria-pressed", wsSelectedOnly ? "true" : "false");
+          renderWorkspaceGrid();
+        },
       },
     },
-  });
+    uiLabel("Selected only"),
+  );
 
-  const wsClearBtn = el("button", {
-    className: "btn btn-sm",
-    type: "button",
-    text: "Clear",
-    on: {
-      click: () => {
-        if (settings.workspaceFolderIds.length === 0) return;
-        wsSelectedOnly = false;
-        wsSelectedOnlyBtn.setAttribute("aria-pressed", "false");
-        void patch({ workspaceFolderIds: [] }, "Cleared workspace folders");
+  const wsClearBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          if (settings.workspaceFolderIds.length === 0) return;
+          wsSelectedOnly = false;
+          wsSelectedOnlyBtn.setAttribute("aria-pressed", "false");
+          void patch({ workspaceFolderIds: [] }, "Cleared workspace folders");
+        },
       },
     },
-  });
+    uiLabel("Clear"),
+  );
 
   const wsGrid = el("div", { className: "workspace-grid" });
 
@@ -12645,7 +12410,7 @@ async function initOptions(): Promise<void> {
     const selectedSet = new Set(settings.workspaceFolderIds);
     const atLimit = selectedSet.size >= MAX_WORKSPACES;
     wsCountEl.textContent = `Selected ${selectedSet.size} / ${MAX_WORKSPACES} workspace folders`;
-    wsTabBadge.textContent = `${selectedSet.size}/${MAX_WORKSPACES}`;
+    setUiLabelText(wsTabBadge, `${selectedSet.size}/${MAX_WORKSPACES}`);
     wsClearBtn.disabled = selectedSet.size === 0;
 
     const filtered = folders.filter((f) => {
@@ -12759,7 +12524,7 @@ async function initOptions(): Promise<void> {
   const renderSiteRulesList = () => {
     clearNode(rulesList);
     const entries = Object.entries(settings.siteRules).sort(([a], [b]) => a.localeCompare(b));
-    sitesTabBadge.textContent = String(entries.length);
+    setUiLabelText(sitesTabBadge, String(entries.length));
 
     if (entries.length === 0) {
       rulesList.appendChild(
@@ -12800,31 +12565,34 @@ async function initOptions(): Promise<void> {
         );
       });
 
-      const removeBtn = el("button", {
-        className: "btn btn-sm btn-danger",
-        type: "button",
-        text: "Remove",
-        on: {
-          click: () => {
-            void enqueueSettingsMutation(
-              () =>
-                sendBg<Settings>({
-                  type: "SET_SITE_RULE",
-                  hostname: host,
-                  mode: "default",
-                }),
-              {
-                onApplied: () => {
-                  flash(`Removed rule for ${host}`);
+      const removeBtn = el(
+        "button",
+        {
+          className: "btn btn-sm btn-danger",
+          type: "button",
+          on: {
+            click: () => {
+              void enqueueSettingsMutation(
+                () =>
+                  sendBg<Settings>({
+                    type: "SET_SITE_RULE",
+                    hostname: host,
+                    mode: "default",
+                  }),
+                {
+                  onApplied: () => {
+                    flash(`Removed rule for ${host}`);
+                  },
+                  onError: (err) => {
+                    flash(err instanceof Error ? err.message : "Could not remove rule");
+                  },
                 },
-                onError: (err) => {
-                  flash(err instanceof Error ? err.message : "Could not remove rule");
-                },
-              },
-            );
+              );
+            },
           },
         },
-      });
+        uiLabel("Remove"),
+      );
 
       rulesList.appendChild(
         el(
@@ -12857,7 +12625,7 @@ async function initOptions(): Promise<void> {
     { className: "add-rule" },
     hostInput,
     modeSelect,
-    el("button", { className: "btn btn-primary", type: "submit", text: "Add Rule" }),
+    el("button", { className: "btn btn-primary", type: "submit" }, uiLabel("Add Rule")),
   );
   addRuleForm.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -12938,7 +12706,7 @@ async function initOptions(): Promise<void> {
       const part = parts[i]?.trim();
       if (!part) continue;
       if (i > 0) keysWrap.appendChild(document.createTextNode(" + "));
-      keysWrap.appendChild(el("kbd", { text: part }));
+      keysWrap.appendChild(el("kbd", {}, uiLabel(part)));
     }
     return keysWrap;
   };
@@ -13044,62 +12812,68 @@ async function initOptions(): Promise<void> {
     }
   });
 
-  const resetBtn = el("button", {
-    className: "btn btn-danger",
-    type: "button",
-    text: "Reset Defaults",
-    on: {
-      click: async () => {
-        if (!confirmResetPending) {
-          confirmResetPending = true;
-          resetBtn.textContent = "Click again to confirm reset";
+  const resetBtn = el(
+    "button",
+    {
+      className: "btn btn-danger",
+      type: "button",
+      on: {
+        click: async () => {
+          if (!confirmResetPending) {
+            confirmResetPending = true;
+            setUiLabelText(resetBtn, "Click again to confirm reset");
+            if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
+            confirmResetTimer = window.setTimeout(() => {
+              confirmResetPending = false;
+              setUiLabelText(resetBtn, "Reset Defaults");
+            }, 4000);
+            return;
+          }
+          confirmResetPending = false;
           if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
-          confirmResetTimer = window.setTimeout(() => {
-            confirmResetPending = false;
-            resetBtn.textContent = "Reset Defaults";
-          }, 4000);
-          return;
-        }
-        confirmResetPending = false;
-        if (confirmResetTimer !== null) window.clearTimeout(confirmResetTimer);
-        resetBtn.textContent = "Reset Defaults";
-        settings = sanitizeSettings(DEFAULT_SETTINGS);
-        syncAllControls(settings, true);
-        await enqueueSettingsMutation(
-          () =>
-            sendBg<Settings>({
-              type: "UPDATE_SETTINGS",
-              patch: DEFAULT_SETTINGS,
-            }),
-          {
-            forceFullSync: true,
-            onApplied: () => {
-              flash("Reset to defaults");
+          setUiLabelText(resetBtn, "Reset Defaults");
+          settings = sanitizeSettings(DEFAULT_SETTINGS);
+          syncAllControls(settings, true);
+          await enqueueSettingsMutation(
+            () =>
+              sendBg<Settings>({
+                type: "UPDATE_SETTINGS",
+                patch: DEFAULT_SETTINGS,
+              }),
+            {
+              forceFullSync: true,
+              onApplied: () => {
+                flash("Reset to defaults");
+              },
+              onError: () => {
+                flash("Could not reset settings");
+              },
             },
-            onError: () => {
-              flash("Could not reset settings");
-            },
-          },
-        );
+          );
+        },
       },
     },
-  });
+    uiLabel("Reset Defaults"),
+  );
 
-  const clearFrecencyBtn = el("button", {
-    className: "btn",
-    type: "button",
-    text: "Clear Search Usage History",
-    on: {
-      click: async () => {
-        try {
-          await sendBg<boolean>({ type: "CLEAR_FRECENCY" });
-          flash("Cleared search usage history");
-        } catch (err) {
-          flash(err instanceof Error ? err.message : "Could not clear search history");
-        }
+  const clearFrecencyBtn = el(
+    "button",
+    {
+      className: "btn",
+      type: "button",
+      on: {
+        click: async () => {
+          try {
+            await sendBg<boolean>({ type: "CLEAR_FRECENCY" });
+            flash("Cleared search usage history");
+          } catch (err) {
+            flash(err instanceof Error ? err.message : "Could not clear search history");
+          }
+        },
       },
     },
-  });
+    uiLabel("Clear Search Usage History"),
+  );
 
   const backupCard = el(
     "section",
@@ -13116,29 +12890,35 @@ async function initOptions(): Promise<void> {
     el(
       "div",
       { className: "btn-row" },
-      el("button", {
-        className: "btn",
-        type: "button",
-        text: "Export Settings JSON",
-        on: {
-          click: () => {
-            const blob = new Blob([JSON.stringify(settings, null, 2)], {
-              type: "application/json",
-            });
-            const url = URL.createObjectURL(blob);
-            const a = el("a", { attrs: { href: url, download: "hover-bar-settings.json" } });
-            a.click();
-            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-            flash("Exported hover-bar-settings.json");
+      el(
+        "button",
+        {
+          className: "btn",
+          type: "button",
+          on: {
+            click: () => {
+              const blob = new Blob([JSON.stringify(settings, null, 2)], {
+                type: "application/json",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = el("a", { attrs: { href: url, download: "hover-bar-settings.json" } });
+              a.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              flash("Exported hover-bar-settings.json");
+            },
           },
         },
-      }),
-      el("button", {
-        className: "btn",
-        type: "button",
-        text: "Import Settings JSON",
-        on: { click: () => fileInput.click() },
-      }),
+        uiLabel("Export Settings JSON"),
+      ),
+      el(
+        "button",
+        {
+          className: "btn",
+          type: "button",
+          on: { click: () => fileInput.click() },
+        },
+        uiLabel("Import Settings JSON"),
+      ),
       clearFrecencyBtn,
       resetBtn,
       fileInput,
@@ -13159,18 +12939,21 @@ async function initOptions(): Promise<void> {
     "div",
     { className: "filter-banner", attrs: { hidden: "" } },
     filterBannerText,
-    el("button", {
-      className: "btn btn-sm",
-      type: "button",
-      text: "Clear filter",
-      on: {
-        click: () => {
-          searchInput.value = "";
-          applySettingsFilter("");
-          searchInput.focus();
+    el(
+      "button",
+      {
+        className: "btn btn-sm",
+        type: "button",
+        on: {
+          click: () => {
+            searchInput.value = "";
+            applySettingsFilter("");
+            searchInput.focus();
+          },
         },
       },
-    }),
+      uiLabel("Clear filter"),
+    ),
   );
 
   const filterEmptyEl = el("div", {
@@ -13339,7 +13122,7 @@ async function initOptions(): Promise<void> {
         : `Showing ${matchCount} matching settings across ${visiblePanels.size} section${visiblePanels.size === 1 ? "" : "s"}`;
 
     if (matchCount === 0) {
-      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "extensions", "pinned", "profiles", "bridge", "brushed", "eyedropper", "spacing", or "shadow".`;
+      filterEmptyEl.textContent = `No settings match "${query}". Try searching for "extensions", "pinned", "profiles", "bridge", "metals", "carbon", "eyedropper", "spacing", or "shadow".`;
       filterEmptyEl.hidden = false;
     } else {
       filterEmptyEl.hidden = true;

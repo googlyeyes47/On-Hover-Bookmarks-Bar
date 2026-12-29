@@ -513,6 +513,7 @@ export class HoverBarUI {
   private tooltipEl: HTMLElement;
   private tooltipTitleEl: HTMLElement;
   private tooltipKbdEl: HTMLElement;
+  private tooltipKbdLabelEl: HTMLElement;
   private tooltipSubEl: HTMLElement;
   private liveStatusEl: HTMLElement;
   private extensionsBtn: HTMLButtonElement;
@@ -1037,10 +1038,15 @@ export class HoverBarUI {
     this.setupPinnedExtensionsStripDelegation();
 
     this.tooltipTitleEl = el("span", { className: "hb-tooltip-title" });
-    this.tooltipKbdEl = el("kbd", {
-      className: "hb-kbd hb-kbd-sm",
-      attrs: { hidden: "" },
-    });
+    this.tooltipKbdLabelEl = el("span", { className: "hb-kbd-label" });
+    this.tooltipKbdEl = el(
+      "kbd",
+      {
+        className: "hb-kbd hb-kbd-sm",
+        attrs: { hidden: "" },
+      },
+      this.tooltipKbdLabelEl,
+    );
     const tooltipHead = el(
       "div",
       { className: "hb-tooltip-head" },
@@ -2573,7 +2579,9 @@ export class HoverBarUI {
     this.workspaceBtn.hidden = !showWorkspace;
     if (showWorkspace) {
       clearNode(this.workspaceBtn);
-      this.workspaceBtn.appendChild(el("span", { text: this.state.activeFolderTitle }));
+      this.workspaceBtn.appendChild(
+        el("span", { className: "hb-pill-label", text: this.state.activeFolderTitle }),
+      );
       this.workspaceBtn.appendChild(cloneIcon("chevronDown"));
     }
 
@@ -2581,17 +2589,20 @@ export class HoverBarUI {
     const frag = document.createDocumentFragment();
 
     if (this.state.items.length === 0) {
-      const addBtn = el("button", {
-        className: "hb-empty-cta-btn",
-        type: "button",
-        text: "+ Bookmark this page",
-        on: {
-          click: () => {
-            const rect = addBtn.getBoundingClientRect();
-            void this.handleQuickBookmarkClick({ x: rect.left, y: rect.bottom });
+      const addBtn = el(
+        "button",
+        {
+          className: "hb-empty-cta-btn",
+          type: "button",
+          on: {
+            click: () => {
+              const rect = addBtn.getBoundingClientRect();
+              void this.handleQuickBookmarkClick({ x: rect.left, y: rect.bottom });
+            },
           },
         },
-      });
+        el("span", { className: "hb-pill-label", text: "+ Bookmark this page" }),
+      );
       frag.appendChild(
         el(
           "div",
@@ -2809,11 +2820,17 @@ export class HoverBarUI {
       icon,
       el("span", { className: "hb-item-label", text: labelText }),
       showBadge
-        ? el("span", {
-            className: "hb-folder-badge",
-            text: directCount > 99 ? "99+" : String(directCount),
-            attrs: { "aria-hidden": "true" },
-          })
+        ? el(
+            "span",
+            {
+              className: "hb-folder-badge",
+              attrs: { "aria-hidden": "true" },
+            },
+            el("span", {
+              className: "hb-badge-label",
+              text: directCount > 99 ? "99+" : String(directCount),
+            }),
+          )
         : null,
     );
   }
@@ -4804,11 +4821,17 @@ export class HoverBarUI {
       icon,
       el("span", { className: "hb-menu-item-text", text: labelText }),
       showBadge
-        ? el("span", {
-            className: "hb-folder-badge",
-            text: directCount > 99 ? "99+" : String(directCount),
-            attrs: { "aria-hidden": "true" },
-          })
+        ? el(
+            "span",
+            {
+              className: "hb-folder-badge",
+              attrs: { "aria-hidden": "true" },
+            },
+            el("span", {
+              className: "hb-badge-label",
+              text: directCount > 99 ? "99+" : String(directCount),
+            }),
+          )
         : null,
       isFolder ? el("span", { className: "hb-menu-chevron" }, cloneIcon("chevronRight")) : null,
     );
@@ -5060,12 +5083,15 @@ export class HoverBarUI {
     }
 
     menu.appendChild(el("div", { className: "hb-menu-sep", attrs: { role: "separator" } }));
-    const chooseAnyBtn = el("button", {
-      className: "hb-menu-item",
-      type: "button",
-      text: "Choose any folder…",
-      attrs: { role: "menuitem" },
-    });
+    const chooseAnyBtn = el(
+      "button",
+      {
+        className: "hb-menu-item",
+        type: "button",
+        attrs: { role: "menuitem" },
+      },
+      el("span", { className: "hb-menu-item-text", text: "Choose any folder…" }),
+    );
     chooseAnyBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.closeAllMenus();
@@ -5438,17 +5464,23 @@ export class HoverBarUI {
       el(
         "div",
         { className: "hb-dialog-actions" },
-        el("button", {
-          className: "hb-btn",
-          type: "button",
-          text: "Cancel",
-          on: { click: () => this.dialogEl.close() },
-        }),
-        el("button", {
-          className: "hb-btn hb-btn-primary",
-          type: "submit",
-          text: "Save Tabs",
-        }),
+        el(
+          "button",
+          {
+            className: "hb-btn",
+            type: "button",
+            on: { click: () => this.dialogEl.close() },
+          },
+          el("span", { className: "hb-btn-label", text: "Cancel" }),
+        ),
+        el(
+          "button",
+          {
+            className: "hb-btn hb-btn-primary",
+            type: "submit",
+          },
+          el("span", { className: "hb-btn-label", text: "Save Tabs" }),
+        ),
       ),
     );
 
@@ -6919,13 +6951,16 @@ export class HoverBarUI {
     delete this.toastEl.dataset.leaving;
     delete this.toastEl.dataset.paused;
     clearNode(this.toastEl);
-    this.toastEl.appendChild(el("span", { text: message }));
+    this.toastEl.appendChild(el("span", { className: "hb-toast-msg", text: message }));
     if (action) {
-      const btn = el("button", {
-        className: "hb-toast-btn",
-        type: "button",
-        text: action.label,
-      });
+      const btn = el(
+        "button",
+        {
+          className: "hb-toast-btn",
+          type: "button",
+        },
+        el("span", { className: "hb-btn-label", text: action.label }),
+      );
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.dismissToast(true);
@@ -6978,17 +7013,20 @@ export class HoverBarUI {
     const headingId = "hb-confirm-title";
     this.dialogEl.setAttribute("aria-labelledby", headingId);
 
-    const confirmBtn = el("button", {
-      className: "hb-btn hb-btn-primary",
-      type: "button",
-      text: confirmLabel,
-      on: {
-        click: () => {
-          this.dialogEl.close();
-          onConfirm();
+    const confirmBtn = el(
+      "button",
+      {
+        className: "hb-btn hb-btn-primary",
+        type: "button",
+        on: {
+          click: () => {
+            this.dialogEl.close();
+            onConfirm();
+          },
         },
       },
-    });
+      el("span", { className: "hb-btn-label", text: confirmLabel }),
+    );
 
     this.dialogEl.appendChild(
       el(
@@ -6999,12 +7037,15 @@ export class HoverBarUI {
         el(
           "div",
           { className: "hb-dialog-actions" },
-          el("button", {
-            className: "hb-btn",
-            type: "button",
-            text: "Cancel",
-            on: { click: () => this.dialogEl.close() },
-          }),
+          el(
+            "button",
+            {
+              className: "hb-btn",
+              type: "button",
+              on: { click: () => this.dialogEl.close() },
+            },
+            el("span", { className: "hb-btn-label", text: "Cancel" }),
+          ),
           confirmBtn,
         ),
       ),
@@ -7153,17 +7194,23 @@ export class HoverBarUI {
       el(
         "div",
         { className: "hb-dialog-actions" },
-        el("button", {
-          className: "hb-btn",
-          type: "button",
-          text: "Cancel",
-          on: { click: () => this.dialogEl.close() },
-        }),
-        el("button", {
-          className: "hb-btn hb-btn-primary",
-          type: "submit",
-          text: "Save",
-        }),
+        el(
+          "button",
+          {
+            className: "hb-btn",
+            type: "button",
+            on: { click: () => this.dialogEl.close() },
+          },
+          el("span", { className: "hb-btn-label", text: "Cancel" }),
+        ),
+        el(
+          "button",
+          {
+            className: "hb-btn hb-btn-primary",
+            type: "submit",
+          },
+          el("span", { className: "hb-btn-label", text: "Save" }),
+        ),
       ),
     );
 
@@ -7431,10 +7478,10 @@ export class HoverBarUI {
     this.tooltipEl.classList.toggle("hb-ext-tooltip", spec.kind === "extension");
     this.tooltipTitleEl.textContent = spec.title;
     if (spec.kbd) {
-      this.tooltipKbdEl.textContent = spec.kbd;
+      this.tooltipKbdLabelEl.textContent = spec.kbd;
       this.tooltipKbdEl.hidden = false;
     } else {
-      this.tooltipKbdEl.textContent = "";
+      this.tooltipKbdLabelEl.textContent = "";
       this.tooltipKbdEl.hidden = true;
     }
     if (spec.sub) {
@@ -8249,22 +8296,28 @@ export class HoverBarUI {
     this.extensionsPreviewId = null;
 
     if (!data.permissionGranted) {
-      const enableBtn = el("button", {
-        className: "hb-btn hb-btn-primary",
-        type: "button",
-        text: "Enable Extensions List",
-      });
+      const enableBtn = el(
+        "button",
+        {
+          className: "hb-btn hb-btn-primary",
+          type: "button",
+        },
+        el("span", { className: "hb-btn-label", text: "Enable Extensions List" }),
+      );
       enableBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.closeExtensionsPanel(false);
         void sendBg({ type: "OPEN_OPTIONS_SECTION", hash: "#extensions" }).catch(() => {});
       });
 
-      const hideBtn = el("button", {
-        className: "hb-btn",
-        type: "button",
-        text: "Hide Extensions button",
-      });
+      const hideBtn = el(
+        "button",
+        {
+          className: "hb-btn",
+          type: "button",
+        },
+        el("span", { className: "hb-btn-label", text: "Hide Extensions button" }),
+      );
       hideBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.closeExtensionsPanel(false);
@@ -8355,13 +8408,16 @@ export class HoverBarUI {
     });
     this.extensionsTabsEl = tabsEl;
 
-    const saveInlineBtn = el("button", {
-      className: "hb-ext-profile-save-inline",
-      type: "button",
-      text: "+ Profile",
-      title: "Save active extensions as a 1-click profile",
-      attrs: { hidden: "" },
-    });
+    const saveInlineBtn = el(
+      "button",
+      {
+        className: "hb-ext-profile-save-inline",
+        type: "button",
+        title: "Save active extensions as a 1-click profile",
+        attrs: { hidden: "" },
+      },
+      el("span", { className: "hb-pill-label", text: "+ Profile" }),
+    );
     saveInlineBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.openSaveProfileDialog({ mode: "create" }, saveInlineBtn);
@@ -8403,7 +8459,7 @@ export class HoverBarUI {
         title: "Open Chrome Extensions page",
       },
       cloneIcon("puzzle"),
-      el("span", { text: "Manage All" }),
+      el("span", { className: "hb-btn-label", text: "Manage All" }),
     );
     manageBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -8422,7 +8478,7 @@ export class HoverBarUI {
         title: "Open Chrome Extension Keyboard Shortcuts",
       },
       cloneIcon("shortcuts"),
-      el("span", { text: "Shortcuts" }),
+      el("span", { className: "hb-btn-label", text: "Shortcuts" }),
     );
     shortcutsBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -8484,7 +8540,7 @@ export class HoverBarUI {
         isActive
           ? el("span", { className: "hb-ext-profile-dot", attrs: { "aria-hidden": "true" } })
           : null,
-        el("span", { text: profile.name }),
+        el("span", { className: "hb-pill-label", text: profile.name }),
       );
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -8508,12 +8564,15 @@ export class HoverBarUI {
       track.appendChild(chip);
     }
 
-    const saveBtn = el("button", {
-      className: "hb-ext-profile-save-btn",
-      type: "button",
-      text: "+ Save",
-      title: "Save currently enabled extensions as a new profile",
-    });
+    const saveBtn = el(
+      "button",
+      {
+        className: "hb-ext-profile-save-btn",
+        type: "button",
+        title: "Save currently enabled extensions as a new profile",
+      },
+      el("span", { className: "hb-pill-label", text: "+ Save" }),
+    );
     saveBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.openSaveProfileDialog({ mode: "create" }, saveBtn);
@@ -8758,17 +8817,26 @@ export class HoverBarUI {
       el(
         "div",
         { className: "hb-dialog-actions" },
-        el("button", {
-          className: "hb-btn",
-          type: "button",
-          text: "Cancel",
-          on: { click: () => this.dialogEl.close() },
-        }),
-        el("button", {
-          className: "hb-btn hb-btn-primary",
-          type: "submit",
-          text: isRename ? "Save Changes" : "Save Profile",
-        }),
+        el(
+          "button",
+          {
+            className: "hb-btn",
+            type: "button",
+            on: { click: () => this.dialogEl.close() },
+          },
+          el("span", { className: "hb-btn-label", text: "Cancel" }),
+        ),
+        el(
+          "button",
+          {
+            className: "hb-btn hb-btn-primary",
+            type: "submit",
+          },
+          el("span", {
+            className: "hb-btn-label",
+            text: isRename ? "Save Changes" : "Save Profile",
+          }),
+        ),
       ),
     );
 
@@ -8870,16 +8938,23 @@ export class HoverBarUI {
       attrs: { role: "alert", hidden: "" },
     });
 
-    const clearBtn = el("button", {
-      className: "hb-btn",
-      type: "button",
-      text: "Clear",
-    });
-    const saveBtn = el("button", {
-      className: "hb-btn hb-btn-primary",
-      type: "button",
-      text: "Save",
-    });
+    const clearBtn = el(
+      "button",
+      {
+        className: "hb-btn",
+        type: "button",
+      },
+      el("span", { className: "hb-btn-label", text: "Clear" }),
+    );
+    const saveBtnLabel = el("span", { className: "hb-btn-label", text: "Save" });
+    const saveBtn = el(
+      "button",
+      {
+        className: "hb-btn hb-btn-primary",
+        type: "button",
+      },
+      saveBtnLabel,
+    );
 
     const renderKeyPills = (chord: string | null) => {
       clearNode(keysContainer);
@@ -8894,7 +8969,13 @@ export class HoverBarUI {
       }
       const parsed = parseShortcutChord(chord);
       if (!parsed) {
-        keysContainer.appendChild(el("kbd", { className: "hb-kbd hb-kbd-lg", text: chord }));
+        keysContainer.appendChild(
+          el(
+            "kbd",
+            { className: "hb-kbd hb-kbd-lg" },
+            el("span", { className: "hb-kbd-label", text: chord }),
+          ),
+        );
         return;
       }
       const formattedFull = formatShortcutChord(parsed, { style: "full" });
@@ -8907,7 +8988,13 @@ export class HoverBarUI {
             el("span", { className: "hb-kbd-plus", text: "+", attrs: { "aria-hidden": "true" } }),
           );
         }
-        keysContainer.appendChild(el("kbd", { className: "hb-kbd hb-kbd-lg", text: part }));
+        keysContainer.appendChild(
+          el(
+            "kbd",
+            { className: "hb-kbd hb-kbd-lg" },
+            el("span", { className: "hb-kbd-label", text: part }),
+          ),
+        );
       }
     };
 
@@ -8950,7 +9037,7 @@ export class HoverBarUI {
       clearBtn.disabled = pendingChord === null;
       const isClearingSaved = pendingChord === null && Boolean(ext.shortcut);
       saveBtn.disabled = !isValid || (pendingChord === null && !ext.shortcut);
-      saveBtn.textContent = isClearingSaved
+      saveBtnLabel.textContent = isClearingSaved
         ? "Remove Shortcut"
         : conflictExt
           ? "Reassign & Save"
@@ -9081,12 +9168,15 @@ export class HoverBarUI {
         "div",
         { className: "hb-dialog-actions" },
         clearBtn,
-        el("button", {
-          className: "hb-btn",
-          type: "button",
-          text: "Cancel",
-          on: { click: () => this.dialogEl.close() },
-        }),
+        el(
+          "button",
+          {
+            className: "hb-btn",
+            type: "button",
+            on: { click: () => this.dialogEl.close() },
+          },
+          el("span", { className: "hb-btn-label", text: "Cancel" }),
+        ),
         saveBtn,
       ),
     );
@@ -9210,7 +9300,7 @@ export class HoverBarUI {
             tabindex: selected ? "0" : "-1",
           },
         },
-        el("span", { text: def.label }),
+        el("span", { className: "hb-btn-label", text: def.label }),
         el("span", { className: "hb-ext-tab-count", text: String(def.count) }),
       );
       btn.addEventListener("click", (e) => {
@@ -9296,10 +9386,14 @@ export class HoverBarUI {
         { className: "hb-ext-preview-top" },
         el("span", { className: "hb-ext-preview-name", text: ext.name }),
         ext.shortcut
-          ? el("kbd", {
-              className: "hb-kbd hb-kbd-sm",
-              text: formatShortcutChord(ext.shortcut, { style: "badge" }),
-            })
+          ? el(
+              "kbd",
+              { className: "hb-kbd hb-kbd-sm" },
+              el("span", {
+                className: "hb-kbd-label",
+                text: formatShortcutChord(ext.shortcut, { style: "badge" }),
+              }),
+            )
           : null,
         el("span", { className: "hb-ext-preview-meta", text: metaText }),
       ),
@@ -9379,7 +9473,7 @@ export class HoverBarUI {
           el(
             "div",
             { className: "hb-ext-section-head", attrs: { role: "presentation" } },
-            el("span", { text: heading }),
+            el("span", { className: "hb-ext-section-title", text: heading }),
             el("span", { className: "hb-ext-section-count", text: String(items.length) }),
           ),
         );
@@ -9454,21 +9548,33 @@ export class HoverBarUI {
       "div",
       { className: "hb-ext-name-line" },
       nameEl,
-      ext.version ? el("span", { className: "hb-ext-version", text: `v${ext.version}` }) : null,
+      ext.version
+        ? el(
+            "span",
+            { className: "hb-ext-version" },
+            el("span", { className: "hb-badge-label", text: `v${ext.version}` }),
+          )
+        : null,
     );
 
     const badgeEl = ext.isSelf
-      ? el("span", {
-          className: "hb-ext-badge",
-          dataset: { kind: "self" },
-          text: "This extension",
-        })
-      : !ext.mayDisable
-        ? el("span", {
+      ? el(
+          "span",
+          {
             className: "hb-ext-badge",
-            dataset: { kind: "managed" },
-            text: "Managed",
-          })
+            dataset: { kind: "self" },
+          },
+          el("span", { className: "hb-badge-label", text: "This extension" }),
+        )
+      : !ext.mayDisable
+        ? el(
+            "span",
+            {
+              className: "hb-ext-badge",
+              dataset: { kind: "managed" },
+            },
+            el("span", { className: "hb-badge-label", text: "Managed" }),
+          )
         : null;
 
     const infoEl = el(
@@ -9513,7 +9619,11 @@ export class HoverBarUI {
           title: `Shortcut: ${formatShortcutChord(ext.shortcut, { style: "full" })} (click to edit)`,
           attrs: { "aria-label": `Edit shortcut ${spoken} for ${ext.name}` },
         },
-        el("kbd", { className: "hb-kbd", text: badgeLabel }),
+        el(
+          "kbd",
+          { className: "hb-kbd" },
+          el("span", { className: "hb-kbd-label", text: badgeLabel }),
+        ),
       );
       kbdBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -9641,11 +9751,17 @@ export class HoverBarUI {
     appendQueryHighlightedText(nameSpan, ext.shortName || ext.name, query, "hb-match");
 
     const kbdEl = ext.shortcut
-      ? el("kbd", {
-          className: "hb-kbd hb-kbd-tile",
-          text: formatShortcutChord(ext.shortcut, { style: "badge" }),
-          attrs: { "aria-hidden": "true" },
-        })
+      ? el(
+          "kbd",
+          {
+            className: "hb-kbd hb-kbd-tile",
+            attrs: { "aria-hidden": "true" },
+          },
+          el("span", {
+            className: "hb-kbd-label",
+            text: formatShortcutChord(ext.shortcut, { style: "badge" }),
+          }),
+        )
       : null;
 
     const ariaLabel = ext.shortcut

@@ -4,11 +4,8 @@ import {
   CURATED_VISUAL_PRESETS,
   type CuratedVisualPreset,
   DEFAULT_SETTINGS,
-  getThemeFamilyId,
-  isLegacyThemePresetId,
   matchesVisualPreset,
   sanitizeSettings,
-  UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
   applyStudioThemeToDocument,
@@ -68,7 +65,7 @@ type FlagshipThemePresetId =
   | "kyoto-obsidian"
   | "warm-oled"
   | "rainy-day"
-  | "midnight-ink";
+  | "aerospace-carbon";
 
 type SurfaceQuickId = "auto" | FlagshipThemePresetId;
 
@@ -176,7 +173,7 @@ const FLAGSHIP_THEME_PRESET_IDS: readonly FlagshipThemePresetId[] = [
   "kyoto-obsidian",
   "warm-oled",
   "rainy-day",
-  "midnight-ink",
+  "aerospace-carbon",
 ];
 
 const FLAGSHIP_QUICK_LABELS: Partial<Record<FlagshipThemePresetId, string>> = {
@@ -185,24 +182,28 @@ const FLAGSHIP_QUICK_LABELS: Partial<Record<FlagshipThemePresetId, string>> = {
 };
 
 function buildSurfaceTooltip(preset: BrowserThemePreset): string {
-  if (preset.juryRank) {
-    return `${preset.name} (Jury #${preset.juryRank} Brushed Metal) — ${preset.tagline}`;
+  if (preset.metalFinishId) {
+    if (preset.juryRank) {
+      return `${preset.name} (Jury #${preset.juryRank} Luxury Metal) — ${preset.tagline}`;
+    }
+    return `${preset.name} (Luxury Metal PBR) — ${preset.tagline}`;
   }
 
-  const familyEditions = preset.familyId ? UPGRADED_THEME_FAMILIES.get(preset.familyId) : undefined;
-  const editionCount = familyEditions?.length ?? 0;
+  if (preset.id === "dark-oled") {
+    return `${preset.name} (Pure 100% #000000 OLED Obsidian PBR) — ${preset.tagline}`;
+  }
 
-  if (preset.id === "dark-oled" && editionCount > 1) {
-    return `${preset.name} (Pure 100% #000000 OLED Obsidian + ${editionCount} Jury Editions) — ${preset.tagline}`;
+  if (preset.id === "aerospace-carbon") {
+    const finishLabel = preset.editionName ?? "UD Aerospace Prepreg Carbon";
+    return `${preset.name} (Standalone ${finishLabel} PBR) — ${preset.tagline}`;
   }
 
   if (preset.nonMetalJuryRank && preset.editionName) {
-    const editionNote = editionCount > 1 ? ` · ${editionCount} Jury Editions` : "";
-    return `${preset.name} (Non-Metal Grand Jury #${preset.nonMetalJuryRank} — ${preset.editionName} PBR) — ${preset.tagline}${editionNote}`;
+    return `${preset.name} (Non-Metal Grand Jury #${preset.nonMetalJuryRank} — ${preset.editionName} PBR) — ${preset.tagline}`;
   }
 
-  if (preset.editionName && editionCount > 1) {
-    return `${preset.name} (Edition #1 — ${preset.editionName} PBR) — ${preset.tagline} · ${editionCount} Jury Editions`;
+  if (preset.editionName) {
+    return `${preset.name} (${preset.editionName} PBR) — ${preset.tagline}`;
   }
 
   return `${preset.name} — ${preset.tagline}`;
@@ -239,9 +240,7 @@ function buildSurfaceQuickOptions(): readonly SurfaceQuickOption[] {
         accentPreset: preset.suggestedAccent,
       },
       matches: (settings) =>
-        settings.themeSurfaceMode === "preset" &&
-        !isLegacyThemePresetId(settings.themePresetId) &&
-        getThemeFamilyId(settings.themePresetId) === preset.id,
+        settings.themeSurfaceMode === "preset" && settings.themePresetId === preset.id,
     });
   }
 
@@ -312,9 +311,14 @@ function syncWelcomeAppearance(settings: Settings): void {
 function syncAllUi(): void {
   syncWelcomeAppearance(currentSettings);
 
+  const activeStyleText = formatActiveStyleLabel(currentSettings);
   const activeChip = document.getElementById("welcome-active-style");
+  const activeChipLabel = document.getElementById("welcome-active-style-label") ?? activeChip;
+  if (activeChipLabel) {
+    activeChipLabel.textContent = activeStyleText;
+  }
   if (activeChip) {
-    activeChip.textContent = formatActiveStyleLabel(currentSettings);
+    activeChip.title = activeStyleText;
   }
 
   let matchedTheme = false;
@@ -380,26 +384,12 @@ function syncAllUi(): void {
     }
   }
 
-  const activePreset =
-    currentSettings.themeSurfaceMode === "preset"
-      ? BROWSER_THEME_PRESET_MAP.get(currentSettings.themePresetId)
-      : undefined;
-
   let firstSurface = true;
   for (const [id, entry] of surfaceButtons.entries()) {
     const isChecked = id === matchedSurfaceId;
     entry.button.setAttribute("aria-checked", String(isChecked));
     entry.button.tabIndex = matchedSurfaceId ? (isChecked ? 0 : -1) : firstSurface ? 0 : -1;
-    if (
-      isChecked &&
-      activePreset?.editionRank &&
-      activePreset.editionRank > 1 &&
-      activePreset.editionName
-    ) {
-      entry.button.title = `${entry.option.title} · Active: Edition #${activePreset.editionRank} (${activePreset.editionName})`;
-    } else {
-      entry.button.title = entry.option.title;
-    }
+    entry.button.title = entry.option.title;
     firstSurface = false;
   }
 
@@ -545,21 +535,28 @@ function renderBarLayoutSwitcher(): void {
   const orderedButtons: HTMLButtonElement[] = [];
 
   for (const option of BAR_LAYOUT_OPTIONS) {
-    const button = el("button", {
-      className: "seg-option",
-      type: "button",
+    const label = el("span", {
+      className: "seg-option-label",
       text: option.label,
-      dataset: { welcomeBarLayout: option.value },
-      attrs: {
-        role: "radio",
-        "aria-checked": "false",
-      },
-      on: {
-        click: () => {
-          void applySettingsPatch({ barLayout: option.value });
+    });
+    const button = el(
+      "button",
+      {
+        className: "seg-option",
+        type: "button",
+        dataset: { welcomeBarLayout: option.value },
+        attrs: {
+          role: "radio",
+          "aria-checked": "false",
+        },
+        on: {
+          click: () => {
+            void applySettingsPatch({ barLayout: option.value });
+          },
         },
       },
-    });
+      label,
+    );
 
     barLayoutButtons.set(option.value, button);
     orderedButtons.push(button);
@@ -586,7 +583,7 @@ function renderFolderStyleSwitcher(): void {
 
   for (const option of FOLDER_STYLE_OPTIONS) {
     const icon = svgIcon(folderIconShapes(option.value), 14, "0 0 24 24", "seg-folder-icon");
-    const label = el("span", { text: option.label });
+    const label = el("span", { className: "seg-option-label", text: option.label });
     const button = el(
       "button",
       {
@@ -631,22 +628,29 @@ function renderEffectsModeSwitcher(): void {
   const orderedButtons: HTMLButtonElement[] = [];
 
   for (const option of EFFECTS_MODE_OPTIONS) {
-    const button = el("button", {
-      className: "fx-mode-btn",
-      type: "button",
+    const label = el("span", {
+      className: "fx-mode-btn-label",
       text: option.label,
-      title: option.title,
-      dataset: { welcomeFxMode: option.value },
-      attrs: {
-        role: "radio",
-        "aria-checked": "false",
-      },
-      on: {
-        click: () => {
-          void applySettingsPatch(option.patch);
+    });
+    const button = el(
+      "button",
+      {
+        className: "fx-mode-btn",
+        type: "button",
+        title: option.title,
+        dataset: { welcomeFxMode: option.value },
+        attrs: {
+          role: "radio",
+          "aria-checked": "false",
+        },
+        on: {
+          click: () => {
+            void applySettingsPatch(option.patch);
+          },
         },
       },
-    });
+      label,
+    );
 
     effectsModeButtons.set(option.value, button);
     orderedButtons.push(button);

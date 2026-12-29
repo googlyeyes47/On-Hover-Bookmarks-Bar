@@ -8,7 +8,6 @@ import {
   resolveSiteRuleDetailed,
   sanitizeAccentHex,
   sanitizeSettings,
-  UPGRADED_THEME_FAMILIES,
 } from "../shared/defaults";
 import {
   ACCENT_PRESET_OPTIONS,
@@ -26,7 +25,6 @@ import { MAX_EFFECTS_PER_THEME, resolveActiveThemeEffectIds } from "../shared/th
 import type {
   ApplyExtensionProfileResult,
   BarLayout,
-  BaseNonMetalThemeId,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
@@ -49,7 +47,6 @@ import type {
   ShadowPreset,
   SiteRuleMode,
   SurfaceTexture,
-  ThemeEditionRank,
   ThemeMode,
   TriggerExtensionShortcutResult,
   UndoExtensionProfileResult,
@@ -399,38 +396,27 @@ interface QuickThemeEntry {
 }
 
 const POPUP_QUICK_THEMES: readonly QuickThemeEntry[] = [
-  // Top 5 Jury Brushed Metals (#1–#4)
+  // Top 4 Jury Metals (#1–#4)
   { id: "natural-titanium", shortLabel: "Titanium" },
+  { id: "brushed-titanium", shortLabel: "Space Black" },
   { id: "sunburst-slate", shortLabel: "Sunburst" },
   { id: "dark-ruthenium", shortLabel: "Ruthenium" },
-  { id: "aged-bronze", shortLabel: "Bronze" },
-  // Jury #5 + Classic Dark Curated
-  { id: "daylight-brushed-metal", shortLabel: "Silver Metal" },
+  // Curated Dark & Porcelain
   { id: "dark-brushed-metal", shortLabel: "Dark Metal" },
   { id: "dark-oled", shortLabel: "Dark OLED" },
   { id: "kyoto-obsidian", shortLabel: "Kyoto Ink" },
+  { id: "botanical-porcelain", shortLabel: "Porcelain" },
   // 4 Seasons
   { id: "spring-blossom", shortLabel: "Spring" },
   { id: "summer-solstice", shortLabel: "Summer" },
   { id: "autumn-ember", shortLabel: "Fall" },
   { id: "winter-frost", shortLabel: "Winter" },
-  // Daylight & Weather
+  // Daylight, Weather & Aerospace Carbon
   { id: "warm-oled", shortLabel: "Warm OLED" },
-  { id: "botanical-porcelain", shortLabel: "Porcelain" },
   { id: "rainy-day", shortLabel: "Rainy" },
   { id: "sunny-day", shortLabel: "Sunny" },
+  { id: "aerospace-carbon", shortLabel: "Aerospace" },
 ];
-
-function shortEditionWord(editionName?: string): string {
-  if (!editionName) return "";
-  const words = editionName.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "";
-  const last = words[words.length - 1] ?? "";
-  if (last === "Stone" && words.length >= 2) {
-    return words[words.length - 2] ?? last;
-  }
-  return last;
-}
 
 function isQuickThemeActive(settings: Settings, quickThemeId: BrowserThemePresetId): boolean {
   return (
@@ -483,19 +469,22 @@ function buildSegmentedRow<V extends string>(
   });
 
   for (const opt of options) {
-    const btn = el("button", {
-      className: "seg-btn",
-      type: "button",
-      text: opt.label,
-      attrs: { "aria-pressed": String(opt.value === initialValue) },
-      dataset: opt.dataset,
-      on: {
-        click: () => {
-          if (btn.getAttribute("aria-pressed") === "true" && !allowReselect?.()) return;
-          onSelect(opt.value);
+    const btn = el(
+      "button",
+      {
+        className: "seg-btn",
+        type: "button",
+        attrs: { "aria-pressed": String(opt.value === initialValue) },
+        dataset: opt.dataset,
+        on: {
+          click: () => {
+            if (btn.getAttribute("aria-pressed") === "true" && !allowReselect?.()) return;
+            onSelect(opt.value);
+          },
         },
       },
-    });
+      el("span", { className: "pop-btn-label", text: opt.label }),
+    );
     buttons.set(opt.value, btn);
     group.appendChild(btn);
   }
@@ -781,36 +770,43 @@ async function initPopup(): Promise<void> {
       toastMsgEl.textContent = message;
       if (action) {
         toastActionsEl.appendChild(
-          el("button", {
-            className: "pop-toast-undo",
-            type: "button",
-            text: action.label,
-            on: {
-              click: () => {
-                void action.onClick();
+          el(
+            "button",
+            {
+              className: "pop-toast-undo",
+              type: "button",
+              on: {
+                click: () => {
+                  void action.onClick();
+                },
               },
             },
-          }),
+            el("span", { className: "pop-btn-label", text: action.label }),
+          ),
         );
       }
       scheduleToastDismiss(durationMs);
     };
 
-    const extCountBadge = el("span", { className: "mode-count" });
+    const extCountLabel = el("span", { className: "pop-btn-label" });
+    const extCountBadge = el("span", { className: "mode-count" }, extCountLabel);
     extCountBadge.hidden = true;
 
-    const tabBookmarksBtn = el("button", {
-      id: "hb-pop-tab-bookmarks",
-      className: "mode-tab",
-      type: "button",
-      text: "Bookmarks",
-      attrs: {
-        role: "tab",
-        "aria-selected": "true",
-        "aria-controls": "hb-pop-tabpanel",
-        tabindex: "0",
+    const tabBookmarksBtn = el(
+      "button",
+      {
+        id: "hb-pop-tab-bookmarks",
+        className: "mode-tab",
+        type: "button",
+        attrs: {
+          role: "tab",
+          "aria-selected": "true",
+          "aria-controls": "hb-pop-tabpanel",
+          tabindex: "0",
+        },
       },
-    });
+      el("span", { className: "mode-tab-label", text: "Bookmarks" }),
+    );
 
     const tabExtensionsBtn = el(
       "button",
@@ -825,7 +821,7 @@ async function initPopup(): Promise<void> {
           tabindex: "-1",
         },
       },
-      el("span", { text: "Extensions" }),
+      el("span", { className: "mode-tab-label", text: "Extensions" }),
       extCountBadge,
     );
 
@@ -884,11 +880,11 @@ async function initPopup(): Promise<void> {
     const syncExtCountBadge = () => {
       if (!extensionsPermissionGranted) {
         extCountBadge.hidden = true;
-        extCountBadge.textContent = "";
+        extCountLabel.textContent = "";
         return;
       }
       const enabledCount = extensionsItems.filter((ext) => !ext.isSelf && ext.enabled).length;
-      extCountBadge.textContent = String(enabledCount);
+      extCountLabel.textContent = String(enabledCount);
       extCountBadge.hidden = false;
     };
 
@@ -1033,18 +1029,21 @@ async function initPopup(): Promise<void> {
       const mainWrap = el("div", { className: "bm-crumb-main" });
       if (showBack) {
         mainWrap.appendChild(
-          el("button", {
-            id: "hb-popup-bm-back-btn",
-            className: "btn-small bm-crumb-back",
-            type: "button",
-            text: "← Back",
-            on: {
-              click: () => {
-                folderStack.pop();
-                renderFolder();
+          el(
+            "button",
+            {
+              id: "hb-popup-bm-back-btn",
+              className: "btn-small bm-crumb-back",
+              type: "button",
+              on: {
+                click: () => {
+                  folderStack.pop();
+                  renderFolder();
+                },
               },
             },
-          }),
+            el("span", { className: "pop-btn-label", text: "← Back" }),
+          ),
         );
       }
       mainWrap.appendChild(
@@ -1087,7 +1086,7 @@ async function initPopup(): Promise<void> {
           },
         },
         bookmarkManagerSvg(12),
-        el("span", { text: "Bookmark Manager" }),
+        el("span", { className: "pop-btn-label", text: "Bookmark Manager" }),
       );
 
       crumbEl.appendChild(mainWrap);
@@ -1145,11 +1144,14 @@ async function initPopup(): Promise<void> {
             item.url ? el("span", { className: "row-sub", text: item.url }) : null,
           ),
           isFolder && currentSettings.showFolderBadges
-            ? el("span", {
-                className: "row-badge",
-                text: String(childCount),
-                attrs: { "aria-label": `${childCount} items` },
-              })
+            ? el(
+                "span",
+                {
+                  className: "row-badge",
+                  attrs: { "aria-label": `${childCount} items` },
+                },
+                el("span", { className: "pop-btn-label", text: String(childCount) }),
+              )
             : null,
           isFolder
             ? el("span", {
@@ -1592,7 +1594,7 @@ async function initPopup(): Promise<void> {
           },
         },
         gearSvg(12),
-        el("span", { text: "Manage" }),
+        el("span", { className: "pop-btn-label", text: "Manage" }),
       );
       profilesStripEl.appendChild(managePill);
 
@@ -1641,11 +1643,14 @@ async function initPopup(): Promise<void> {
         crumbEl.classList.remove("ext-crumb");
         crumbEl.appendChild(el("span", { text: "Extensions · Optional access required" }));
 
-        const enableBtn = el("button", {
-          className: "btn-primary ext-perm-primary",
-          type: "button",
-          text: "Enable Extensions Access",
-        });
+        const enableBtn = el(
+          "button",
+          {
+            className: "btn-primary ext-perm-primary",
+            type: "button",
+          },
+          el("span", { className: "pop-btn-label", text: "Enable Extensions Access" }),
+        );
         enableBtn.addEventListener("click", () => {
           if (permRequestPending) return;
           permRequestPending = true;
@@ -1677,21 +1682,24 @@ async function initPopup(): Promise<void> {
             });
         });
 
-        const settingsBtn = el("button", {
-          className: "btn-small",
-          type: "button",
-          text: "Extensions Settings →",
-          on: {
-            click: async () => {
-              try {
-                await sendBg({ type: "OPEN_OPTIONS_SECTION", hash: "#extensions" });
-                window.close();
-              } catch {
-                // Ignore transient RPC failure
-              }
+        const settingsBtn = el(
+          "button",
+          {
+            className: "btn-small",
+            type: "button",
+            on: {
+              click: async () => {
+                try {
+                  await sendBg({ type: "OPEN_OPTIONS_SECTION", hash: "#extensions" });
+                  window.close();
+                } catch {
+                  // Ignore transient RPC failure
+                }
+              },
             },
           },
-        });
+          el("span", { className: "pop-btn-label", text: "Extensions Settings →" }),
+        );
 
         const permCard = el(
           "div",
@@ -1751,39 +1759,45 @@ async function initPopup(): Promise<void> {
         ? `${ordered.length} matching ${ordered.length === 1 ? "extension" : "extensions"}`
         : `${enabledCount} enabled · ${disabledCount} disabled`;
 
-      const showDisabledChip = el("button", {
-        className: "ext-crumb-chip",
-        type: "button",
-        text: "Show disabled",
-        attrs: { "aria-pressed": String(currentSettings.extensionsShowDisabled) },
-        on: {
-          click: () => {
-            const next = !currentSettings.extensionsShowDisabled;
-            currentSettings = { ...currentSettings, extensionsShowDisabled: next };
-            renderExtensions();
-            void applySettingPatch({ extensionsShowDisabled: next }).then(() => {
-              if (activeMode === "extensions") renderExtensions();
-            });
+      const showDisabledChip = el(
+        "button",
+        {
+          className: "ext-crumb-chip",
+          type: "button",
+          attrs: { "aria-pressed": String(currentSettings.extensionsShowDisabled) },
+          on: {
+            click: () => {
+              const next = !currentSettings.extensionsShowDisabled;
+              currentSettings = { ...currentSettings, extensionsShowDisabled: next };
+              renderExtensions();
+              void applySettingPatch({ extensionsShowDisabled: next }).then(() => {
+                if (activeMode === "extensions") renderExtensions();
+              });
+            },
           },
         },
-      });
+        el("span", { className: "pop-btn-label", text: "Show disabled" }),
+      );
 
-      const manageAllBtn = el("button", {
-        className: "btn-small ext-manage-btn",
-        type: "button",
-        text: "Manage All",
-        title: "Open chrome://extensions",
-        on: {
-          click: async () => {
-            try {
-              await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
-              window.close();
-            } catch {
-              // Ignore transient RPC failure
-            }
+      const manageAllBtn = el(
+        "button",
+        {
+          className: "btn-small ext-manage-btn",
+          type: "button",
+          title: "Open chrome://extensions",
+          on: {
+            click: async () => {
+              try {
+                await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
+                window.close();
+              } catch {
+                // Ignore transient RPC failure
+              }
+            },
           },
         },
-      });
+        el("span", { className: "pop-btn-label", text: "Manage All" }),
+      );
 
       crumbEl.appendChild(el("span", { className: "ext-crumb-summary", text: summaryText }));
       crumbEl.appendChild(
@@ -1796,21 +1810,24 @@ async function initPopup(): Promise<void> {
             "div",
             { className: "ext-empty" },
             el("span", { text: "No other extensions installed." }),
-            el("button", {
-              className: "btn-small",
-              type: "button",
-              text: "Manage in Chrome",
-              on: {
-                click: async () => {
-                  try {
-                    await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
-                    window.close();
-                  } catch {
-                    // Ignore transient RPC failure
-                  }
+            el(
+              "button",
+              {
+                className: "btn-small",
+                type: "button",
+                on: {
+                  click: async () => {
+                    try {
+                      await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
+                      window.close();
+                    } catch {
+                      // Ignore transient RPC failure
+                    }
+                  },
                 },
               },
-            }),
+              el("span", { className: "pop-btn-label", text: "Manage in Chrome" }),
+            ),
           ),
         );
         syncActiveDescendant();
@@ -1825,18 +1842,21 @@ async function initPopup(): Promise<void> {
             text: query ? "No matching extensions." : "All other extensions are disabled.",
           }),
           !currentSettings.extensionsShowDisabled && disabledCount > 0
-            ? el("button", {
-                className: "btn-small",
-                type: "button",
-                text: "Show disabled",
-                on: {
-                  click: () => {
-                    currentSettings = { ...currentSettings, extensionsShowDisabled: true };
-                    renderExtensions();
-                    void applySettingPatch({ extensionsShowDisabled: true });
+            ? el(
+                "button",
+                {
+                  className: "btn-small",
+                  type: "button",
+                  on: {
+                    click: () => {
+                      currentSettings = { ...currentSettings, extensionsShowDisabled: true };
+                      renderExtensions();
+                      void applySettingPatch({ extensionsShowDisabled: true });
+                    },
                   },
                 },
-              })
+                el("span", { className: "pop-btn-label", text: "Show disabled" }),
+              )
             : null,
         );
         listEl.appendChild(emptyWrap);
@@ -1880,14 +1900,20 @@ async function initPopup(): Promise<void> {
         }
 
         const kbdEl = ext.shortcut
-          ? el("kbd", {
-              className: "ext-row-kbd",
-              text: formatShortcutChord(ext.shortcut, { style: "badge" }),
-              title: `Shortcut: ${formatShortcutChord(ext.shortcut, { style: "full" })}`,
-              attrs: {
-                "aria-label": formatShortcutChord(ext.shortcut, { style: "aria" }),
+          ? el(
+              "kbd",
+              {
+                className: "ext-row-kbd",
+                title: `Shortcut: ${formatShortcutChord(ext.shortcut, { style: "full" })}`,
+                attrs: {
+                  "aria-label": formatShortcutChord(ext.shortcut, { style: "aria" }),
+                },
               },
-            })
+              el("span", {
+                className: "kbd-label",
+                text: formatShortcutChord(ext.shortcut, { style: "badge" }),
+              }),
+            )
           : null;
 
         const metaLine = el("span", { className: "row-meta-line" }, kbdEl, subSpan);
@@ -2043,7 +2069,11 @@ async function initPopup(): Promise<void> {
             "div",
             { className: "ext-section-head" },
             el("span", { text: label }),
-            el("span", { className: "ext-section-count", text: String(count) }),
+            el(
+              "span",
+              { className: "ext-section-count" },
+              el("span", { className: "pop-btn-label", text: String(count) }),
+            ),
           ),
         );
       };
@@ -2326,83 +2356,17 @@ async function initPopup(): Promise<void> {
     });
     const themeStripLabel = el("span", { className: "drawer-theme-label" });
 
-    const editionRanks: readonly ThemeEditionRank[] = [1, 2, 3];
-    const editionButtons = new Map<ThemeEditionRank, HTMLButtonElement>();
-    const editionSwitcher = el("div", {
-      id: "hb-pop-edition-switcher",
-      className: "pop-edition-switcher",
-      attrs: { role: "group", "aria-label": "Theme surface edition" },
-    });
-    editionSwitcher.hidden = true;
-
-    for (const rank of editionRanks) {
-      const btn = el("button", {
-        className: "pop-edition-btn",
+    const themeResetBtn = el(
+      "button",
+      {
+        className: "drawer-theme-reset",
         type: "button",
-        text: `#${rank}`,
-        attrs: { "aria-pressed": "false" },
-        dataset: { popEdition: String(rank) },
-        on: {
-          click: () => {
-            if (
-              currentSettings.themeSurfaceMode !== "preset" ||
-              isLegacyThemePresetId(currentSettings.themePresetId)
-            ) {
-              return;
-            }
-            const familyId = getThemeFamilyId(currentSettings.themePresetId);
-            const family = UPGRADED_THEME_FAMILIES.get(familyId as BaseNonMetalThemeId);
-            const target = family?.[rank - 1];
-            if (!target || currentSettings.themePresetId === target.id) return;
-            void applySettingPatch({
-              themeSurfaceMode: "preset",
-              themePresetId: target.id,
-              surfaceTexture: target.surfaceTexture,
-            });
-          },
-        },
-      });
-      editionButtons.set(rank, btn);
-      editionSwitcher.appendChild(btn);
-    }
-
-    editionSwitcher.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") {
-        return;
-      }
-      const active = document.activeElement;
-      if (!(active instanceof HTMLButtonElement)) return;
-      const curRank = Number(active.dataset.popEdition);
-      if (curRank !== 1 && curRank !== 2 && curRank !== 3) return;
-      e.preventDefault();
-      const nextRank: ThemeEditionRank =
-        e.key === "Home"
-          ? 1
-          : e.key === "End"
-            ? 3
-            : e.key === "ArrowRight"
-              ? curRank === 3
-                ? 1
-                : ((curRank + 1) as ThemeEditionRank)
-              : curRank === 1
-                ? 3
-                : ((curRank - 1) as ThemeEditionRank);
-      editionButtons.get(nextRank)?.focus();
-    });
-
-    const themeResetBtn = el("button", {
-      className: "drawer-theme-reset",
-      type: "button",
-      text: "Auto",
-      title: "Return bar surface to automatic Light / Dark theme",
-      attrs: { "aria-label": "Reset theme match to Auto" },
-    });
-    const themeStripActions = el(
-      "div",
-      { className: "drawer-theme-actions" },
-      editionSwitcher,
-      themeResetBtn,
+        title: "Return bar surface to automatic Light / Dark theme",
+        attrs: { "aria-label": "Reset theme match to Auto" },
+      },
+      el("span", { className: "pop-btn-label", text: "Auto" }),
     );
+    const themeStripActions = el("div", { className: "drawer-theme-actions" }, themeResetBtn);
     const themeStrip = el(
       "div",
       { className: "drawer-theme-strip" },
@@ -2413,51 +2377,26 @@ async function initPopup(): Promise<void> {
     const syncThemeStrip = (s: Settings) => {
       if (s.themeSurfaceMode === "auto") {
         themeStrip.hidden = true;
-        editionSwitcher.hidden = true;
         return;
       }
       themeStrip.hidden = false;
       let hex: string;
       let labelText: string;
       let titleText: string;
-      let showEditionSwitcher = false;
 
       if (s.themeSurfaceMode === "preset") {
         const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
         hex = preset ? preset.barHex : sanitizeAccentHex(s.customBarHex, "#d2d6dc");
         const isLegacy = isLegacyThemePresetId(s.themePresetId) || Boolean(preset?.isLegacy);
-        const familyId = getThemeFamilyId(s.themePresetId);
-        const family = !isLegacy
-          ? UPGRADED_THEME_FAMILIES.get(familyId as BaseNonMetalThemeId)
-          : undefined;
 
-        if (preset && family) {
-          showEditionSwitcher = true;
-          const baseName = family[0].name;
-          const activeRank: ThemeEditionRank = preset.editionRank ?? 1;
-          if (activeRank === 1) {
-            labelText = `Theme: ${baseName} · #1`;
-          } else {
-            const shortEdition = shortEditionWord(preset.editionName);
-            labelText = shortEdition
-              ? `Theme: ${baseName} · #${activeRank} ${shortEdition}`
-              : `Theme: ${baseName} · #${activeRank}`;
-          }
-          titleText = preset.editionName
-            ? `Theme: ${baseName} · #${activeRank} ${preset.editionName}`
-            : labelText;
-          for (const rank of editionRanks) {
-            const btn = editionButtons.get(rank);
-            const edPreset = family[rank - 1];
-            if (!btn || !edPreset) continue;
-            const edName = edPreset.editionName ?? edPreset.name;
-            btn.setAttribute("aria-pressed", String(rank === activeRank));
-            btn.title = `#${rank} ${edName} — ${edPreset.tagline}`;
-            btn.setAttribute("aria-label", `${baseName} Edition #${rank}: ${edName}`);
-          }
+        if (preset) {
+          const displayName =
+            isLegacy && !preset.name.includes("(Legacy)") ? `${preset.name} (Legacy)` : preset.name;
+          labelText = `Theme: ${displayName}`;
+          titleText = `${displayName} — ${preset.tagline}`;
         } else {
-          labelText = preset ? `Theme: ${preset.name}` : "Theme: Preset";
-          titleText = preset ? `Theme: ${preset.name} — ${preset.tagline}` : labelText;
+          labelText = isLegacy ? "Theme: Preset (Legacy)" : "Theme: Preset";
+          titleText = labelText;
         }
 
         if (
@@ -2473,19 +2412,6 @@ async function initPopup(): Promise<void> {
         labelText = `Theme: Custom ${hex}`;
         titleText = labelText;
         delete themeDot.dataset.metallic;
-      }
-
-      if (!showEditionSwitcher) {
-        const hadEditionFocus = editionSwitcher.contains(document.activeElement);
-        editionSwitcher.hidden = true;
-        for (const btn of editionButtons.values()) {
-          btn.setAttribute("aria-pressed", "false");
-        }
-        if (hadEditionFocus) {
-          themeResetBtn.focus();
-        }
-      } else {
-        editionSwitcher.hidden = false;
       }
 
       themeDot.style.setProperty("--dot-bg", hex);
@@ -2597,10 +2523,15 @@ async function initPopup(): Promise<void> {
       return s.themeEffectsAnimated ? "animated" : "static";
     };
 
-    const effectsCountBadge = el("span", {
-      className: "pop-fx-count",
-      attrs: { "aria-live": "polite" },
-    });
+    const effectsCountLabel = el("span", { className: "pop-fx-count-label" });
+    const effectsCountBadge = el(
+      "span",
+      {
+        className: "pop-fx-count",
+        attrs: { "aria-live": "polite" },
+      },
+      effectsCountLabel,
+    );
 
     const effectsModeButtons = new Map<PopupEffectsMode, HTMLButtonElement>();
     const effectsModeSpecs: ReadonlyArray<{
@@ -2632,19 +2563,22 @@ async function initPopup(): Promise<void> {
     });
 
     for (const spec of effectsModeSpecs) {
-      const btn = el("button", {
-        className: "seg-btn pop-fx-btn",
-        type: "button",
-        text: spec.label,
-        attrs: { "aria-pressed": String(resolvePopupEffectsMode(currentSettings) === spec.mode) },
-        dataset: { popFxMode: spec.mode },
-        on: {
-          click: () => {
-            if (btn.disabled || btn.getAttribute("aria-pressed") === "true") return;
-            void applySettingPatch(spec.patch);
+      const btn = el(
+        "button",
+        {
+          className: "seg-btn pop-fx-btn",
+          type: "button",
+          attrs: { "aria-pressed": String(resolvePopupEffectsMode(currentSettings) === spec.mode) },
+          dataset: { popFxMode: spec.mode },
+          on: {
+            click: () => {
+              if (btn.disabled || btn.getAttribute("aria-pressed") === "true") return;
+              void applySettingPatch(spec.patch);
+            },
           },
         },
-      });
+        el("span", { className: "pop-btn-label", text: spec.label }),
+      );
       effectsModeButtons.set(spec.mode, btn);
       effectsModeGroup.appendChild(btn);
     }
@@ -2681,11 +2615,11 @@ async function initPopup(): Promise<void> {
 
       effectsCountBadge.hidden = !isPreset;
       if (isPreset) {
-        effectsCountBadge.textContent = `${activeCount}/${MAX_EFFECTS_PER_THEME}`;
+        effectsCountLabel.textContent = `${activeCount}/${MAX_EFFECTS_PER_THEME}`;
         effectsCountBadge.dataset.active = String(activeCount > 0);
         effectsCountBadge.title = `${activeCount} of ${MAX_EFFECTS_PER_THEME} theme effects active`;
       } else {
-        effectsCountBadge.textContent = "";
+        effectsCountLabel.textContent = "";
         effectsCountBadge.dataset.active = "false";
         effectsCountBadge.removeAttribute("title");
       }
@@ -2710,7 +2644,7 @@ async function initPopup(): Promise<void> {
         "div",
         { className: "drawer-themes-head" },
         el("span", { className: "drawer-themes-label", text: "Quick Themes" }),
-        el("span", { className: "drawer-themes-meta", text: "Top 5 Metals · 16" }),
+        el("span", { className: "drawer-themes-meta", text: "Curated · 16" }),
       ),
       quickThemesStrip,
       effectsRow,
@@ -2848,13 +2782,16 @@ async function initPopup(): Promise<void> {
         { className: "drawer-looks-head" },
         el("span", { className: "drawer-looks-label", text: "Saved Looks" }),
         customPresets.length > 0
-          ? el("button", {
-              className: "drawer-looks-manage",
-              type: "button",
-              text: "Settings →",
-              title: "Manage saved looks in Settings",
-              on: { click: () => void openOptionsSection("#appearance") },
-            })
+          ? el(
+              "button",
+              {
+                className: "drawer-looks-manage",
+                type: "button",
+                title: "Manage saved looks in Settings",
+                on: { click: () => void openOptionsSection("#appearance") },
+              },
+              el("span", { className: "pop-btn-label", text: "Settings →" }),
+            )
           : null,
       );
       savedLooksSection.appendChild(head);
@@ -2865,12 +2802,15 @@ async function initPopup(): Promise<void> {
             "div",
             { className: "pop-looks-empty" },
             el("span", { className: "pop-looks-hint", text: "No saved looks yet." }),
-            el("button", {
-              className: "pop-looks-studio-btn",
-              type: "button",
-              text: "Create in Settings →",
-              on: { click: () => void openOptionsSection("#appearance") },
-            }),
+            el(
+              "button",
+              {
+                className: "pop-looks-studio-btn",
+                type: "button",
+                on: { click: () => void openOptionsSection("#appearance") },
+              },
+              el("span", { className: "pop-btn-label", text: "Create in Settings →" }),
+            ),
           ),
         );
         return;
@@ -2936,12 +2876,15 @@ async function initPopup(): Promise<void> {
     styleDrawer.appendChild(folderStyleRow.row);
     styleDrawer.appendChild(savedLooksSection);
     styleDrawer.appendChild(
-      el("button", {
-        className: "drawer-footer-btn",
-        type: "button",
-        text: "Theme matcher, sizing & live preview →",
-        on: { click: () => void openOptionsSection("#appearance") },
-      }),
+      el(
+        "button",
+        {
+          className: "drawer-footer-btn",
+          type: "button",
+          on: { click: () => void openOptionsSection("#appearance") },
+        },
+        el("span", { className: "pop-btn-label", text: "Theme matcher, sizing & live preview →" }),
+      ),
     );
 
     const styleToggleBtn = el(
@@ -2961,7 +2904,7 @@ async function initPopup(): Promise<void> {
         },
       },
       slidersSvg(),
-      el("span", { text: "Style" }),
+      el("span", { className: "pop-btn-label", text: "Style" }),
     );
 
     const setStyleDrawerOpen = (open: boolean) => {
@@ -2987,38 +2930,48 @@ async function initPopup(): Promise<void> {
         "div",
         { className: "brand" },
         brandSvg(),
-        el("span", { text: "Hover Bar" }),
-        el("span", {
-          className: "badge",
-          text: init.wasmActive ? "Rust WASM" : "TS Engine",
-        }),
+        el("span", { className: "pop-btn-label", text: "Hover Bar" }),
+        el(
+          "span",
+          { className: "badge" },
+          el("span", {
+            className: "badge-label",
+            text: init.wasmActive ? "Rust WASM" : "TS Engine",
+          }),
+        ),
       ),
       el(
         "div",
         { className: "header-actions" },
         styleToggleBtn,
-        el("button", {
-          className: "btn-small",
-          type: "button",
-          text: "Try",
-          title: "Open interactive Welcome playground",
-          on: {
-            click: async () => {
-              try {
-                await sendBg({ type: "OPEN_WELCOME" });
-                window.close();
-              } catch {
-                // Ignore transient RPC failure
-              }
+        el(
+          "button",
+          {
+            className: "btn-small",
+            type: "button",
+            title: "Open interactive Welcome playground",
+            on: {
+              click: async () => {
+                try {
+                  await sendBg({ type: "OPEN_WELCOME" });
+                  window.close();
+                } catch {
+                  // Ignore transient RPC failure
+                }
+              },
             },
           },
-        }),
-        el("button", {
-          className: "btn-small",
-          type: "button",
-          text: "Settings",
-          on: { click: () => void openOptions() },
-        }),
+          el("span", { className: "pop-btn-label", text: "Try" }),
+        ),
+        el(
+          "button",
+          {
+            className: "btn-small",
+            type: "button",
+            on: { click: () => void openOptions() },
+          },
+          el("span", { className: "pop-btn-label", text: "Settings" }),
+        ),
       ),
     );
 
@@ -3039,7 +2992,10 @@ async function initPopup(): Promise<void> {
       let pinBusy = false;
       let pinRefreshSeq = 0;
 
-      const pinLabelEl = el("span", { text: isPinned ? "Pinned" : "Pin Bar" });
+      const pinLabelEl = el("span", {
+        className: "pop-btn-label",
+        text: isPinned ? "Pinned" : "Pin Bar",
+      });
       const pinBtn = el(
         "button",
         {
@@ -3159,16 +3115,22 @@ async function initPopup(): Promise<void> {
         className: "bm-select",
       });
 
-      const bmRemoveBtn = el("button", {
-        className: "btn-danger",
-        type: "button",
-        text: "Remove",
-      });
-      const bmSaveBtn = el("button", {
-        className: "btn-primary",
-        type: "submit",
-        text: "Save",
-      });
+      const bmRemoveBtn = el(
+        "button",
+        {
+          className: "btn-danger",
+          type: "button",
+        },
+        el("span", { className: "pop-btn-label", text: "Remove" }),
+      );
+      const bmSaveBtn = el(
+        "button",
+        {
+          className: "btn-primary",
+          type: "submit",
+        },
+        el("span", { className: "pop-btn-label", text: "Save" }),
+      );
 
       bmEditor.appendChild(
         el(
@@ -3188,14 +3150,19 @@ async function initPopup(): Promise<void> {
       );
       bmEditor.appendChild(el("div", { className: "bm-editor-actions" }, bmRemoveBtn, bmSaveBtn));
 
-      const bookmarkBtn = el("button", {
-        className: "action-btn",
-        type: "button",
-      });
+      const bookmarkLabelEl = el("span", { className: "pop-btn-label" });
+      const bookmarkBtn = el(
+        "button",
+        {
+          className: "action-btn",
+          type: "button",
+        },
+        bookmarkLabelEl,
+      );
 
       const syncBookmarkUiLocal = () => {
         const isBookmarked = currentBookmark !== null;
-        bookmarkBtn.textContent = isBookmarked ? "★ Edit Bookmark" : "☆ Bookmark Page";
+        bookmarkLabelEl.textContent = isBookmarked ? "★ Edit Bookmark" : "☆ Bookmark Page";
         bookmarkBtn.classList.toggle("is-active", isBookmarked);
         bookmarkBtn.disabled = bookmarkBusy;
         if (isBookmarked) {
@@ -3429,7 +3396,11 @@ async function initPopup(): Promise<void> {
           "span",
           undefined,
           "Restricted browser page — press ",
-          el("kbd", { className: "kbd", text: shortcutLabel }),
+          el(
+            "kbd",
+            { className: "kbd" },
+            el("span", { className: "kbd-label", text: shortcutLabel }),
+          ),
           " anytime to open this popup.",
         ),
       );

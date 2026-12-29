@@ -265,6 +265,26 @@ body {
     var(--shadow-card);
 }
 
+/* Optical cap-to-alphabetic centering for button, tab, pill, badge, chip & keycap labels */
+.pop-btn-label,
+.mode-tab-label,
+.pop-theme-chip-label,
+.pop-look-chip-label,
+.drawer-theme-label,
+.ext-profile-pill-label,
+.pop-fx-count-label,
+.badge-label,
+.kbd-label,
+.bm-sync-label,
+.drawer-label,
+.drawer-effects-label {
+  display: inline-block;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 /* Zero double flex-gap stacks & smooth 0fr -> 1fr collapse drawers */
 .header-stack,
 .actions-stack {
@@ -335,7 +355,7 @@ body {
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: normal;
   padding: 0 7px;
   border-radius: 999px;
   background: var(--accent-soft);
@@ -365,7 +385,7 @@ body {
   font: inherit;
   font-size: 11px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   box-shadow: var(--shadow-control);
   transition:
@@ -480,9 +500,9 @@ body {
 
 .drawer-theme-label {
   min-width: 0;
+  padding-block: 3px;
   font-size: 11px;
   font-weight: 600;
-  line-height: 16px;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -494,76 +514,6 @@ body {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-
-.pop-edition-switcher {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  height: 22px;
-  padding: 1px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--control-border);
-  box-shadow: var(--shadow-control);
-  flex-shrink: 0;
-}
-
-.pop-edition-switcher[hidden] {
-  display: none;
-}
-
-.pop-edition-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  min-width: 21px;
-  padding: 0 4px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--micro-dur) ease,
-    border-color var(--micro-dur) ease,
-    color var(--micro-dur) ease,
-    transform var(--micro-dur) ease;
-}
-
-.pop-edition-btn:hover {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-.pop-edition-btn:active {
-  transform: scale(0.96);
-}
-
-.pop-edition-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.pop-edition-btn[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  border-color: var(--accent);
-  font-weight: 700;
-}
-
-.pop-edition-btn[aria-pressed="true"]:hover {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  border-color: var(--accent);
 }
 
 .drawer-theme-reset {
@@ -580,7 +530,7 @@ body {
   font: inherit;
   font-size: 10.5px;
   font-weight: 600;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   box-shadow: var(--shadow-control);
   transition:
@@ -653,7 +603,7 @@ body {
   font: inherit;
   font-size: 11px;
   font-weight: 500;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -747,7 +697,7 @@ body {
   font-size: 9.5px;
   font-weight: 550;
   letter-spacing: -0.02em;
-  line-height: 1;
+  line-height: normal;
   white-space: nowrap;
   cursor: pointer;
   box-shadow: var(--shadow-control);
@@ -838,6 +788,7 @@ body {
 
 .pop-theme-chip-label {
   min-width: 0;
+  padding-block: 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -858,7 +809,6 @@ body {
 .drawer-effects-label {
   font-size: 11px;
   font-weight: 600;
-  line-height: 16px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -877,7 +827,7 @@ body {
   font-size: 9.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: normal;
   white-space: nowrap;
 }
 
@@ -925,14 +875,19 @@ body {
 }
 
 .drawer-looks-manage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: var(--accent-text);
-  padding: 1px 5px;
+  padding: 0 5px;
   font: inherit;
   font-size: 10.5px;
   font-weight: 600;
+  line-height: normal;
   cursor: pointer;
   transition:
     background-color var(--micro-dur) ease,
@@ -972,7 +927,7 @@ body {
   font: inherit;
   font-size: 11px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   box-shadow: var(--shadow-control);
   transition:
@@ -1019,6 +974,7 @@ body {
 }
 
 .pop-look-chip-label {
+  padding-block: 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1055,7 +1011,7 @@ body {
   font: inherit;
   font-size: 10.5px;
   font-weight: 600;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: var(--shadow-control);
@@ -1081,7 +1037,11 @@ body {
 }
 
 .drawer-footer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
+  min-height: 26px;
   margin-top: 2px;
   padding: 5px 8px;
   border: 1px solid transparent;
@@ -1092,6 +1052,7 @@ body {
   font: inherit;
   font-size: 11px;
   font-weight: 600;
+  line-height: normal;
   text-align: center;
   cursor: pointer;
   transition:
@@ -1140,7 +1101,7 @@ body {
   font: inherit;
   font-size: 11.5px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -1261,6 +1222,10 @@ body {
 }
 
 .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: var(--accent);
@@ -1269,6 +1234,7 @@ body {
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: normal;
   cursor: pointer;
   transition:
     background-color var(--micro-dur) ease,
@@ -1294,6 +1260,10 @@ body {
 }
 
 .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
   border: 1px solid var(--danger-border);
   border-radius: 6px;
   background: var(--danger-soft);
@@ -1302,6 +1272,7 @@ body {
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: normal;
   cursor: pointer;
   transition:
     background-color var(--micro-dur) ease,
@@ -1393,8 +1364,12 @@ body {
 }
 
 .kbd {
-  display: inline-block;
-  padding: 1px 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 4px;
   border: 1px solid var(--control-border);
   background: var(--surface-2);
@@ -1402,6 +1377,7 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10.5px;
   font-weight: 600;
+  line-height: normal;
 }
 
 /* Search & Bookmarks Elevated Card */
@@ -1488,7 +1464,7 @@ body {
   font: inherit;
   font-size: 11.5px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -1539,7 +1515,7 @@ body {
   font-size: 10px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: normal;
 }
 
 .mode-count[hidden] {
@@ -1588,7 +1564,7 @@ body {
   height: 22px;
   padding: 0 7px;
   font-size: 10.5px;
-  line-height: 1;
+  line-height: normal;
   border-radius: 6px;
   border-color: var(--control-border);
   flex-shrink: 0;
@@ -1616,7 +1592,7 @@ body {
   color: var(--muted);
   font-size: 10px;
   font-weight: 600;
-  line-height: 1;
+  line-height: normal;
   white-space: nowrap;
   user-select: none;
   transition:
@@ -1662,7 +1638,7 @@ body {
   height: 22px;
   padding: 0 7px;
   font-size: 10.5px;
-  line-height: 1;
+  line-height: normal;
   border-radius: 6px;
   border-color: var(--control-border);
   white-space: nowrap;
@@ -1705,7 +1681,7 @@ body {
   font: inherit;
   font-size: 10.5px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: var(--shadow-control);
@@ -1748,7 +1724,7 @@ body {
   height: 22px;
   padding: 0 7px;
   font-size: 10.5px;
-  line-height: 1;
+  line-height: normal;
   border-radius: 6px;
 }
 
@@ -1795,7 +1771,7 @@ body {
   font: inherit;
   font-size: 10.5px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: var(--shadow-control);
@@ -1813,6 +1789,7 @@ body {
 }
 
 .ext-profile-pill-label {
+  padding-block: 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1865,7 +1842,7 @@ body {
   font: inherit;
   font-size: 10.5px;
   font-weight: 550;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -2034,7 +2011,7 @@ body {
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: normal;
   padding: 0 6px;
   border-radius: 999px;
   background: var(--surface-2);
@@ -2043,10 +2020,12 @@ body {
 }
 
 .row-chevron {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
   color: var(--muted);
   font-size: 14px;
-  line-height: 1;
+  line-height: normal;
   transition:
     transform var(--micro-dur) var(--drawer-ease),
     color var(--micro-dur) ease;
@@ -2176,7 +2155,7 @@ mark.hb-match {
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: normal;
   padding: 0 6px;
   border-radius: 999px;
   background: var(--track-bg);
@@ -2228,6 +2207,7 @@ mark.hb-match {
 .ext-row-kbd {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   padding: 0 4px;
   height: 16px;
@@ -2238,7 +2218,7 @@ mark.hb-match {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 9.5px;
   font-weight: 650;
-  line-height: 1;
+  line-height: normal;
   letter-spacing: -0.01em;
   box-shadow: 0 1px 0 var(--control-border);
 }
@@ -2494,7 +2474,7 @@ mark.hb-match {
   font: inherit;
   font-size: 11px;
   font-weight: 600;
-  line-height: 1;
+  line-height: normal;
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -2519,7 +2499,6 @@ mark.hb-match {
 :root[data-motion="off"] .collapse-inner,
 :root[data-motion="off"] .drawer,
 :root[data-motion="off"] .drawer-row,
-:root[data-motion="off"] .pop-edition-btn,
 :root[data-motion="off"] .drawer-theme-reset,
 :root[data-motion="off"] .pop-theme-chip,
 :root[data-motion="off"] .drawer-looks-manage,
@@ -2570,7 +2549,6 @@ mark.hb-match {
 :root[data-motion="off"] .ext-pin-btn:active,
 :root[data-motion="off"] .ext-opt-btn:active,
 :root[data-motion="off"] .pop-toast-undo:active,
-:root[data-motion="off"] .pop-edition-btn:active,
 :root[data-motion="off"] .drawer-theme-reset:active,
 :root[data-motion="off"] .pop-theme-chip:active,
 :root[data-motion="off"] .drawer-looks-manage:active,
@@ -2597,7 +2575,6 @@ mark.hb-match {
   .collapse-shell .drawer,
   .collapse-shell .bm-editor,
   .drawer-row,
-  .pop-edition-btn,
   .drawer-theme-reset,
   .pop-theme-chip,
   .drawer-looks-manage,
@@ -2647,7 +2624,6 @@ mark.hb-match {
   .ext-pin-btn:active,
   .ext-opt-btn:active,
   .pop-toast-undo:active,
-  .pop-edition-btn:active,
   .drawer-theme-reset:active,
   .pop-theme-chip:active,
   .drawer-looks-manage:active,
@@ -2664,7 +2640,6 @@ mark.hb-match {
   .card,
   .drawer,
   .drawer-theme-strip,
-  .pop-edition-switcher,
   .pop-looks-empty,
   .bm-editor,
   .seg-group,
@@ -2679,7 +2654,6 @@ mark.hb-match {
 
   .card,
   .drawer-theme-strip,
-  .pop-edition-switcher,
   .drawer-theme-reset,
   .pop-theme-chip,
   .pop-fx-count,
@@ -2760,7 +2734,6 @@ mark.hb-match {
     border-color: HighlightText;
   }
 
-  .pop-edition-btn,
   .drawer-theme-reset,
   .pop-theme-chip,
   .pop-theme-chip[data-jury-rank],
@@ -2817,7 +2790,6 @@ mark.hb-match {
   .action-btn[aria-pressed="true"],
   .action-btn.is-active,
   .seg-btn[aria-pressed="true"],
-  .pop-edition-btn[aria-pressed="true"],
   .pop-theme-chip[aria-pressed="true"],
   .pop-look-chip[aria-pressed="true"],
   .mode-tab[aria-selected="true"],

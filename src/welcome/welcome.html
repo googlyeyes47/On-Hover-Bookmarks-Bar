@@ -27,12 +27,14 @@
             </svg>
           </span>
           <p class="top-cue-text">
-            Move your cursor to the top edge — or press <kbd>Alt</kbd> + <kbd>B</kbd> — to test
-            Hover Bar live.
+            Move your cursor to the top edge — or press <kbd><span>Alt</span></kbd> +
+            <kbd><span>B</span></kbd> — to test Hover Bar live.
           </p>
         </div>
         <div id="welcome-active-style" class="active-style-chip" aria-live="polite">
-          Chrome Native · Edge Bar · Chrome Folders
+          <span id="welcome-active-style-label" class="active-style-chip-label"
+            >Chrome Native · Edge Bar · Chrome Folders</span
+          >
         </div>
       </section>
 
@@ -46,7 +48,7 @@
         </div>
         <div class="hero-actions">
           <button id="open-settings" class="btn btn-primary" type="button">
-            Open Settings
+            <span class="btn-label">Open Settings</span>
           </button>
           <a
             class="btn btn-drag"
@@ -72,7 +74,7 @@
               <circle cx="9" cy="18" r="1.2" fill="currentColor"></circle>
               <circle cx="15" cy="18" r="1.2" fill="currentColor"></circle>
             </svg>
-            <span>Drag me to the top edge to bookmark</span>
+            <span class="btn-label">Drag me to the top edge to bookmark</span>
           </a>
         </div>
       </section>
@@ -81,9 +83,9 @@
         <div class="studio-strip-head">
           <h2 id="try-strip-heading">Try Live Customizations</h2>
           <p class="studio-strip-hint">
-            Adjust the settings theme, bar layout, folder icons, or sample 71 procedural PBR
-            finishes (20 metals + 17×3 Jury editions) &amp; 17 legacy themes — then hover the top
-            edge to feel Hover Bar update live.
+            Adjust the settings theme, bar layout, folder icons, or sample 33 procedural PBR themes
+            (15 luxury metals + 18 non-metal PBR surfaces, including Aerospace Carbon) &amp; 17
+            toggleable legacy themes — then hover the top edge to feel Hover Bar update live.
           </p>
         </div>
 
@@ -136,9 +138,11 @@
               id="open-theme-settings"
               class="studio-inline-link"
               type="button"
-              title="Open Settings to explore all 71 procedural PBR finishes (20 metals + 17×3 Jury editions), 17 legacy themes, and the live eyedropper"
+              title="Open Settings to explore all 33 procedural PBR themes (15 luxury metals + 18 non-metal PBR surfaces including Aerospace Carbon), 17 toggleable legacy pure-CSS themes, and the live eyedropper"
             >
-              All 71 PBR finishes (20 metals + 17×3 Jury editions) &amp; 17 legacy →
+              <span class="studio-inline-link-label"
+                >All 33 PBR themes (15 luxury metals + 18 PBR surfaces) &amp; 17 legacy →</span
+              >
             </button>
           </div>
           <div
@@ -182,8 +186,9 @@
           </div>
           <h3>Hover &amp; Pin</h3>
           <p>
-            Double-click empty bar space or press <kbd>Alt</kbd> + <kbd>Shift</kbd> +
-            <kbd>P</kbd> to <strong>Pin</strong> the bar open — repeat to auto-hide.
+            Double-click empty bar space or press <kbd><span>Alt</span></kbd> +
+            <kbd><span>Shift</span></kbd> + <kbd><span>P</span></kbd> to <strong>Pin</strong> the
+            bar open — repeat to auto-hide.
           </p>
         </article>
 
@@ -206,8 +211,9 @@
           </div>
           <h3>Toggle &amp; Fuzzy Search</h3>
           <p>
-            Press <kbd>Alt</kbd> + <kbd>B</kbd> anytime to toggle Hover Bar, or <kbd>/</kbd> while
-            open for instant Rust/WASM fuzzy search across all bookmarks.
+            Press <kbd><span>Alt</span></kbd> + <kbd><span>B</span></kbd> anytime to toggle Hover
+            Bar, or <kbd><span>/</span></kbd> while open for instant Rust/WASM fuzzy search across
+            all bookmarks.
           </p>
         </article>
 
@@ -230,7 +236,8 @@
           <h3>Drag &amp; Multi-Open</h3>
           <p>
             Drag any webpage link to the top edge to save it. Middle-click or
-            <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+click in folders to open multiple tabs.
+            <kbd><span>Ctrl</span></kbd>/<kbd><span>Cmd</span></kbd>+click in folders to open
+            multiple tabs.
           </p>
         </article>
       </section>
@@ -257,8 +264,9 @@
           </svg>
         </span>
         <p class="setup-tip-text">
-          <strong>1-second setup:</strong> Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> +
-          <kbd>B</kbd> (<kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> on macOS) to hide Chrome’s
+          <strong>1-second setup:</strong> Press <kbd><span>Ctrl</span></kbd> +
+          <kbd><span>Shift</span></kbd> + <kbd><span>B</span></kbd> (<kbd><span>Cmd</span></kbd> +
+          <kbd><span>Shift</span></kbd> + <kbd><span>B</span></kbd> on macOS) to hide Chrome’s
           built-in bookmarks bar — it still appears automatically on New Tab pages.
         </p>
       </aside>
