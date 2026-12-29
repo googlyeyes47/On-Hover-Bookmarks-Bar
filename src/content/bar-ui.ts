@@ -2256,14 +2256,19 @@ export class HoverBarUI {
         : this.settings.fontWeight === "medium"
           ? "500"
           : "400";
-    const effectiveBorderWidth =
-      !this.settings.showHairlineBorder || this.settings.barBorderStyle === "none"
+    const isHighContrast = this.settings.visualStyle === "high-contrast";
+    const effectiveBorderWidth = isHighContrast
+      ? Math.max(2, Math.min(4, this.settings.barBorderWidthPx))
+      : !this.settings.showHairlineBorder || this.settings.barBorderStyle === "none"
         ? 0
         : Math.max(0, Math.min(4, this.settings.barBorderWidthPx));
     const shadowScale = Math.max(0.5, Math.min(1.5, this.settings.shadowIntensityPct / 100));
 
-    this.root.dataset.barBorder =
-      effectiveBorderWidth === 0 ? "none" : this.settings.barBorderStyle;
+    this.root.dataset.barBorder = isHighContrast
+      ? "subtle"
+      : effectiveBorderWidth === 0
+        ? "none"
+        : this.settings.barBorderStyle;
     this.root.dataset.bottomOutline = this.settings.showBarBottomOutline ? "true" : "false";
 
     this.root.style.setProperty("--hb-blur", `${this.settings.glassBlurPx}px`);
@@ -2274,7 +2279,7 @@ export class HoverBarUI {
     this.root.style.setProperty("--hb-border-width", `${effectiveBorderWidth}px`);
     this.root.style.setProperty("--hb-border-w", `${effectiveBorderWidth}px`);
     const customBorderHex = sanitizeOptionalHex(this.settings.barBorderCustomHex);
-    if (effectiveBorderWidth === 0 || this.settings.barBorderStyle === "none") {
+    if (isHighContrast || effectiveBorderWidth === 0 || this.settings.barBorderStyle === "none") {
       this.root.style.removeProperty("--hb-bar-border-color");
     } else if (this.settings.barBorderStyle === "accent") {
       this.root.style.setProperty("--hb-bar-border-color", "var(--hb-accent)");

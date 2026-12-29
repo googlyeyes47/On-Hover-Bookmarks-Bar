@@ -273,4 +273,42 @@ describe("HoverIntentController", () => {
 
     vi.useRealTimers();
   });
+
+  it("accounts for floatingOffsetYPx and fontSizePx in effectiveBarBand so hovering an elevated floating bar does not close prematurely", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(
+      {
+        ...DEFAULT_SETTINGS,
+        barLayout: "floating",
+        floatingOffsetYPx: 24,
+        barHeightPx: 24,
+        iconSizePx: 12,
+        fontSizePx: 18,
+      },
+      "default",
+      { onShow, onHide },
+    );
+
+    ctrl.forceShow();
+    ctrl.onBarEnter();
+
+    // Lower edge of bar sits at dockTop (24) + effHeight (32) = 56px; band extends to 56 + 22 = 78px.
+    ctrl.onPointerMove(sample({ clientY: 56, timestamp: 100 }));
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs + 50);
+    expect(onHide).not.toHaveBeenCalled();
+
+    // Dragging a link inside the lower bar area also keeps bar open
+    ctrl.onPageLinkDragNearTop(56);
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs + 50);
+    expect(onHide).not.toHaveBeenCalled();
+
+    // Moving clearly below effectiveBarBand (78px) schedules close cleanly
+    ctrl.onPointerMove(sample({ clientY: 90, timestamp: 500 }));
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs + 50);
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
 });

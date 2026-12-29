@@ -745,6 +745,17 @@ function withSettingsLock<T>(fn: () => Promise<T>): Promise<T> {
   return result;
 }
 
+let customPresetsLockTail: Promise<void> = Promise.resolve();
+
+function withCustomPresetsLock<T>(fn: () => Promise<T>): Promise<T> {
+  const result = customPresetsLockTail.then(fn, fn);
+  customPresetsLockTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 async function saveAndBroadcastSettings(next: Settings): Promise<void> {
   const prevFrecency = cachedSettings?.frecencyRanking;
   cachedSettings = next;
@@ -2160,36 +2171,38 @@ async function handleRequest(
       if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
         throw new Error("Invalid custom preset payload");
       }
-      const existing = sanitizeCustomPresets(await adapter.loadCustomPresets());
-      const requestedId =
-        typeof rawInput.id === "string" && rawInput.id.trim().length > 0
-          ? rawInput.id.trim()
-          : `look-${crypto.randomUUID().slice(0, 12)}`;
-      const clean = sanitizeCustomPreset({
-        id: requestedId,
-        name: rawInput.name,
-        createdAt: Date.now(),
-        patch: rawInput.patch,
-      });
-      if (!clean) {
-        throw new Error("Preset name must be 1–40 non-empty characters");
-      }
-      const existingIdx = existing.findIndex((p) => p.id === clean.id);
-      let next: CustomStylePreset[];
-      if (existingIdx >= 0) {
-        next = existing.map((p, idx) =>
-          idx === existingIdx ? { ...clean, createdAt: p.createdAt } : p,
-        );
-      } else {
-        if (existing.length >= MAX_CUSTOM_PRESETS) {
-          throw new Error(`Maximum of ${MAX_CUSTOM_PRESETS} saved looks reached`);
+      return await withCustomPresetsLock(async () => {
+        const existing = sanitizeCustomPresets(await adapter.loadCustomPresets());
+        const requestedId =
+          typeof rawInput.id === "string" && rawInput.id.trim().length > 0
+            ? rawInput.id.trim()
+            : `look-${crypto.randomUUID().slice(0, 12)}`;
+        const clean = sanitizeCustomPreset({
+          id: requestedId,
+          name: rawInput.name,
+          createdAt: Date.now(),
+          patch: rawInput.patch,
+        });
+        if (!clean) {
+          throw new Error("Preset name must be 1–40 non-empty characters");
         }
-        next = [clean, ...existing];
-      }
-      await adapter.saveCustomPresets(next);
-      const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
-      void chrome.runtime.sendMessage(evt).catch(() => {});
-      return next;
+        const existingIdx = existing.findIndex((p) => p.id === clean.id);
+        let next: CustomStylePreset[];
+        if (existingIdx >= 0) {
+          next = existing.map((p, idx) =>
+            idx === existingIdx ? { ...clean, createdAt: p.createdAt } : p,
+          );
+        } else {
+          if (existing.length >= MAX_CUSTOM_PRESETS) {
+            throw new Error(`Maximum of ${MAX_CUSTOM_PRESETS} saved looks reached`);
+          }
+          next = [clean, ...existing];
+        }
+        await adapter.saveCustomPresets(next);
+        const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
+        void chrome.runtime.sendMessage(evt).catch(() => {});
+        return next;
+      });
     }
 
     case "DELETE_CUSTOM_PRESET": {
@@ -2197,12 +2210,14 @@ async function handleRequest(
         throw new Error("DELETE_CUSTOM_PRESET is restricted to extension pages");
       }
       const targetId = typeof request.id === "string" ? request.id.trim() : "";
-      const existing = sanitizeCustomPresets(await adapter.loadCustomPresets());
-      const next = existing.filter((p) => p.id !== targetId);
-      await adapter.saveCustomPresets(next);
-      const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
-      void chrome.runtime.sendMessage(evt).catch(() => {});
-      return next;
+      return await withCustomPresetsLock(async () => {
+        const existing = sanitizeCustomPresets(await adapter.loadCustomPresets());
+        const next = existing.filter((p) => p.id !== targetId);
+        await adapter.saveCustomPresets(next);
+        const evt: BgPushEvent = { type: "CUSTOM_PRESETS_UPDATED", presets: next };
+        void chrome.runtime.sendMessage(evt).catch(() => {});
+        return next;
+      });
     }
 
     default:

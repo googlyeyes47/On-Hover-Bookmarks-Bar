@@ -3648,11 +3648,17 @@ function createLivePreview(
     const fontSize = s.fontSizePx;
     const lineHeight = fontSize + 4;
     const subFontSize = Math.max(10, fontSize - 2);
-    const effectiveBorderStyle: BarBorderStyle =
-      s.barBorderStyle === "none" || !s.showHairlineBorder || s.barBorderWidthPx === 0
+    const isHighContrast = s.visualStyle === "high-contrast";
+    const effectiveBorderStyle: BarBorderStyle = isHighContrast
+      ? "subtle"
+      : s.barBorderStyle === "none" || !s.showHairlineBorder || s.barBorderWidthPx === 0
         ? "none"
         : s.barBorderStyle;
-    const effectiveBorderW = effectiveBorderStyle === "none" ? 0 : s.barBorderWidthPx;
+    const effectiveBorderW = isHighContrast
+      ? Math.max(2, Math.min(4, s.barBorderWidthPx))
+      : effectiveBorderStyle === "none"
+        ? 0
+        : s.barBorderWidthPx;
 
     previewRoot.dataset.barBorder = effectiveBorderStyle;
     previewRoot.dataset.bottomOutline = s.showBarBottomOutline ? "true" : "false";
@@ -3666,7 +3672,9 @@ function createLivePreview(
     );
     previewRoot.style.setProperty("--hb-border-width", `${effectiveBorderW}px`);
     previewRoot.style.setProperty("--hb-border-w", `${effectiveBorderW}px`);
-    if (effectiveBorderStyle === "none") {
+    if (isHighContrast) {
+      previewRoot.style.removeProperty("--hb-bar-border-color");
+    } else if (effectiveBorderStyle === "none") {
       previewRoot.style.setProperty("--hb-bar-border-color", "transparent");
     } else if (effectiveBorderStyle === "accent") {
       previewRoot.style.setProperty("--hb-bar-border-color", accentTokens.accent);
@@ -5253,6 +5261,8 @@ async function initOptions(): Promise<void> {
           attrs: { "aria-label": `Delete saved look ${look.name}` },
           on: {
             click: async () => {
+              if (deleteBtn.disabled) return;
+              deleteBtn.disabled = true;
               try {
                 const updated = await sendBg<CustomStylePreset[]>({
                   type: "DELETE_CUSTOM_PRESET",
@@ -5267,6 +5277,7 @@ async function initOptions(): Promise<void> {
                 nextFocus.focus();
                 flash(`Deleted "${look.name}"`);
               } catch (err) {
+                deleteBtn.disabled = false;
                 flash(err instanceof Error ? err.message : "Could not delete saved look");
               }
             },

@@ -852,6 +852,9 @@ function getMaterialLut2D(
       lut[rowOff + li] = packRgba32(ri, gi, bi, alphaByte);
     }
   }
+  if (LUT2D_CACHE.size >= 32) {
+    LUT2D_CACHE.clear();
+  }
   LUT2D_CACHE.set(fullKey, lut);
   return lut;
 }
@@ -877,6 +880,9 @@ function getRampLut1D(
     const [r, g, b] = evalRamp4(stops, i / 511);
     const [ri, gi, bi] = enforceAaaRgb(r, g, b, isDark, targetCR);
     lut[i] = packRgba32(ri, gi, bi, alphaByte);
+  }
+  if (LUT1D_CACHE.size >= 32) {
+    LUT1D_CACHE.clear();
   }
   LUT1D_CACHE.set(fullKey, lut);
   return lut;
