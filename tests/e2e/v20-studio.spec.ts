@@ -933,10 +933,10 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
       await expect(optionsPage.locator(`[data-theme-cat-filter="${cat}"]`)).toBeVisible();
     }
 
-    // "all" shows all 37 primary themes, "classic" shows 10 themes
+    // "all" shows all 33 primary themes, "classic" shows 10 themes
     await optionsPage.locator('[data-theme-cat-filter="all"]').click();
     await expect(optionsPage.locator("#hb-theme-swatch-grid [data-theme-id]:visible")).toHaveCount(
-      37,
+      33,
     );
 
     await optionsPage.locator('[data-theme-cat-filter="classic"]').click();
@@ -1040,7 +1040,7 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
     const popThemeChips = popupPage.locator(
       "#hb-pop-quick-themes .pop-theme-chip[data-pop-theme-id]",
     );
-    expect(await popThemeChips.count()).toBeGreaterThanOrEqual(4);
+    await expect(popThemeChips).toHaveCount(16);
 
     const rainyChip = popupPage.locator(
       '#hb-pop-quick-themes .pop-theme-chip[data-pop-theme-id="rainy-day"]',
@@ -1250,7 +1250,7 @@ test("v2.0 Test 7: Settings Alignment & Zero White-Gap Regression Guard in archi
             document.querySelectorAll("#hb-theme-swatch-grid .theme-chip-check"),
           );
           const all18Computed =
-            checks.length >= 37 &&
+            checks.length === 33 &&
             checks.every((el) => {
               const cs = window.getComputedStyle(el);
               return cs.width === "18px" && cs.height === "18px";
@@ -1886,7 +1886,7 @@ test("v2.0 Test 8: Theme Effects (Animated & Static) End-to-End Flow across Sett
   }
 });
 
-test("Brushed Metals (20): Settings filter, Top 5 Jury ordering, procedural swatch canvases, Live Preview & strict-CSP Shadow DOM bar", async () => {
+test("Luxury Metals (15): Settings filter, Top 5 Jury ordering, procedural swatch canvases, Live Preview & strict-CSP Shadow DOM bar", async () => {
   const { server, baseUrl } = await startStrictCspServer();
   const harness = await launchExtension();
   try {
@@ -2160,12 +2160,25 @@ test("Brushed Metals (20): Settings filter, Top 5 Jury ordering, procedural swat
       waitUntil: "networkidle",
     });
 
-    // 1. Click "metals" filter and verify all 20 brushed-metal chips & procedural swatch canvases
+    // 1. Click "metals" filter and verify all 15 non-machined luxury metal chips & procedural swatch canvases
     await ensureLocatorVisibleAcrossTabs(optionsPage, '[data-theme-cat-filter="metals"]');
     await optionsPage.locator('[data-theme-cat-filter="metals"]').click();
 
     const visibleMetalChips = optionsPage.locator("#hb-theme-swatch-grid [data-theme-id]:visible");
-    await expect(visibleMetalChips).toHaveCount(20);
+    await expect(visibleMetalChips).toHaveCount(15);
+
+    // Zero removed machined metals may appear in the gallery
+    for (const removedId of [
+      "brushed-chrome",
+      "brushed-brass",
+      "geneva-silver",
+      "black-rhodium-geneva",
+      "forged-damascus",
+    ] as const) {
+      await expect(
+        optionsPage.locator(`#hb-theme-swatch-grid [data-theme-id="${removedId}"]`),
+      ).toHaveCount(0);
+    }
 
     await expect
       .poll(async () => {
@@ -2181,8 +2194,8 @@ test("Brushed Metals (20): Settings filter, Top 5 Jury ordering, procedural swat
               el.getClientRects().length > 0
             );
           });
-          let allHaveMetalFinish = chips.length === 20;
-          let allCanvasesPainted = chips.length === 20;
+          let allHaveMetalFinish = chips.length === 15;
+          let allCanvasesPainted = chips.length === 15;
           for (const chip of chips) {
             const themeId = chip.dataset.themeId ?? "";
             const metalFinish = chip.getAttribute("data-metal-finish") ?? "";
@@ -2198,15 +2211,15 @@ test("Brushed Metals (20): Settings filter, Top 5 Jury ordering, procedural swat
           return { count: chips.length, allHaveMetalFinish, allCanvasesPainted };
         });
       })
-      .toEqual({ count: 20, allHaveMetalFinish: true, allCanvasesPainted: true });
+      .toEqual({ count: 15, allHaveMetalFinish: true, allCanvasesPainted: true });
 
-    // 2. Verify Top 5 Jury ordering, data-jury-rank="1".."5", and visible .theme-chip-jury-badge
+    // 2. Verify Top 5 Non-Machined Jury ordering, data-jury-rank="1".."5", and visible .theme-chip-jury-badge
     const expectedTop5Ids = [
       "natural-titanium",
+      "brushed-titanium",
       "sunburst-slate",
       "dark-ruthenium",
-      "aged-bronze",
-      "daylight-brushed-metal",
+      "champagne-gold",
     ] as const;
 
     const top5DomOrder = await optionsPage.evaluate(() => {
@@ -2439,7 +2452,7 @@ test("Brushed Metals (20): Settings filter, Top 5 Jury ordering, procedural swat
   }
 });
 
-test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs All Editions view, Legacy Themes toggle & strict-CSP Shadow DOM", async () => {
+test("Perfected 33-Primary + 17-Legacy PBR Catalog: Single-Winner Gallery, Standalone Aerospace Carbon, Legacy Vault & strict-CSP Shadow DOM", async () => {
   const { server, baseUrl } = await startStrictCspServer();
   const harness = await launchExtension();
   try {
@@ -2740,9 +2753,13 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
 
     await ensureLocatorVisibleAcrossTabs(optionsPage, "#hb-theme-swatch-grid");
 
-    // 1. Default Families (37) view: 37 visible .theme-chip cards, ALL 37 render non-zero procedural canvases,
+    // 1. Perfected single-winner gallery: 33 visible .theme-chip cards (15 luxury metals + 18 PBR surfaces),
+    //    ALL 33 render non-zero procedural canvases, zero Families/All Editions toggle or inline edition picker,
     //    and the 5 Non-Metal Grand Jury Winners display [data-non-metal-jury-rank="1..5"] + visible .theme-chip-jury-badge
-    await expect(optionsPage.locator("#hb-theme-swatch-grid .theme-chip:visible")).toHaveCount(37);
+    await expect(optionsPage.locator("#hb-theme-swatch-grid .theme-chip:visible")).toHaveCount(33);
+    await expect(optionsPage.locator("[data-gallery-view]")).toHaveCount(0);
+    await expect(optionsPage.locator("#hb-theme-editions-block")).toHaveCount(0);
+    await expect(optionsPage.locator("[data-edition-card]")).toHaveCount(0);
 
     await expect
       .poll(
@@ -2777,14 +2794,14 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
         },
         { timeout: 15_000 },
       )
-      .toEqual({ total: 37, paintedCount: 37 });
+      .toEqual({ total: 33, paintedCount: 33 });
 
     const expectedNonMetalWinners = [
       { id: "botanical-porcelain", rank: "1" },
       { id: "autumn-ember", rank: "2" },
       { id: "kyoto-obsidian", rank: "3" },
-      { id: "midnight-ink", rank: "4" },
-      { id: "warm-sand", rank: "5" },
+      { id: "spring-blossom", rank: "4" },
+      { id: "midnight-ink", rank: "5" },
     ] as const;
 
     await expect(
@@ -2800,63 +2817,27 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
       await expect(chip.locator(".theme-chip-jury-badge")).toBeVisible();
     }
 
-    // 2. Top 3 Jury Edition Picker (#hb-theme-editions-block): botanical-porcelain & dark-oled
-    await optionsPage
-      .locator('#hb-theme-swatch-grid [data-theme-id="botanical-porcelain"]')
-      .click();
-    await expect
-      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themePresetId)
-      .toBe("botanical-porcelain");
-
-    const editionsBlock = optionsPage.locator("#hb-theme-editions-block");
-    await expect(editionsBlock).toBeVisible();
-    await expect(editionsBlock.locator("[data-edition-card]")).toHaveCount(3);
-
-    const botanicalEditionIds = [
-      "botanical-porcelain",
-      "botanical-porcelain-e2",
-      "botanical-porcelain-e3",
-    ] as const;
-    for (const editionId of botanicalEditionIds) {
-      await expect(editionsBlock.locator(`[data-edition-card="${editionId}"]`)).toBeVisible();
-    }
-
+    // 2. Standalone Aerospace Carbon (UD Aerospace Prepreg Carbon) renders in gallery and Live Preview
+    const aeroCard = optionsPage.locator(
+      '#hb-theme-swatch-grid .theme-chip[data-theme-id="aerospace-carbon"]',
+    );
+    await expect(aeroCard).toBeVisible();
+    await expect(aeroCard).toHaveAttribute("data-pbr-finish", "aerospace-carbon");
+    await aeroCard.click();
     await expect
       .poll(async () => {
-        return optionsPage.evaluate((ids) => {
-          const block = document.querySelector("#hb-theme-editions-block");
-          if (!block) return false;
-          return ids.every((id) => {
-            const card = block.querySelector<HTMLElement>(`[data-edition-card="${id}"]`);
-            const canvas = card?.querySelector<HTMLCanvasElement>("canvas.edition-card-canvas");
-            if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
-              card?.scrollIntoView({ block: "nearest" });
-              return false;
-            }
-            return true;
-          });
-        }, botanicalEditionIds);
+        const s = await getSettingsFromExtPage(optionsPage);
+        return {
+          mode: s.themeSurfaceMode,
+          preset: s.themePresetId,
+          texture: s.surfaceTexture,
+        };
       })
-      .toBe(true);
-
-    // Click dark-oled -> shows Pure OLED Obsidian (#1), Bead-Blasted Matte Ceramic (#2), Smoked Sapphire OLED Prism (#3)
-    await optionsPage.locator('#hb-theme-swatch-grid [data-theme-id="dark-oled"]').click();
-    await expect(editionsBlock).toBeVisible();
-    await expect(editionsBlock.locator('[data-edition-card="dark-oled"]')).toContainText(
-      "Pure OLED Obsidian",
-    );
-    await expect(editionsBlock.locator('[data-edition-card="dark-oled-e2"]')).toContainText(
-      "Bead-Blasted Matte Ceramic",
-    );
-    await expect(editionsBlock.locator('[data-edition-card="dark-oled-e3"]')).toContainText(
-      "Smoked Sapphire OLED Prism",
-    );
-
-    // Select dark-oled-e2 -> persists themePresetId === "dark-oled-e2" and updates Live Preview canvas
-    await editionsBlock.locator('[data-edition-card="dark-oled-e2"]').click();
-    await expect
-      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themePresetId)
-      .toBe("dark-oled-e2");
+      .toEqual({
+        mode: "preset",
+        preset: "aerospace-carbon",
+        texture: "carbon",
+      });
 
     await expect
       .poll(async () => {
@@ -2873,65 +2854,38 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
       .toEqual({
         found: true,
         hidden: false,
-        surfaceFinish: "dark-oled-e2",
+        surfaceFinish: "aerospace-carbon",
         hasSize: true,
         hasVariance: true,
         opaque: true,
       });
 
-    // 3. Families vs All Editions view toggle: 71 procedural PBR cards in Editions view, 37 restored in Families view
-    await optionsPage.locator('[data-gallery-view="editions"]').click();
-    await expect(optionsPage.locator("#hb-theme-swatch-grid [data-theme-id]:visible")).toHaveCount(
-      71,
-    );
-    await expect(
-      optionsPage.locator('#hb-theme-swatch-grid [data-theme-id="dark-oled-e2"]'),
-    ).toBeVisible();
-    await expect(
-      optionsPage.locator('#hb-theme-swatch-grid [data-theme-id="botanical-porcelain-e3"]'),
-    ).toBeVisible();
-
+    // 3. Dark OLED renders pure optical obsidian on Live Preview canvas
+    await optionsPage.locator('#hb-theme-swatch-grid [data-theme-id="dark-oled"]').click();
     await expect
-      .poll(
-        async () => {
-          return optionsPage.evaluate(() => {
-            const cards = Array.from(
-              document.querySelectorAll<HTMLElement>("#hb-theme-swatch-grid [data-theme-id]"),
-            ).filter((el) => {
-              const cs = window.getComputedStyle(el);
-              return (
-                !el.hidden &&
-                cs.display !== "none" &&
-                cs.visibility !== "hidden" &&
-                el.getClientRects().length > 0
-              );
-            });
-            let paintedCount = 0;
-            let scrolledUnpainted = false;
-            for (const card of cards) {
-              const canvas = card.querySelector<HTMLCanvasElement>("canvas");
-              if (canvas && canvas.width > 0 && canvas.height > 0) {
-                paintedCount++;
-              } else if (!scrolledUnpainted) {
-                card.scrollIntoView({ block: "center" });
-                scrolledUnpainted = true;
-              }
-            }
-            return { total: cards.length, paintedCount };
-          });
-        },
-        { timeout: 20_000 },
-      )
-      .toEqual({ total: 71, paintedCount: 71 });
+      .poll(async () => (await getSettingsFromExtPage(optionsPage)).themePresetId)
+      .toBe("dark-oled");
+    await expect
+      .poll(async () => {
+        const snap = await readSurfaceCanvasFromHost(optionsPage, "preview");
+        return {
+          found: snap.found,
+          hidden: snap.hidden,
+          surfaceFinish: snap.surfaceFinish,
+          hasSize: snap.width > 0 && snap.height > 0,
+          opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
+        };
+      })
+      .toEqual({
+        found: true,
+        hidden: false,
+        surfaceFinish: "dark-oled",
+        hasSize: true,
+        opaque: true,
+      });
 
-    await optionsPage.locator('[data-gallery-view="families"]').click();
-    await expect(optionsPage.locator("#hb-theme-swatch-grid .theme-chip:visible")).toHaveCount(37);
-    await expect(optionsPage.locator("#hb-theme-swatch-grid [data-theme-id]:visible")).toHaveCount(
-      37,
-    );
-
-    // 4. Legacy Themes toggle: hidden by default (showLegacyThemes === false), reveals 17 pure-CSS cards,
-    //    and clicking legacy-winter-frost clears Live Preview PBR canvas (hidden === true, width === 0)
+    // 4. Legacy Themes (17) toggle: hidden by default (showLegacyThemes === false), reveals 17 pure-CSS cards
+    //    with ZERO <canvas> elements, and clicking legacy-winter-frost clears Live Preview PBR canvas (0 B RAM)
     expect((await getSettingsFromExtPage(optionsPage)).showLegacyThemes).toBe(false);
     const legacyGrid = optionsPage.locator("#hb-legacy-theme-grid");
     await expect(legacyGrid).toBeHidden();
@@ -2953,6 +2907,7 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
       .toBe(true);
     await expect(legacyGrid).toBeVisible();
     await expect(legacyGrid.locator("[data-legacy-theme-id]:visible")).toHaveCount(17);
+    await expect(legacyGrid.locator("canvas")).toHaveCount(0);
 
     await legacyGrid.locator('[data-legacy-theme-id="legacy-winter-frost"]').click();
     await expect
@@ -3001,7 +2956,6 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
     });
     expect(isShadowClosed).toBe(true);
 
-    // 5a. botanical-porcelain (Song Celadon Craquelure) renders live PBR canvas with non-uniform RGB variance
     const applyPatch = async (patch: Partial<Settings>) => {
       const res = await optionsPage.evaluate(async (p) => {
         return (await chrome.runtime.sendMessage({
@@ -3012,6 +2966,7 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
       expect(res.ok).toBe(true);
     };
 
+    // 5a. botanical-porcelain (Song Celadon Craquelure) renders live PBR canvas with non-uniform RGB variance
     await applyPatch({
       themeSurfaceMode: "preset",
       themePresetId: "botanical-porcelain",
@@ -3042,11 +2997,11 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
         opaque: true,
       });
 
-    // 5b. dark-oled-e2 (Bead-Blasted Matte Ceramic) native + visualStyle: "glass" translucent pixels (alpha < 255)
+    // 5b. aerospace-carbon (UD Aerospace Prepreg Carbon) native opaque + visualStyle: "glass" translucent pixels
     await applyPatch({
       themeSurfaceMode: "preset",
-      themePresetId: "dark-oled-e2",
-      surfaceTexture: "smooth",
+      themePresetId: "aerospace-carbon",
+      surfaceTexture: "carbon",
       visualStyle: "native",
     });
 
@@ -3059,7 +3014,7 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
           hidden: snap.hidden,
           surfaceFinish: snap.surfaceFinish,
           hasSize: snap.width > 0 && snap.height > 0,
-          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount >= 2,
+          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount >= 5,
           opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
         };
       })
@@ -3067,7 +3022,7 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
         barOpen: true,
         found: true,
         hidden: false,
-        surfaceFinish: "dark-oled-e2",
+        surfaceFinish: "aerospace-carbon",
         hasSize: true,
         nonUniform: true,
         opaque: true,
@@ -3084,7 +3039,7 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
           hidden: snap.hidden,
           surfaceFinish: snap.surfaceFinish,
           hasSize: snap.width > 0 && snap.height > 0,
-          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount >= 2,
+          nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount >= 5,
           translucent: snap.minAlpha > 0 && snap.maxAlpha < 255,
         };
       })
@@ -3092,7 +3047,7 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
         barOpen: true,
         found: true,
         hidden: false,
-        surfaceFinish: "dark-oled-e2",
+        surfaceFinish: "aerospace-carbon",
         hasSize: true,
         nonUniform: true,
         translucent: true,
@@ -3139,6 +3094,765 @@ test("All 17 Themes PBR Upgrade (51 Editions): Top 3 Jury Picker, Families vs Al
     expect(webLog.consoleErrors).toEqual([]);
     expect(optionsLog.pageErrors).toEqual([]);
     expect(optionsLog.consoleErrors).toEqual([]);
+  } finally {
+    await harness.cleanup();
+    server.close();
+  }
+});
+
+test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Truncation Popup Quick Themes, 33 Non-Blank Canvases + 17 Legacy Pure-CSS, Welcome Flagship & Live Shadow DOM Hover Bar", async () => {
+  const { server, baseUrl } = await startStrictCspServer();
+  const harness = await launchExtension();
+  try {
+    // Seed bookmarks so the live Shadow DOM Hover Bar renders both bookmark & folder .hb-item-label spans
+    await harness.sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "GitHub Repositories",
+        url: "https://github.com/",
+      });
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Typography Spec",
+        url: "https://example.com/type",
+      });
+      const folder = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Design Systems",
+      });
+      await chrome.bookmarks.create({
+        parentId: folder.id,
+        title: "Optical Grid",
+        url: "https://example.org/grid",
+      });
+    });
+
+    interface OpticalMetric {
+      label: string;
+      textBoxTrim: string;
+      textBoxEdge: string;
+      deltaPx: number;
+      truncated: boolean;
+    }
+
+    // ── 1. POPUP (popup.html): Optical trim, <= 1.0px centering & 16 zero-truncation Quick Themes ──
+    const popupPage = await harness.context.newPage();
+    const popupLog = trackPageErrors(popupPage);
+    await popupPage.goto(`chrome-extension://${harness.extId}/popup.html`, {
+      waitUntil: "networkidle",
+    });
+
+    // Activate natural-titanium preset with default 2/5 effects so both Auto reset pill and 2/5 badge render visibly
+    const presetInitRes = await popupPage.evaluate(async () => {
+      return (await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: {
+          themeSurfaceMode: "preset",
+          themePresetId: "natural-titanium",
+          surfaceTexture: "brushed-metal",
+          themeEffectsEnabled: true,
+          themeEffectsAnimated: true,
+          themeEffectsByTheme: {},
+          motionStyle: "off",
+        },
+      })) as { ok: boolean };
+    });
+    expect(presetInitRes.ok).toBe(true);
+
+    // Reload with motionStyle: "spring" after expanding drawer cleanly (first restore motionStyle: "spring" so Animated is active)
+    await popupPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { motionStyle: "spring" },
+      });
+    });
+    await popupPage.reload({ waitUntil: "networkidle" });
+
+    // Expand Quick Style Drawer and wait for grid-template-rows: 1fr transition to settle
+    const drawerToggle = popupPage.locator('[aria-controls="hb-pop-style-drawer"]').first();
+    await expect(drawerToggle).toBeVisible();
+    await drawerToggle.click();
+    await expect(popupPage.locator("#hb-pop-quick-themes")).toBeVisible();
+    await expect(popupPage.locator(".drawer-theme-reset")).toBeVisible();
+    await expect(popupPage.locator(".pop-fx-count")).toBeVisible();
+    await expect(popupPage.locator(".pop-fx-count")).toHaveText("2/5");
+    await popupPage.waitForTimeout(300);
+
+    // Removed #1 | #2 | #3 inline edition switcher must be absent
+    await expect(popupPage.locator("[data-pop-edition-id], .drawer-edition-seg")).toHaveCount(0);
+
+    const popupAudit = await popupPage.evaluate(() => {
+      const measure = (container: Element, labelEl: Element, tag: string) => {
+        const cRect = container.getBoundingClientRect();
+        const lRect = labelEl.getBoundingClientRect();
+        const cs = window.getComputedStyle(labelEl) as CSSStyleDeclaration & {
+          textBoxTrim?: string;
+          textBoxEdge?: string;
+        };
+        const deltaPx = Math.abs((lRect.top + lRect.bottom) / 2 - (cRect.top + cRect.bottom) / 2);
+        return {
+          label: `${tag}:${(labelEl.textContent ?? "").trim()}`,
+          textBoxTrim: cs.textBoxTrim ?? cs.getPropertyValue("text-box-trim").trim(),
+          textBoxEdge: cs.textBoxEdge ?? cs.getPropertyValue("text-box-edge").trim(),
+          deltaPx: Math.round(deltaPx * 1000) / 1000,
+          truncated:
+            labelEl.scrollWidth > labelEl.clientWidth ||
+            container.scrollWidth > container.clientWidth,
+        };
+      };
+
+      const metrics: Array<{
+        label: string;
+        textBoxTrim: string;
+        textBoxEdge: string;
+        deltaPx: number;
+        truncated: boolean;
+      }> = [];
+
+      // Mode tabs: Bookmarks & Extensions (Screenshot 1 regression check)
+      for (const tab of Array.from(document.querySelectorAll(".mode-tab"))) {
+        const span = tab.querySelector(".mode-tab-label");
+        if (span) metrics.push(measure(tab, span, "mode-tab"));
+      }
+
+      // Header actions: Style, Try, Settings
+      for (const btn of Array.from(document.querySelectorAll(".header-actions .btn-small"))) {
+        const span = btn.querySelector(".pop-btn-label");
+        if (span) metrics.push(measure(btn, span, "header-btn"));
+      }
+
+      // Rust WASM badge
+      const wasmBadge = document.querySelector(".brand .badge");
+      const wasmLabel = wasmBadge?.querySelector(".badge-label");
+      if (wasmBadge && wasmLabel) {
+        metrics.push(measure(wasmBadge, wasmLabel, "wasm-badge"));
+      }
+
+      // Auto reset button
+      const autoBtn = document.querySelector(".drawer-theme-reset");
+      const autoLabel = autoBtn?.querySelector(".pop-btn-label");
+      if (autoBtn && autoLabel) {
+        metrics.push(measure(autoBtn, autoLabel, "auto-btn"));
+      }
+
+      // 2/5 effects count pill
+      const fxBadge = document.querySelector(".pop-fx-count");
+      const fxLabel = fxBadge?.querySelector(".pop-fx-count-label");
+      if (fxBadge && fxLabel) {
+        metrics.push(measure(fxBadge, fxLabel, "fx-count"));
+      }
+
+      // Segmented controls: Animated | Static | Off and Edge | Floating Pill
+      for (const btn of Array.from(document.querySelectorAll("#hb-pop-style-drawer .seg-btn"))) {
+        const txt = (btn.textContent ?? "").trim();
+        if (["Animated", "Static", "Off", "Edge", "Floating Pill"].includes(txt)) {
+          const span = btn.querySelector(".pop-btn-label");
+          if (span) metrics.push(measure(btn, span, "seg-btn"));
+        }
+      }
+
+      // All 16 Quick Theme pills
+      const quickThemeMetrics: typeof metrics = [];
+      const quickThemeLabels: string[] = [];
+      for (const chip of Array.from(
+        document.querySelectorAll("#hb-pop-quick-themes .pop-theme-chip"),
+      )) {
+        const span = chip.querySelector(".pop-theme-chip-label");
+        if (span) {
+          quickThemeLabels.push((span.textContent ?? "").trim());
+          quickThemeMetrics.push(measure(chip, span, "quick-theme"));
+        }
+      }
+
+      return { metrics, quickThemeMetrics, quickThemeLabels };
+    });
+
+    expect(popupAudit.quickThemeLabels).toEqual([
+      "Titanium",
+      "Space Black",
+      "Sunburst",
+      "Ruthenium",
+      "Dark Metal",
+      "Dark OLED",
+      "Kyoto Ink",
+      "Porcelain",
+      "Spring",
+      "Summer",
+      "Fall",
+      "Winter",
+      "Warm OLED",
+      "Rainy",
+      "Sunny",
+      "Aerospace",
+    ]);
+
+    // Verify every required popup label was actually measured
+    const measuredPopupLabels = popupAudit.metrics.map((m) => m.label);
+    for (const required of [
+      "mode-tab:Bookmarks",
+      "mode-tab:Extensions",
+      "header-btn:Style",
+      "header-btn:Try",
+      "header-btn:Settings",
+      "wasm-badge:Rust WASM",
+      "auto-btn:Auto",
+      "fx-count:2/5",
+      "seg-btn:Animated",
+      "seg-btn:Static",
+      "seg-btn:Off",
+      "seg-btn:Edge",
+      "seg-btn:Floating Pill",
+    ]) {
+      expect(measuredPopupLabels, `Popup measured ${required}`).toContain(required);
+    }
+
+    for (const item of [...popupAudit.metrics, ...popupAudit.quickThemeMetrics]) {
+      expect(item.textBoxTrim, `Popup ${item.label} text-box-trim`).toBe("trim-both");
+      expect(item.textBoxEdge, `Popup ${item.label} text-box-edge`).toBe("cap alphabetic");
+      expect(
+        item.deltaPx,
+        `Popup ${item.label} vertical center delta <= 1.0px`,
+      ).toBeLessThanOrEqual(1.0);
+    }
+
+    // Zero horizontal truncation across all 16 Quick Theme pills
+    for (const pill of popupAudit.quickThemeMetrics) {
+      expect(pill.truncated, `Popup ${pill.label} zero horizontal truncation`).toBe(false);
+    }
+
+    await popupPage.close();
+
+    // ── 2. SETTINGS (options.html): Optical alignment, 33 live non-blank canvases & 17 pure-CSS legacy cards ──
+    const optionsPage = await harness.context.newPage();
+    const optionsLog = trackPageErrors(optionsPage);
+    await optionsPage.setViewportSize({ width: 1480, height: 960 });
+    await optionsPage.goto(`chrome-extension://${harness.extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    await ensureLocatorVisibleAcrossTabs(optionsPage, "#hb-theme-swatch-grid");
+
+    // Verify exact category filter chip labels & counts
+    const expectedCategoryChips: ReadonlyArray<readonly [string, string]> = [
+      ["all", "All(33)"],
+      ["metals", "Metals(15)"],
+      ["seasons", "Seasons(4)"],
+      ["dark", "Dark(3)"],
+      ["daylight", "Daylight(3)"],
+      ["weather", "Weather(2)"],
+      ["classic", "Classic(10)"],
+    ];
+    for (const [cat, expectedText] of expectedCategoryChips) {
+      const btn = optionsPage.locator(`[data-theme-cat-filter="${cat}"]`);
+      await expect(btn).toBeVisible();
+      const normalized = (await btn.innerText()).replace(/\s+/g, "");
+      expect(normalized, `Category filter ${cat}`).toBe(expectedText);
+    }
+
+    // Verify optical centering (<= 1.0px) on left-rail nav tabs, category filter chips, segmented controls & Top 5 Jury badges
+    const optionsMetrics = await optionsPage.evaluate(() => {
+      const isVisibleEl = (el: Element): boolean => {
+        const cs = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return (
+          cs.display !== "none" &&
+          cs.visibility !== "hidden" &&
+          r.width > 0 &&
+          r.height > 0 &&
+          !el.closest("[hidden]")
+        );
+      };
+      const measure = (container: Element, labelEl: Element, tag: string): OpticalMetric => {
+        const cRect = container.getBoundingClientRect();
+        const lRect = labelEl.getBoundingClientRect();
+        const cs = window.getComputedStyle(labelEl) as CSSStyleDeclaration & {
+          textBoxTrim?: string;
+          textBoxEdge?: string;
+        };
+        const deltaPx = Math.abs((lRect.top + lRect.bottom) / 2 - (cRect.top + cRect.bottom) / 2);
+        return {
+          label: `${tag}:${(labelEl.textContent ?? "").trim()}`,
+          textBoxTrim: cs.textBoxTrim ?? cs.getPropertyValue("text-box-trim").trim(),
+          textBoxEdge: cs.textBoxEdge ?? cs.getPropertyValue("text-box-edge").trim(),
+          deltaPx: Math.round(deltaPx * 1000) / 1000,
+          truncated: false,
+        };
+      };
+
+      const navTabs: OpticalMetric[] = [];
+      for (const tab of Array.from(document.querySelectorAll(".tab-list .tab-btn"))) {
+        const span = tab.querySelector(".tab-btn-label");
+        if (span && isVisibleEl(tab)) navTabs.push(measure(tab, span, "nav-tab"));
+      }
+
+      const catChips: OpticalMetric[] = [];
+      for (const btn of Array.from(document.querySelectorAll(".theme-cat-filter-btn"))) {
+        const label = btn.querySelector(".ui-label");
+        const count = btn.querySelector(".theme-cat-count");
+        if (label && isVisibleEl(btn)) catChips.push(measure(btn, label, "cat-label"));
+        if (count && isVisibleEl(btn)) catChips.push(measure(btn, count, "cat-count"));
+      }
+
+      const segOptions: OpticalMetric[] = [];
+      for (const opt of Array.from(document.querySelectorAll(".seg-track .seg-option"))) {
+        const span = opt.querySelector(".ui-label");
+        if (span && isVisibleEl(opt)) segOptions.push(measure(opt, span, "seg-option"));
+      }
+
+      const juryBadges: OpticalMetric[] = [];
+      for (const badge of Array.from(
+        document.querySelectorAll("#hb-theme-swatch-grid .theme-chip-jury-badge"),
+      )) {
+        const span = badge.querySelector(".ui-label");
+        if (span && isVisibleEl(badge)) juryBadges.push(measure(badge, span, "jury-badge"));
+      }
+
+      return { navTabs, catChips, segOptions, juryBadges };
+    });
+
+    expect(optionsMetrics.navTabs).toHaveLength(6);
+    expect(optionsMetrics.catChips).toHaveLength(14);
+    expect(optionsMetrics.segOptions.length).toBeGreaterThanOrEqual(6);
+    expect(optionsMetrics.juryBadges).toHaveLength(10);
+
+    for (const item of [
+      ...optionsMetrics.navTabs,
+      ...optionsMetrics.catChips,
+      ...optionsMetrics.segOptions,
+      ...optionsMetrics.juryBadges,
+    ]) {
+      expect(item.textBoxTrim, `Settings ${item.label} text-box-trim`).toBe("trim-both");
+      expect(item.textBoxEdge, `Settings ${item.label} text-box-edge`).toBe("cap alphabetic");
+      expect(
+        item.deltaPx,
+        `Settings ${item.label} vertical center delta <= 1.0px`,
+      ).toBeLessThanOrEqual(1.0);
+    }
+
+    // Verify ALL 33 primary theme cards render non-blank live procedural canvases (width > 0, height > 0, non-transparent pixels)
+    await expect
+      .poll(
+        async () => {
+          return optionsPage.evaluate(() => {
+            const chips = Array.from(
+              document.querySelectorAll<HTMLElement>("#hb-theme-swatch-grid .theme-chip"),
+            ).filter((el) => !el.hidden);
+            let nonBlankCount = 0;
+            for (const chip of chips) {
+              const canvas = chip.querySelector<HTMLCanvasElement>(
+                "canvas.theme-chip-metal-canvas",
+              );
+              if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+                chip.scrollIntoView({ block: "center" });
+                continue;
+              }
+              const ctx = canvas.getContext("2d");
+              if (!ctx) continue;
+              const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+              let opaquePixels = 0;
+              for (let i = 3; i < data.length; i += 16) {
+                if ((data[i] ?? 0) > 0) opaquePixels++;
+              }
+              if (opaquePixels > 0) nonBlankCount++;
+            }
+            return { total: chips.length, nonBlankCount };
+          });
+        },
+        { timeout: 15_000 },
+      )
+      .toEqual({ total: 33, nonBlankCount: 33 });
+
+    // Legacy Themes (17) toggle reveals 17 pure-CSS cards with ZERO canvases
+    const legacyToggle = optionsPage.locator("#hb-toggle-legacy-themes");
+    await legacyToggle.click();
+    const legacyGrid = optionsPage.locator("#hb-legacy-theme-grid");
+    await expect(legacyGrid).toBeVisible();
+    await expect(legacyGrid.locator("[data-legacy-theme-id]:visible")).toHaveCount(17);
+    await expect(legacyGrid.locator("canvas")).toHaveCount(0);
+
+    // ── 3. WELCOME (welcome.html): CTA buttons, segmented pills & aerospace-carbon flagship chip ──
+    const welcomePage = await harness.context.newPage();
+    const welcomeLog = trackPageErrors(welcomePage);
+    await welcomePage.setViewportSize({ width: 1280, height: 900 });
+    await welcomePage.goto(`chrome-extension://${harness.extId}/welcome.html`, {
+      waitUntil: "networkidle",
+    });
+
+    await expect(welcomePage.locator("#surface-track .surface-pill")).toHaveCount(12);
+    const aeroWelcomeChip = welcomePage.locator(
+      '#surface-track .surface-pill[data-surface="aerospace-carbon"]',
+    );
+    await expect(aeroWelcomeChip).toBeVisible();
+    await aeroWelcomeChip.click();
+    await expect(aeroWelcomeChip).toHaveAttribute("aria-checked", "true");
+    await expect
+      .poll(async () => {
+        const s = await getSettingsFromExtPage(welcomePage);
+        return {
+          themeSurfaceMode: s.themeSurfaceMode,
+          themePresetId: s.themePresetId,
+          surfaceTexture: s.surfaceTexture,
+        };
+      })
+      .toEqual({
+        themeSurfaceMode: "preset",
+        themePresetId: "aerospace-carbon",
+        surfaceTexture: "carbon",
+      });
+
+    const welcomeMetrics = await welcomePage.evaluate(() => {
+      const measure = (container: Element, labelEl: Element, tag: string): OpticalMetric => {
+        const cRect = container.getBoundingClientRect();
+        const lRect = labelEl.getBoundingClientRect();
+        const cs = window.getComputedStyle(labelEl) as CSSStyleDeclaration & {
+          textBoxTrim?: string;
+          textBoxEdge?: string;
+        };
+        const deltaPx = Math.abs((lRect.top + lRect.bottom) / 2 - (cRect.top + cRect.bottom) / 2);
+        return {
+          label: `${tag}:${(labelEl.textContent ?? "").trim()}`,
+          textBoxTrim: cs.textBoxTrim ?? cs.getPropertyValue("text-box-trim").trim(),
+          textBoxEdge: cs.textBoxEdge ?? cs.getPropertyValue("text-box-edge").trim(),
+          deltaPx: Math.round(deltaPx * 1000) / 1000,
+          truncated: false,
+        };
+      };
+
+      const items: OpticalMetric[] = [];
+      for (const btn of Array.from(document.querySelectorAll(".hero-actions .btn"))) {
+        const span = btn.querySelector(".btn-label");
+        if (span) items.push(measure(btn, span, "cta"));
+      }
+      for (const btn of Array.from(document.querySelectorAll(".seg-track .seg-option"))) {
+        const span = btn.querySelector(".seg-option-label");
+        if (span) items.push(measure(btn, span, "seg-option"));
+      }
+      for (const btn of Array.from(document.querySelectorAll("#hb-welcome-fx-mode .fx-mode-btn"))) {
+        const span = btn.querySelector(".fx-mode-btn-label");
+        if (span) items.push(measure(btn, span, "fx-mode"));
+      }
+      for (const btn of Array.from(document.querySelectorAll("#surface-track .surface-pill"))) {
+        const span = btn.querySelector(".surface-pill-name");
+        if (span) items.push(measure(btn, span, "surface-pill"));
+      }
+      return items;
+    });
+
+    expect(welcomeMetrics.length).toBeGreaterThanOrEqual(20);
+    for (const item of welcomeMetrics) {
+      expect(item.textBoxTrim, `Welcome ${item.label} text-box-trim`).toBe("trim-both");
+      expect(item.textBoxEdge, `Welcome ${item.label} text-box-edge`).toBe("cap alphabetic");
+      expect(
+        item.deltaPx,
+        `Welcome ${item.label} vertical center delta <= 1.0px`,
+      ).toBeLessThanOrEqual(1.0);
+    }
+
+    await welcomePage.close();
+
+    // ── 4. LIVE SHADOW DOM HOVER BAR: 7 Themes + dark-oled 100% #000000 body + legacy 0 B bypass + .hb-item-label alignment ──
+    const page = await harness.context.newPage();
+    const webLog = trackPageErrors(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as { __cspViolations: string[] };
+      w.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => {
+        w.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+    });
+
+    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(200);
+    await page.mouse.move(300, 2);
+    await expect(page.locator("hoverbar-root")).toHaveCount(1, { timeout: 5_000 });
+    await page.waitForTimeout(240);
+
+    const isShadowClosed = await page.evaluate(() => {
+      const host = document.querySelector("hoverbar-root");
+      return Boolean(host) && host?.shadowRoot === null;
+    });
+    expect(isShadowClosed).toBe(true);
+
+    interface LiveBarInspection {
+      barOpen: boolean;
+      canvasHidden: boolean;
+      width: number;
+      height: number;
+      surfaceFinish: string | null;
+      luminanceVariance: number;
+      distinctRgbCount: number;
+      minAlpha: number;
+      maxAlpha: number;
+      pureBlackBodyRatio: number;
+      itemLabels: OpticalMetric[];
+    }
+
+    const inspectLiveClosedBar = async (): Promise<LiveBarInspection> => {
+      const cdp = await harness.context.newCDPSession(page);
+      try {
+        const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+        type CdpNode = {
+          nodeName?: string;
+          backendNodeId?: number;
+          children?: CdpNode[];
+          shadowRoots?: CdpNode[];
+        };
+        let shadowBackendId = 0;
+        const walk = (n: CdpNode) => {
+          if (shadowBackendId) return;
+          if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+            shadowBackendId = n.shadowRoots[0].backendNodeId;
+            return;
+          }
+          for (const c of n.children ?? []) walk(c);
+          for (const sr of n.shadowRoots ?? []) walk(sr);
+        };
+        walk(doc.root as CdpNode);
+        if (!shadowBackendId) throw new Error("hoverbar-root closed shadowRoot not found");
+
+        const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: shadowBackendId });
+        const evalRes = await cdp.send("Runtime.callFunctionOn", {
+          objectId: resolved.object.objectId,
+          returnByValue: true,
+          functionDeclaration: `function() {
+            const bar = this.querySelector(".hb-bar");
+            const canvas = this.querySelector("canvas.hb-metal-canvas");
+            const barOpen = bar ? bar.dataset.open === "true" : false;
+            const w = canvas ? canvas.width : 0;
+            const h = canvas ? canvas.height : 0;
+            let luminanceVariance = 0;
+            let distinctRgbCount = 0;
+            let minAlpha = 0;
+            let maxAlpha = 0;
+            let pureBlackBodyRatio = 0;
+
+            if (canvas && w > 0 && h > 0) {
+              const ctx = canvas.getContext("2d");
+              if (ctx) {
+                const data = ctx.getImageData(0, 0, w, h).data;
+                const stepY = Math.max(1, Math.floor(h / 24));
+                const stepX = Math.max(1, Math.floor(w / 120));
+                let count = 0;
+                let sumL = 0;
+                let sumL2 = 0;
+                minAlpha = 255;
+                maxAlpha = 0;
+                const rgbSet = new Set();
+                for (let y = 0; y < h; y += stepY) {
+                  const row = y * w;
+                  for (let x = 0; x < w; x += stepX) {
+                    const idx = (row + x) * 4;
+                    const r = data[idx];
+                    const g = data[idx + 1];
+                    const b = data[idx + 2];
+                    const a = data[idx + 3];
+                    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    sumL += lum;
+                    sumL2 += lum * lum;
+                    if (a < minAlpha) minAlpha = a;
+                    if (a > maxAlpha) maxAlpha = a;
+                    rgbSet.add((r << 16) | (g << 8) | b);
+                    count++;
+                  }
+                }
+                if (count > 0) {
+                  const meanL = sumL / count;
+                  luminanceVariance = sumL2 / count - meanL * meanL;
+                  distinctRgbCount = rgbSet.size;
+                }
+
+                // Exact body pure-black audit across all pixels in rows y >= 4
+                let bodyPixels = 0;
+                let pureBlackPixels = 0;
+                for (let y = 4; y < h; y++) {
+                  const row = y * w;
+                  for (let x = 0; x < w; x++) {
+                    const idx = (row + x) * 4;
+                    bodyPixels++;
+                    if (data[idx] === 0 && data[idx + 1] === 0 && data[idx + 2] === 0) {
+                      pureBlackPixels++;
+                    }
+                  }
+                }
+                pureBlackBodyRatio = bodyPixels > 0 ? pureBlackPixels / bodyPixels : 0;
+              }
+            }
+
+            const itemLabels = [];
+            for (const item of Array.from(this.querySelectorAll(".hb-items .hb-item:not([hidden])"))) {
+              const labelEl = item.querySelector(".hb-item-label");
+              if (!labelEl) continue;
+              const iRect = item.getBoundingClientRect();
+              const lRect = labelEl.getBoundingClientRect();
+              if (iRect.width <= 0 || iRect.height <= 0 || lRect.width <= 0 || lRect.height <= 0) continue;
+              const cs = window.getComputedStyle(labelEl);
+              const deltaPx = Math.abs((lRect.top + lRect.bottom) / 2 - (iRect.top + iRect.bottom) / 2);
+              itemLabels.push({
+                label: (labelEl.textContent || "").trim(),
+                textBoxTrim: cs.textBoxTrim || cs.getPropertyValue("text-box-trim").trim(),
+                textBoxEdge: cs.textBoxEdge || cs.getPropertyValue("text-box-edge").trim(),
+                deltaPx: Math.round(deltaPx * 1000) / 1000,
+                truncated: false,
+              });
+            }
+
+            return {
+              barOpen,
+              canvasHidden: canvas ? Boolean(canvas.hidden) : true,
+              width: w,
+              height: h,
+              surfaceFinish: canvas?.dataset.surfaceFinish ?? null,
+              luminanceVariance,
+              distinctRgbCount,
+              minAlpha,
+              maxAlpha,
+              pureBlackBodyRatio,
+              itemLabels,
+            };
+          }`,
+        });
+        return evalRes.result.value as LiveBarInspection;
+      } finally {
+        await cdp.detach();
+      }
+    };
+
+    const applyLiveTheme = async (patch: Partial<Settings>) => {
+      const res = await optionsPage.evaluate(async (p) => {
+        return (await chrome.runtime.sendMessage({
+          type: "UPDATE_SETTINGS",
+          patch: p,
+        })) as { ok: boolean };
+      }, patch);
+      expect(res.ok).toBe(true);
+    };
+
+    const texturedLiveThemes: ReadonlyArray<{
+      id: Settings["themePresetId"];
+      texture: Settings["surfaceTexture"];
+    }> = [
+      { id: "natural-titanium", texture: "brushed-metal" },
+      { id: "botanical-porcelain", texture: "linen" },
+      { id: "spring-blossom", texture: "seasonal-spring" },
+      { id: "rainy-day", texture: "rain-glass" },
+      { id: "aerospace-carbon", texture: "carbon" },
+    ];
+
+    for (const theme of texturedLiveThemes) {
+      await applyLiveTheme({
+        themeSurfaceMode: "preset",
+        themePresetId: theme.id,
+        surfaceTexture: theme.texture,
+        visualStyle: "native",
+      });
+      await expect
+        .poll(async () => {
+          const snap = await inspectLiveClosedBar();
+          return {
+            barOpen: snap.barOpen,
+            canvasHidden: snap.canvasHidden,
+            surfaceFinish: snap.surfaceFinish,
+            hasSize: snap.width > 0 && snap.height > 0,
+            nonUniform: snap.luminanceVariance > 0 && snap.distinctRgbCount > 5,
+            opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
+          };
+        })
+        .toEqual({
+          barOpen: true,
+          canvasHidden: false,
+          surfaceFinish: theme.id,
+          hasSize: true,
+          nonUniform: true,
+          opaque: true,
+        });
+    }
+
+    // dark-oled: 100% #000000 body across all body rows (y >= 4)
+    await applyLiveTheme({
+      themeSurfaceMode: "preset",
+      themePresetId: "dark-oled",
+      surfaceTexture: "smooth",
+      visualStyle: "native",
+    });
+    await expect
+      .poll(async () => {
+        const snap = await inspectLiveClosedBar();
+        return {
+          barOpen: snap.barOpen,
+          canvasHidden: snap.canvasHidden,
+          surfaceFinish: snap.surfaceFinish,
+          hasSize: snap.width > 0 && snap.height > 0,
+          pureBlackBodyRatio: snap.pureBlackBodyRatio,
+          opaque: snap.minAlpha === 255 && snap.maxAlpha === 255,
+        };
+      })
+      .toEqual({
+        barOpen: true,
+        canvasHidden: false,
+        surfaceFinish: "dark-oled",
+        hasSize: true,
+        pureBlackBodyRatio: 1,
+        opaque: true,
+      });
+
+    // legacy-rainy-day: 0 B canvas bypass (hidden === true, width === 0, height === 0, surfaceFinish === null)
+    await applyLiveTheme({
+      themeSurfaceMode: "preset",
+      themePresetId: "legacy-rainy-day",
+      surfaceTexture: "rain-glass",
+      visualStyle: "native",
+    });
+    await expect
+      .poll(async () => {
+        const snap = await inspectLiveClosedBar();
+        return {
+          barOpen: snap.barOpen,
+          canvasHidden: snap.canvasHidden,
+          width: snap.width,
+          height: snap.height,
+          surfaceFinish: snap.surfaceFinish,
+        };
+      })
+      .toEqual({
+        barOpen: true,
+        canvasHidden: true,
+        width: 0,
+        height: 0,
+        surfaceFinish: null,
+      });
+
+    // Verify .hb-item-label aligns vertically (<= 1.0px) with parent .hb-item & applies cap-alphabetic trim
+    const finalBar = await inspectLiveClosedBar();
+    expect(finalBar.itemLabels.length).toBeGreaterThanOrEqual(3);
+    for (const item of finalBar.itemLabels) {
+      expect(item.textBoxTrim, `Shadow DOM .hb-item-label "${item.label}" text-box-trim`).toBe(
+        "trim-both",
+      );
+      expect(item.textBoxEdge, `Shadow DOM .hb-item-label "${item.label}" text-box-edge`).toBe(
+        "cap alphabetic",
+      );
+      expect(
+        item.deltaPx,
+        `Shadow DOM .hb-item-label "${item.label}" vertical center delta <= 1.0px`,
+      ).toBeLessThanOrEqual(1.0);
+    }
+
+    const cspViolations = await page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(webLog.pageErrors).toEqual([]);
+    expect(webLog.consoleErrors).toEqual([]);
+    expect(optionsLog.pageErrors).toEqual([]);
+    expect(optionsLog.consoleErrors).toEqual([]);
+    expect(popupLog.pageErrors).toEqual([]);
+    expect(popupLog.consoleErrors).toEqual([]);
+    expect(welcomeLog.pageErrors).toEqual([]);
+    expect(welcomeLog.consoleErrors).toEqual([]);
   } finally {
     await harness.cleanup();
     server.close();

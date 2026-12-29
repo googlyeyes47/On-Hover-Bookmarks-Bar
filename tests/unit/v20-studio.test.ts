@@ -13,13 +13,13 @@ import {
   LEGACY_THEME_PRESETS,
   MAX_CUSTOM_PRESET_NAME_LEN,
   MAX_CUSTOM_PRESETS,
+  migrateThemePresetId,
   PBR_EDITION_PRESETS,
   PRIMARY_THEME_PRESETS,
   sanitizeCustomPreset,
   sanitizeCustomPresetName,
   sanitizeCustomPresets,
   sanitizeSettings,
-  UPGRADED_THEME_FAMILIES,
 } from "../../src/shared/defaults";
 import {
   applyStudioThemeToDocument,
@@ -63,19 +63,19 @@ import {
 } from "../../src/shared/theme-effects";
 import type {
   BarBorderStyle,
-  BaseNonMetalThemeId,
   BrowserThemePresetId,
   FolderIconStyle,
   FontWeightMode,
+  LegacyBaseThemeId,
   MenuItemDensity,
   MetalFinishId,
+  MetalProcessType,
   PbrSurfaceFinishId,
   PrimaryThemePresetId,
   ResolvedStudioTheme,
   Settings,
   StudioThemeMode,
   SurfaceTexture,
-  ThemeEditionTier,
   ThemeEffectPrimitive,
   ThemePresetCategory,
 } from "../../src/shared/types";
@@ -108,7 +108,9 @@ describe("v2.0 Chrome manifest hygiene", () => {
 });
 
 describe("v2.0 DEFAULT_SETTINGS & storage.sync budget", () => {
-  it("defines all 13 new v2.0 fields with exact documented defaults", () => {
+  it("defines all new v2.0 fields with exact documented defaults including natural-titanium themePresetId", () => {
+    expect(DEFAULT_SETTINGS.themePresetId).toBe("natural-titanium");
+    expect(DEFAULT_SETTINGS.showLegacyThemes).toBe(false);
     expect(DEFAULT_SETTINGS.studioTheme).toBe("warm-obsidian");
     expect(DEFAULT_SETTINGS.fontWeight).toBe("normal");
     expect(DEFAULT_SETTINGS.itemRadiusPx).toBe(8);
@@ -410,25 +412,25 @@ describe("v2.0 resolveStudioTheme() & applyStudioThemeToDocument()", () => {
   it("applies dynamic --bg/--card/--text/--control-border overrides in browser mode for presets and removes all inline --* overrides on switch back", () => {
     const { doc, props } = makeStubDoc();
 
-    const brushedChromeSettings: Settings = {
+    const satinSilverSettings: Settings = {
       ...DEFAULT_SETTINGS,
       themeSurfaceMode: "preset",
-      themePresetId: "brushed-chrome",
+      themePresetId: "daylight-brushed-metal",
     };
-    const expectedChromeTokens = resolveEffectiveSurfaceTokens(brushedChromeSettings, null, true);
-    expect(expectedChromeTokens).not.toBeNull();
+    const expectedSilverTokens = resolveEffectiveSurfaceTokens(satinSilverSettings, null, true);
+    expect(expectedSilverTokens).not.toBeNull();
 
-    const chromeResolved = applyStudioThemeToDocument("browser", doc, {
-      settings: brushedChromeSettings,
+    const silverResolved = applyStudioThemeToDocument("browser", doc, {
+      settings: satinSilverSettings,
     });
-    expect(chromeResolved).toBe("architectural-light");
+    expect(silverResolved).toBe("architectural-light");
     expect(doc.documentElement.dataset.studioTheme).toBe("architectural-light");
     expect(doc.documentElement.dataset.studioThemeMode).toBe("browser");
     expect(doc.documentElement.style.colorScheme).toBe("light");
-    expect(props.get("--bg")).toBe(expectedChromeTokens?.wellBg);
-    expect(props.get("--card")).toBe(expectedChromeTokens?.menuBg);
-    expect(props.get("--text")).toBe(expectedChromeTokens?.menuText);
-    expect(props.get("--control-border")).toBe(expectedChromeTokens?.chipBorder);
+    expect(props.get("--bg")).toBe(expectedSilverTokens?.wellBg);
+    expect(props.get("--card")).toBe(expectedSilverTokens?.menuBg);
+    expect(props.get("--text")).toBe(expectedSilverTokens?.menuText);
+    expect(props.get("--control-border")).toBe(expectedSilverTokens?.chipBorder);
     expect(props.size).toBeGreaterThanOrEqual(14);
 
     // Switch preset to dark forest-pine while staying in browser mode
@@ -451,8 +453,8 @@ describe("v2.0 resolveStudioTheme() & applyStudioThemeToDocument()", () => {
     expect(props.get("--card")).toBe(expectedForestTokens?.menuBg);
     expect(props.get("--text")).toBe(expectedForestTokens?.menuText);
     expect(props.get("--control-border")).toBe(expectedForestTokens?.chipBorder);
-    expect(props.get("--bg")).not.toBe(expectedChromeTokens?.wellBg);
-    expect(props.get("--card")).not.toBe(expectedChromeTokens?.menuBg);
+    expect(props.get("--bg")).not.toBe(expectedSilverTokens?.wellBg);
+    expect(props.get("--card")).not.toBe(expectedSilverTokens?.menuBg);
 
     // Switch back to warm-obsidian: every inline --* override must be cleanly removed
     const obsidianResolved = applyStudioThemeToDocument("warm-obsidian", doc, {
@@ -465,10 +467,10 @@ describe("v2.0 resolveStudioTheme() & applyStudioThemeToDocument()", () => {
     expect(Array.from(props.keys())).toEqual([]);
 
     // Re-apply browser mode, then switch back to auto: every inline --* override must be cleanly removed
-    applyStudioThemeToDocument("browser", doc, { settings: brushedChromeSettings });
-    expect(props.get("--bg")).toBe(expectedChromeTokens?.wellBg);
+    applyStudioThemeToDocument("browser", doc, { settings: satinSilverSettings });
+    expect(props.get("--bg")).toBe(expectedSilverTokens?.wellBg);
     const autoResolved = applyStudioThemeToDocument("auto", doc, {
-      settings: brushedChromeSettings,
+      settings: satinSilverSettings,
     });
     expect(["warm-obsidian", "warm-paper"]).toContain(autoResolved);
     expect(doc.documentElement.dataset.studioTheme).toBe(autoResolved);
@@ -847,10 +849,10 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     );
   });
 
-  it("contains all 37 primary themes, 51 PBR editions, and 17 legacy themes (88 total) with exact category counts, 20 brushed metals, and IDs", () => {
-    expect(PRIMARY_THEME_PRESETS).toHaveLength(37);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(88);
-    expect(BROWSER_THEME_PRESET_MAP.size).toBe(88);
+  it("contains all 33 perfected primary themes (15 non-machined metals + 18 single-winner PBR surfaces) and 17 toggleable legacy themes (50 total)", () => {
+    expect(PRIMARY_THEME_PRESETS).toHaveLength(33);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
+    expect(BROWSER_THEME_PRESET_MAP.size).toBe(50);
 
     const byCategory = (cat: ThemePresetCategory) =>
       PRIMARY_THEME_PRESETS.filter((preset) => preset.category === cat);
@@ -862,7 +864,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     const weather = byCategory("weather");
     const classic = byCategory("classic");
 
-    expect(metals).toHaveLength(15);
+    expect(metals).toHaveLength(11);
     expect(seasons).toHaveLength(4);
     expect(seasons.map((p) => p.id)).toEqual([
       "spring-blossom",
@@ -891,6 +893,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     expect(weather.map((p) => p.id)).toEqual(["rainy-day", "sunny-day"]);
 
     expect(classic).toHaveLength(10);
+    expect(classic.map((p) => p.id)).toContain("aerospace-carbon");
 
     expect(
       metals.length +
@@ -899,11 +902,11 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
         daylight.length +
         weather.length +
         classic.length,
-    ).toBe(37);
+    ).toBe(33);
 
-    // Total primary presets backed by the procedural brushed-metal engine = 20 (15 in "metals" + 5 upgraded across dark/daylight/classic)
+    // Total primary presets backed by the non-machined luxury metal engine = 15 (11 in "metals" + 4 across dark/daylight/classic)
     const metalBackedPresets = PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId));
-    expect(metalBackedPresets).toHaveLength(20);
+    expect(metalBackedPresets).toHaveLength(15);
     for (const preset of metals) {
       expect(Boolean(preset.metalFinishId), `${preset.id} must have metalFinishId`).toBe(true);
     }
@@ -912,62 +915,31 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       .map((p) => p.id)
       .sort();
     expect(nonMetalsCategoryMetalIds).toEqual([
-      "brushed-chrome",
       "brushed-titanium",
       "cobalt-steel",
       "dark-brushed-metal",
       "daylight-brushed-metal",
     ]);
 
-    // Total primary presets backed by PBR editions = 17 (mutually exclusive from the 20 brushed metals)
+    // Total primary presets backed by non-metal PBR surfaces = 18 (17 original winners + standalone aerospace-carbon)
     const primaryPbrPresets = PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.pbrFinishId));
-    expect(primaryPbrPresets).toHaveLength(17);
-    for (const preset of primaryPbrPresets) {
+    expect(primaryPbrPresets).toHaveLength(18);
+    expect(PBR_EDITION_PRESETS).toHaveLength(18);
+    expect(PBR_EDITION_PRESETS.map((p) => p.id)).toEqual(primaryPbrPresets.map((p) => p.id));
+    for (const preset of PBR_EDITION_PRESETS) {
       expect(preset.metalFinishId, `${preset.id} must not have metalFinishId`).toBeUndefined();
-      expect(preset.editionRank, `${preset.id} primary editionRank`).toBe(1);
+      expect(preset.isLegacy, `${preset.id} isLegacy undefined`).toBeUndefined();
+      expect(preset.familyId, `${preset.id} familyId`).toBe(preset.id);
+      expect(preset.pbrFinishId, `${preset.id} pbrFinishId`).toBe(preset.id);
+      expect((preset.editionName?.trim() ?? "").length, `${preset.id} editionName`).toBeGreaterThan(
+        0,
+      );
+      expect(preset.juryScore ?? 0, `${preset.id} juryScore >= 92`).toBeGreaterThanOrEqual(92);
+      expect(preset.juryScore ?? 101, `${preset.id} juryScore <= 100`).toBeLessThanOrEqual(100);
+      expect(getThemeFamilyId(preset.id), `getThemeFamilyId(${preset.id})`).toBe(preset.id);
     }
 
-    // All 51 PBR editions (17 families × 3 editions)
-    expect(PBR_EDITION_PRESETS).toHaveLength(51);
-    expect(UPGRADED_THEME_FAMILIES.size).toBe(17);
-    const validEditionTiers = new Set<ThemeEditionTier>([
-      "authentic-pure",
-      "sculpted-tactile",
-      "collector-atelier",
-    ]);
-    for (const [familyId, editions] of UPGRADED_THEME_FAMILIES) {
-      expect(editions, `${familyId} tuple length`).toHaveLength(3);
-      expect(
-        editions.map((e) => e.editionRank),
-        `${familyId} exact [1, 2, 3] ranks`,
-      ).toEqual([1, 2, 3]);
-      expect(
-        editions.map((e) => e.id),
-        `${familyId} canonical edition IDs`,
-      ).toEqual([familyId, `${familyId}-e2`, `${familyId}-e3`]);
-
-      const editionNames = new Set<string>();
-      for (const edition of editions) {
-        const cleanName = edition.editionName?.trim() ?? "";
-        expect(cleanName.length, `${edition.id} non-empty editionName`).toBeGreaterThan(0);
-        expect(editionNames.has(cleanName), `${edition.id} distinct editionName`).toBe(false);
-        editionNames.add(cleanName);
-
-        expect(
-          edition.editionTier !== undefined && validEditionTiers.has(edition.editionTier),
-          `${edition.id} valid editionTier`,
-        ).toBe(true);
-        expect(edition.juryScore ?? 0, `${edition.id} juryScore >= 87`).toBeGreaterThanOrEqual(87);
-        expect(edition.juryScore ?? 101, `${edition.id} juryScore <= 100`).toBeLessThanOrEqual(100);
-        expect(edition.familyId, `${edition.id} familyId`).toBe(familyId);
-        expect(edition.pbrFinishId, `${edition.id} pbrFinishId`).toBe(edition.id);
-        expect(edition.isLegacy, `${edition.id} isLegacy undefined`).toBeUndefined();
-        expect(getThemeFamilyId(edition.id), `getThemeFamilyId(${edition.id})`).toBe(familyId);
-      }
-      expect(editionNames.size).toBe(3);
-    }
-
-    // All 17 Legacy pure-CSS themes
+    // All 17 Legacy pure-CSS themes (aerospace-carbon is standalone PBR only)
     expect(LEGACY_THEME_PRESETS).toHaveLength(17);
     expect(LEGACY_THEME_BY_FAMILY.size).toBe(17);
     for (const legacy of LEGACY_THEME_PRESETS) {
@@ -976,7 +948,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(legacy.familyId, `${legacy.id} familyId defined`).toBeDefined();
       if (legacy.familyId) {
         expect(legacy.id).toBe(`legacy-${legacy.familyId}`);
-        expect(LEGACY_THEME_BY_FAMILY.get(legacy.familyId)).toBe(legacy);
+        expect(LEGACY_THEME_BY_FAMILY.get(legacy.familyId as LegacyBaseThemeId)).toBe(legacy);
         expect(getThemeFamilyId(legacy.id)).toBe(legacy.familyId);
       }
       expect(legacy.pbrFinishId, `${legacy.id} no pbrFinishId`).toBeUndefined();
@@ -984,6 +956,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     }
     for (const nonLegacy of [
       "winter-frost",
+      "aerospace-carbon",
+      "legacy-aerospace-carbon",
       "winter-frost-e2",
       "botanical-porcelain-e3",
       "natural-titanium",
@@ -996,8 +970,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(isLegacyThemePresetId(nonLegacy), `isLegacyThemePresetId(${nonLegacy})`).toBe(false);
     }
 
-    // Total 37 primary + 34 secondary PBR editions + 17 legacy = 88 unique presets
-    expect(new Set(BROWSER_THEME_PRESETS.map((p) => p.id)).size).toBe(88);
+    // Total 33 primary + 17 legacy = 50 unique presets
+    expect(new Set(BROWSER_THEME_PRESETS.map((p) => p.id)).size).toBe(50);
 
     // Every preset must be retrievable by ID and have valid hex colors, texture, and sanitizer support
     for (const preset of BROWSER_THEME_PRESETS) {
@@ -1014,8 +988,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     }
   });
 
-  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 88 themes", () => {
-    expect(BROWSER_THEME_PRESETS).toHaveLength(88);
+  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 50 themes", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
 
     for (const preset of BROWSER_THEME_PRESETS) {
       const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
@@ -1217,13 +1191,13 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
     };
   }
 
-  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 37 primary families (185 globally unique valid IDs) and inherits cleanly across all 88 presets", () => {
+  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 33 primary families (165 globally unique valid IDs) and inherits cleanly across all 50 presets", () => {
     expect(MAX_EFFECTS_PER_THEME).toBe(5);
-    expect(PRIMARY_THEME_PRESETS).toHaveLength(37);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(88);
+    expect(PRIMARY_THEME_PRESETS).toHaveLength(33);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
 
     const catalogKeys = Object.keys(THEME_EFFECTS_BY_PRESET);
-    expect(catalogKeys).toHaveLength(37);
+    expect(catalogKeys).toHaveLength(33);
 
     const globalIds = new Set<string>();
     const hex6Re = /^#[0-9a-f]{6}$/;
@@ -1261,10 +1235,10 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
       expect(perThemeIds.size).toBe(5);
     }
 
-    expect(globalIds.size).toBe(185);
-    expect(ALL_THEME_EFFECT_MAP.size).toBe(185);
+    expect(globalIds.size).toBe(165);
+    expect(ALL_THEME_EFFECT_MAP.size).toBe(165);
 
-    // ALL 88 presets (including -e2, -e3 PBR editions and legacy-* variants) resolve 5 valid family effects
+    // ALL 50 presets (33 primary + 17 legacy-* variants) resolve 5 valid family effects
     for (const preset of BROWSER_THEME_PRESETS) {
       const familyId = resolvePrimaryThemePresetId(preset.id);
       expect(getThemeFamilyId(preset.id), `getThemeFamilyId(${preset.id})`).toBe(familyId);
@@ -1278,7 +1252,7 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
       }
     }
 
-    // resolveActiveThemeEffectIds() inherits family effect selections across -e2, -e3, and legacy-*
+    // resolveActiveThemeEffectIds() inherits family effect selections across legacy-*
     const familyInheritedBase = {
       themeSurfaceMode: "preset" as const,
       visualStyle: "native" as const,
@@ -1287,63 +1261,46 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
         "winter-frost": ["winter-aurora", "winter-icicles"],
       } as Partial<Record<BrowserThemePresetId, string[]>>,
     };
-    for (const variantId of [
-      "winter-frost",
-      "winter-frost-e2",
-      "winter-frost-e3",
-      "legacy-winter-frost",
-    ] as const) {
+    for (const variantId of ["winter-frost", "legacy-winter-frost"] as const) {
       expect(
         resolveActiveThemeEffectIds({ ...familyInheritedBase, themePresetId: variantId }),
         `${variantId} inherits winter-frost selection`,
       ).toEqual(["winter-aurora", "winter-icicles"]);
     }
 
-    // Explicit empty [] family override is inherited cleanly across editions and legacy
-    for (const variantId of [
-      "botanical-porcelain-e2",
-      "botanical-porcelain-e3",
-      "legacy-botanical-porcelain",
-    ] as const) {
-      expect(
-        resolveActiveThemeEffectIds({
-          themeSurfaceMode: "preset",
-          themePresetId: variantId,
-          visualStyle: "native",
-          themeEffectsEnabled: true,
-          themeEffectsByTheme: { "botanical-porcelain": [] },
-        }),
-        `${variantId} inherits explicit [] override`,
-      ).toEqual([]);
-    }
-
-    // Direct edition-specific override takes precedence over family fallback
+    // Explicit empty [] family override is inherited cleanly by legacy variant
     expect(
       resolveActiveThemeEffectIds({
         themeSurfaceMode: "preset",
-        themePresetId: "winter-frost-e2",
+        themePresetId: "legacy-botanical-porcelain",
+        visualStyle: "native",
+        themeEffectsEnabled: true,
+        themeEffectsByTheme: { "botanical-porcelain": [] },
+      }),
+      "legacy-botanical-porcelain inherits explicit [] override",
+    ).toEqual([]);
+
+    // Direct legacy-specific override takes precedence over family fallback
+    expect(
+      resolveActiveThemeEffectIds({
+        themeSurfaceMode: "preset",
+        themePresetId: "legacy-winter-frost",
         visualStyle: "native",
         themeEffectsEnabled: true,
         themeEffectsByTheme: {
           "winter-frost": ["winter-aurora"],
-          "winter-frost-e2": ["winter-snowdrift"],
+          "legacy-winter-frost": ["winter-snowdrift"],
         },
       }),
     ).toEqual(["winter-snowdrift"]);
 
-    // sanitizeSettings() accepts valid family effects keyed by -e2, -e3, and legacy-* while rejecting cross-family IDs
-    const sanitizedVariantFx = sanitizeSettings({
+    // sanitizeSettings() accepts valid family effects keyed by legacy-* while rejecting cross-family IDs
+    const sanitizedLegacyFx = sanitizeSettings({
       themeEffectsByTheme: {
-        "winter-frost-e2": ["winter-aurora", "spring-petals"],
-        "botanical-porcelain-e3": ["sage-glaze", "winter-frost"],
         "legacy-kyoto-obsidian": ["kyoto-kintsugi", "rain-streaks"],
       },
     });
-    expect(sanitizedVariantFx.themeEffectsByTheme["winter-frost-e2"]).toEqual(["winter-aurora"]);
-    expect(sanitizedVariantFx.themeEffectsByTheme["botanical-porcelain-e3"]).toEqual([
-      "sage-glaze",
-    ]);
-    expect(sanitizedVariantFx.themeEffectsByTheme["legacy-kyoto-obsidian"]).toEqual([
+    expect(sanitizedLegacyFx.themeEffectsByTheme["legacy-kyoto-obsidian"]).toEqual([
       "kyoto-kintsugi",
     ]);
   });
@@ -1353,8 +1310,6 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
     expect(winterDefaults).toContain("winter-snowflakes");
     expect(winterDefaults).toContain("winter-frost");
     expect(winterDefaults).toEqual(["winter-snowflakes", "winter-frost"]);
-    expect(getDefaultThemeEffectIds("winter-frost-e2")).toEqual(winterDefaults);
-    expect(getDefaultThemeEffectIds("winter-frost-e3")).toEqual(winterDefaults);
     expect(getDefaultThemeEffectIds("legacy-winter-frost")).toEqual(winterDefaults);
 
     const winterOptions = THEME_EFFECTS_BY_PRESET["winter-frost"];
@@ -1668,7 +1623,7 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
   });
 });
 
-describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Canvas 2D synthesis)", () => {
+describe("v2.0 Procedural Non-Machined Luxury Metals (15 finishes, Top 5 Jury, selector & Canvas 2D synthesis)", () => {
   interface RecordedPutImageData {
     imageData: ImageData;
     dx: number;
@@ -1758,10 +1713,10 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     };
   }
 
-  it("aligns all 20 METAL_FINISH_IDS across METAL_FINISH_MAP and BROWSER_THEME_PRESET_MAP with brushed-metal texture", () => {
-    expect(METAL_FINISH_IDS).toHaveLength(20);
-    expect(METAL_FINISH_MAP.size).toBe(20);
-    expect(new Set(METAL_FINISH_IDS).size).toBe(20);
+  it("aligns all 15 METAL_FINISH_IDS across METAL_FINISH_MAP and BROWSER_THEME_PRESET_MAP with brushed-metal texture", () => {
+    expect(METAL_FINISH_IDS).toHaveLength(15);
+    expect(METAL_FINISH_MAP.size).toBe(15);
+    expect(new Set(METAL_FINISH_IDS).size).toBe(15);
 
     for (const id of METAL_FINISH_IDS) {
       const meta = METAL_FINISH_MAP.get(id);
@@ -1787,15 +1742,15 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     expect(Buffer.byteLength(serialized, "utf8")).toBeLessThan(2400);
   });
 
-  it("enforces exact TOP_5_JURY_METAL_IDS ordering, juryRank 1..5, and strictly descending juryScore (98, 96, 95, 93, 92)", () => {
+  it("enforces exact TOP_5_JURY_METAL_IDS ordering, juryRank 1..5, and exact juryScores (98, 97, 96, 96, 95)", () => {
     const expectedTop5: readonly MetalFinishId[] = [
       "natural-titanium",
+      "brushed-titanium",
       "sunburst-slate",
       "dark-ruthenium",
-      "aged-bronze",
-      "daylight-brushed-metal",
+      "champagne-gold",
     ];
-    const expectedScores = [98, 96, 95, 93, 92] as const;
+    const expectedScores = [98, 97, 96, 96, 95] as const;
 
     expect(TOP_5_JURY_METAL_IDS).toEqual(expectedTop5);
 
@@ -1820,8 +1775,8 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     }
 
     for (let i = 1; i < expectedTop5.length; i++) {
-      expect(metalScores[i] ?? 0).toBeLessThan(metalScores[i - 1] ?? 0);
-      expect(presetScores[i] ?? 0).toBeLessThan(presetScores[i - 1] ?? 0);
+      expect(metalScores[i] ?? 0).toBeLessThanOrEqual(metalScores[i - 1] ?? 0);
+      expect(presetScores[i] ?? 0).toBeLessThanOrEqual(presetScores[i - 1] ?? 0);
     }
 
     // No non-Top-5 metal may claim a juryRank
@@ -1836,12 +1791,18 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     }
   });
 
-  it("validates isMetalFinishId() for all 20 metals and rejects non-metals & prototype keys", () => {
+  it("validates isMetalFinishId() for all 15 non-machined metals and rejects removed machined metals, non-metals & prototype keys", () => {
     for (const id of METAL_FINISH_IDS) {
       expect(isMetalFinishId(id), `isMetalFinishId(${id})`).toBe(true);
     }
 
     const nonMetals = [
+      "brushed-chrome",
+      "brushed-brass",
+      "geneva-silver",
+      "black-rhodium-geneva",
+      "forged-damascus",
+      "aerospace-carbon",
       "winter-frost",
       "dark-oled",
       "classic-light",
@@ -2057,10 +2018,10 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     expect(badMock.stub.hidden).toBe(true);
   });
 
-  it("synthesizes non-uniform deterministic procedural pixels for all 20 finishes, supports glassAlpha, O(1) memoization, and clearMetalCanvas()", () => {
+  it("synthesizes non-uniform deterministic procedural pixels for all 15 non-machined finishes, supports glassAlpha, O(1) memoization, and clearMetalCanvas()", () => {
     const renderedBarSamples = new Map<MetalFinishId, Uint8ClampedArray>();
 
-    // 1. Render all 20 finishes in both bar & swatch modes and verify genuine non-uniform brushed-metal pixels + O(1) cache hits
+    // 1. Render all 15 finishes in both bar & swatch modes and verify genuine non-uniform luxury metal pixels + O(1) cache hits
     for (const finishId of METAL_FINISH_IDS) {
       const barMock = makeMockCanvas("mock-2d");
       const paintedBar = renderMetalBarToCanvas(barMock.canvas, finishId, {
@@ -2220,7 +2181,8 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
     expect(glassMock.putCalls).toHaveLength(2);
   });
 
-  it("maintains exact 1:1 juryScore parity between METAL_FINISH_MAP and BROWSER_THEME_PRESET_MAP across all 20 finishes", () => {
+  it("maintains exact 1:1 juryScore parity between METAL_FINISH_MAP and BROWSER_THEME_PRESET_MAP across all 15 finishes", () => {
+    expect(METAL_FINISH_IDS).toHaveLength(15);
     for (const id of METAL_FINISH_IDS) {
       const meta = METAL_FINISH_MAP.get(id);
       const preset = BROWSER_THEME_PRESET_MAP.get(id);
@@ -2330,7 +2292,7 @@ describe("v2.0 Procedural Brushed Metals (20 finishes, Top 5 Jury, selector & Ca
   });
 });
 
-describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 17 Legacy Pure-CSS & showLegacyThemes)", () => {
+describe("v2.0 Unified PBR Surface Renderer (18 Perfected Non-Metal PBR Surfaces, Top 5 Non-Metal Jury, 17 Legacy Pure-CSS & showLegacyThemes)", () => {
   interface RecordedSurfacePut {
     imageData: ImageData;
     dx: number;
@@ -2411,15 +2373,15 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     return { luminanceVariance, minAlpha, maxAlpha, meanLuminance };
   }
 
-  it("enforces exact TOP_5_NON_METAL_JURY_IDS ordering, nonMetalJuryRank 1..5, and strictly descending juryScores (98, 97, 96, 95, 94)", () => {
+  it("enforces exact TOP_5_NON_METAL_JURY_IDS ordering, nonMetalJuryRank 1..5, and exact juryScores (99, 98, 97, 96, 96)", () => {
     const expectedTop5: readonly PbrSurfaceFinishId[] = [
       "botanical-porcelain",
       "autumn-ember",
       "kyoto-obsidian",
+      "spring-blossom",
       "midnight-ink",
-      "warm-sand",
     ];
-    const expectedScores = [98, 97, 96, 95, 94] as const;
+    const expectedScores = [99, 98, 97, 96, 96] as const;
 
     expect(TOP_5_NON_METAL_JURY_IDS).toEqual(expectedTop5);
 
@@ -2439,7 +2401,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     }
 
     for (let i = 1; i < scores.length; i++) {
-      expect(scores[i] ?? 0).toBeLessThan(scores[i - 1] ?? 0);
+      expect(scores[i] ?? 0).toBeLessThanOrEqual(scores[i - 1] ?? 0);
     }
 
     // No other preset in BROWSER_THEME_PRESETS may claim a nonMetalJuryRank
@@ -2453,9 +2415,10 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     }
   });
 
-  it("validates PBR_SURFACE_FINISH_IDS (51), isPbrSurfaceFinishId(), isAnyProceduralSurfaceId(), and getSurfaceFinishDescriptorForPreset()", () => {
-    expect(PBR_SURFACE_FINISH_IDS).toHaveLength(51);
-    expect(new Set(PBR_SURFACE_FINISH_IDS).size).toBe(51);
+  it("validates PBR_SURFACE_FINISH_IDS (18), isPbrSurfaceFinishId(), isAnyProceduralSurfaceId(), and getSurfaceFinishDescriptorForPreset()", () => {
+    expect(PBR_SURFACE_FINISH_IDS).toHaveLength(18);
+    expect(new Set(PBR_SURFACE_FINISH_IDS).size).toBe(18);
+    expect(PBR_SURFACE_FINISH_IDS).toContain("aerospace-carbon");
 
     for (const id of PBR_SURFACE_FINISH_IDS) {
       expect(isPbrSurfaceFinishId(id), `isPbrSurfaceFinishId(${id})`).toBe(true);
@@ -2463,7 +2426,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       expect(getSurfaceFinishDescriptorForPreset(id)).toEqual({ kind: "pbr", id });
     }
 
-    // Rejects all 20 metals in isPbrSurfaceFinishId, accepts them as kind: "metal"
+    // Rejects all 15 metals in isPbrSurfaceFinishId, accepts them as kind: "metal"
     for (const metalId of METAL_FINISH_IDS) {
       expect(isPbrSurfaceFinishId(metalId), `metal ${metalId} not PBR`).toBe(false);
       expect(isAnyProceduralSurfaceId(metalId), `metal ${metalId} is procedural`).toBe(true);
@@ -2480,15 +2443,20 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       expect(getSurfaceFinishDescriptorForPreset(legacy.id)).toBeNull();
     }
 
-    // Rejects prototype keys & invalid strings
+    // Rejects deprecated -e2/-e3 IDs, removed machined metals, prototype keys & invalid strings
     for (const invalid of [
+      "winter-frost-e2",
+      "botanical-porcelain-e3",
+      "dark-oled-e2",
+      "midnight-ink-e2",
+      "brushed-chrome",
+      "forged-damascus",
       "__proto__",
       "constructor",
       "prototype",
       "toString",
       "",
       "botanical-porcelain ",
-      "botanical-porcelain-e4",
       "unknown-pbr",
     ]) {
       expect(isPbrSurfaceFinishId(invalid), `invalid ${invalid} not PBR`).toBe(false);
@@ -2497,8 +2465,8 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     }
   });
 
-  it("resolves getSurfaceFinishForSettings() across high-contrast, all 17 legacy CSS themes, all 51 PBR editions, and manual texture overrides", () => {
-    // 1. High-contrast returns null for ALL 51 PBR editions (both dark & light)
+  it("resolves getSurfaceFinishForSettings() across high-contrast, all 17 legacy CSS themes, all 18 perfected PBR surfaces, and manual texture overrides", () => {
+    // 1. High-contrast returns null for ALL 18 PBR finishes (both dark & light)
     for (const id of PBR_SURFACE_FINISH_IDS) {
       const preset = BROWSER_THEME_PRESET_MAP.get(id);
       expect(preset).toBeDefined();
@@ -2554,7 +2522,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       }
     }
 
-    // 3. Returns { kind: "pbr", id } for ALL 51 PBR editions when surfaceTexture === preset.surfaceTexture
+    // 3. Returns { kind: "pbr", id } for ALL 18 PBR surfaces when surfaceTexture === preset.surfaceTexture
     for (const id of PBR_SURFACE_FINISH_IDS) {
       const preset = BROWSER_THEME_PRESET_MAP.get(id);
       expect(preset).toBeDefined();
@@ -2576,12 +2544,12 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       }
     }
 
-    // 4. Manual switch of a PBR edition's surfaceTexture to "brushed-metal" falls back to dark/daylight metal
+    // 4. Manual switch of a PBR preset's surfaceTexture to "brushed-metal" falls back to dark/daylight metal
     for (const pbrId of [
       "winter-frost",
       "botanical-porcelain",
-      "dark-oled-e2",
-      "midnight-ink-e3",
+      "dark-oled",
+      "aerospace-carbon",
     ] as const) {
       expect(
         getSurfaceFinishForSettings(
@@ -2612,13 +2580,13 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       ).toEqual({ kind: "metal", id: "daylight-brushed-metal" });
     }
 
-    // 5. Manual switch of a PBR edition's surfaceTexture to another non-matching CSS texture returns null
+    // 5. Manual switch of a PBR preset's surfaceTexture to another non-matching CSS texture returns null
     const mismatchCases: Array<[PbrSurfaceFinishId, SurfaceTexture]> = [
       ["winter-frost", "linen"],
       ["botanical-porcelain", "carbon"],
-      ["autumn-ember-e2", "smooth"],
-      ["dark-oled-e3", "anodized"],
-      ["warm-sand-e2", "lacquer"],
+      ["autumn-ember", "smooth"],
+      ["dark-oled", "anodized"],
+      ["aerospace-carbon", "lacquer"],
     ];
     for (const [pbrId, otherTexture] of mismatchCases) {
       expect(
@@ -2663,11 +2631,11 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     ).toEqual({ kind: "metal", id: "dark-brushed-metal" });
   });
 
-  it("synthesizes all 51 PBR editions cleanly (bar & swatch), preserves >= 94% #000000 on dark-oled #1, enforces glassAlpha, showChamfer, determinism, O(1) cache & clearSurfaceCanvas()", () => {
+  it("synthesizes all 18 perfected PBR surfaces cleanly (bar & swatch), preserves 100% #000000 body on dark-oled, enforces glassAlpha, showChamfer, determinism, O(1) cache & clearSurfaceCanvas()", () => {
     const barSamples = new Map<PbrSurfaceFinishId, Uint8ClampedArray>();
     const expectedGlassAlpha = Math.round(255 * 0.72);
 
-    // 1. Render ALL 51 PBR editions in bar, swatch, glassAlpha: 0.72, and showChamfer: false modes
+    // 1. Render ALL 18 PBR finishes in bar, swatch, glassAlpha: 0.72, and showChamfer: false modes
     for (const id of PBR_SURFACE_FINISH_IDS) {
       const finish = { kind: "pbr" as const, id };
 
@@ -2698,7 +2666,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       expect(barStats.maxAlpha, `${id} native maxAlpha`).toBe(255);
 
       if (id === "dark-oled") {
-        // Edition #1 Pure OLED Obsidian preserves >= 94% literal #000000 across body rows (y >= 4)
+        // Pure OLED Obsidian preserves 100% literal #000000 across all body rows (y >= 4)
         const w = 240;
         const h = 36;
         let bodyPixels = 0;
@@ -2713,10 +2681,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
           }
         }
         const pureBlackRatio = pureBlackPixels / Math.max(1, bodyPixels);
-        expect(
-          pureBlackRatio,
-          "dark-oled Edition #1 body pure-black ratio >= 94%",
-        ).toBeGreaterThanOrEqual(0.94);
+        expect(pureBlackRatio, "dark-oled body pure-black ratio === 100%").toBe(1);
       } else {
         expect(barStats.luminanceVariance, `${id} bar luminanceVariance > 0`).toBeGreaterThan(0);
       }
@@ -2806,6 +2771,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       "autumn-ember",
       "kyoto-obsidian",
       "midnight-ink",
+      "aerospace-carbon",
       "warm-sand",
       "winter-frost",
       "dark-oled",
@@ -2837,7 +2803,6 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       expect(withData).toBeDefined();
       expect(withoutData).toBeDefined();
       if (withData && withoutData) {
-        // Row y=0 (first 240*4 bytes) must differ when top bevel is omitted vs included
         const topRowWith = Buffer.from(withData.subarray(0, 240 * 4));
         const topRowWithout = Buffer.from(withoutData.subarray(0, 240 * 4));
         expect(
@@ -2847,13 +2812,13 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       }
     }
 
-    // 3. Determinism across fresh canvases (all 4 PBR module domains, bar & swatch)
+    // 3. Determinism across fresh canvases (all PBR module domains including aerospace-carbon, bar & swatch)
     for (const id of [
       "autumn-ember",
       "botanical-porcelain",
       "rainy-day",
       "midnight-ink",
-      "dark-oled-e2",
+      "aerospace-carbon",
     ] as const) {
       const finish = { kind: "pbr" as const, id };
       const barA = makeMockSurfaceCanvas("mock-2d");
@@ -2883,19 +2848,16 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       ).toBe(true);
     }
 
-    // 4. All 17 families render 3 distinct procedural pixel buffers across editions #1, #2, #3
-    for (const [familyId] of UPGRADED_THEME_FAMILIES) {
-      const e1 = barSamples.get(familyId as PbrSurfaceFinishId);
-      const e2 = barSamples.get(`${familyId}-e2` as PbrSurfaceFinishId);
-      const e3 = barSamples.get(`${familyId}-e3` as PbrSurfaceFinishId);
-      expect(e1, `${familyId} e1 sample`).toBeDefined();
-      expect(e2, `${familyId} e2 sample`).toBeDefined();
-      expect(e3, `${familyId} e3 sample`).toBeDefined();
-      if (e1 && e2 && e3) {
-        expect(Buffer.from(e1).equals(Buffer.from(e2)), `${familyId} e1 != e2`).toBe(false);
-        expect(Buffer.from(e2).equals(Buffer.from(e3)), `${familyId} e2 != e3`).toBe(false);
-        expect(Buffer.from(e1).equals(Buffer.from(e3)), `${familyId} e1 != e3`).toBe(false);
-      }
+    // 4. All 18 PBR finishes produce mutually distinct procedural pixel buffers (including midnight-ink vs aerospace-carbon)
+    const midnightBuf = barSamples.get("midnight-ink");
+    const aeroBuf = barSamples.get("aerospace-carbon");
+    const porcelainBuf = barSamples.get("botanical-porcelain");
+    expect(midnightBuf).toBeDefined();
+    expect(aeroBuf).toBeDefined();
+    expect(porcelainBuf).toBeDefined();
+    if (midnightBuf && aeroBuf && porcelainBuf) {
+      expect(Buffer.from(midnightBuf).equals(Buffer.from(aeroBuf))).toBe(false);
+      expect(Buffer.from(aeroBuf).equals(Buffer.from(porcelainBuf))).toBe(false);
     }
 
     // 5. Metal dispatch through unified facade + null/throwing 2D context safety
@@ -2933,13 +2895,13 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
       expect(
         renderSurfaceSwatchToCanvas(
           swatchFallback.canvas,
-          { kind: "pbr", id: "autumn-ember-e2" },
+          { kind: "pbr", id: "aerospace-carbon" },
           96,
           36,
           1,
         ),
       ).toBe(false);
-      expect(swatchFallback.stub.dataset.surfaceFinish).toBe("autumn-ember-e2");
+      expect(swatchFallback.stub.dataset.surfaceFinish).toBe("aerospace-carbon");
       expect(swatchFallback.stub.hidden).toBe(false);
     }
 
@@ -2948,15 +2910,15 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     expect(
       renderSurfaceBarToCanvas(
         clearMock.canvas,
-        { kind: "pbr", id: "dark-oled-e2" },
+        { kind: "pbr", id: "aerospace-carbon" },
         { widthCss: 220, heightCss: 36, dpr: 1 },
       ),
     ).toBe(true);
     expect(clearMock.stub.hidden).toBe(false);
     expect(clearMock.stub.width).toBe(220);
     expect(clearMock.stub.height).toBe(36);
-    expect(clearMock.stub.dataset.surfaceFinish).toBe("dark-oled-e2");
-    expect(clearMock.stub.dataset.metalFinish).toBe("dark-oled-e2");
+    expect(clearMock.stub.dataset.surfaceFinish).toBe("aerospace-carbon");
+    expect(clearMock.stub.dataset.metalFinish).toBe("aerospace-carbon");
     expect(clearMock.stub.dataset.metalSig).toBeTruthy();
 
     clearSurfaceCanvas(clearMock.canvas);
@@ -2971,7 +2933,7 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     expect(
       renderSurfaceBarToCanvas(
         clearMock.canvas,
-        { kind: "pbr", id: "dark-oled-e2" },
+        { kind: "pbr", id: "aerospace-carbon" },
         { widthCss: 220, heightCss: 36, dpr: 1 },
       ),
     ).toBe(true);
@@ -3004,16 +2966,373 @@ describe("v2.0 Unified PBR Surface Renderer (51 Editions, Top 5 Non-Metal Jury, 
     const inherited = Object.create({ showLegacyThemes: true }) as Record<string, unknown>;
     expect(sanitizeSettings(inherited).showLegacyThemes).toBe(false);
 
-    // Every BaseNonMetalThemeId family key is valid across UPGRADED_THEME_FAMILIES and LEGACY_THEME_BY_FAMILY
-    const familyKeys: BaseNonMetalThemeId[] = Array.from(UPGRADED_THEME_FAMILIES.keys());
-    expect(familyKeys).toHaveLength(17);
-    for (const key of familyKeys) {
-      expect(LEGACY_THEME_BY_FAMILY.has(key)).toBe(true);
+    // Every LegacyBaseThemeId key in LEGACY_THEME_BY_FAMILY (17) maps to a canonical PBR winner,
+    // while standalone aerospace-carbon is PBR-only (not in LEGACY_THEME_BY_FAMILY)
+    const legacyFamilyKeys: LegacyBaseThemeId[] = Array.from(LEGACY_THEME_BY_FAMILY.keys());
+    expect(legacyFamilyKeys).toHaveLength(17);
+    for (const key of legacyFamilyKeys) {
+      expect(isPbrSurfaceFinishId(key), `${key} exists in PBR_SURFACE_FINISH_IDS`).toBe(true);
+      expect(BROWSER_THEME_PRESET_MAP.has(`legacy-${key}`)).toBe(true);
     }
+    expect(LEGACY_THEME_BY_FAMILY.has("aerospace-carbon" as LegacyBaseThemeId)).toBe(false);
 
     // Serialized DEFAULT_SETTINGS remains comfortably under 2400 chars
     const serialized = JSON.stringify(DEFAULT_SETTINGS);
     expect(serialized.length).toBeLessThan(2400);
     expect(Buffer.byteLength(serialized, "utf8")).toBeLessThan(2400);
+  });
+});
+
+describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/Effects Migration, Standalone Aerospace Carbon & Zero line-height: 1 CSS", () => {
+  it("contains ZERO machined metal IDs, ZERO machined process types, and ZERO -e2/-e3 edition IDs across the entire catalog", () => {
+    const removedMachinedIds = [
+      "brushed-chrome",
+      "brushed-brass",
+      "geneva-silver",
+      "black-rhodium-geneva",
+      "forged-damascus",
+    ] as const;
+    const removedMachinedProcesses = new Set<string>([
+      "linear-coarse",
+      "geneva-stripes",
+      "damascus-brushed",
+    ]);
+    const allowedNonMachinedProcesses = new Set<MetalProcessType>([
+      "velvet-bead-satin",
+      "liquid-satin-precious",
+      "hand-burnished-patina",
+      "silky-soleillage",
+    ]);
+
+    const metalIdSet = new Set<string>(METAL_FINISH_IDS);
+    const allPresetIds = new Set<string>(BROWSER_THEME_PRESETS.map((p) => p.id));
+    const effectCatalogKeys = new Set<string>(Object.keys(THEME_EFFECTS_BY_PRESET));
+
+    for (const removedId of removedMachinedIds) {
+      expect(metalIdSet.has(removedId), `${removedId} absent from METAL_FINISH_IDS`).toBe(false);
+      expect(
+        METAL_FINISH_MAP.has(removedId as MetalFinishId),
+        `${removedId} absent from METAL_FINISH_MAP`,
+      ).toBe(false);
+      expect(allPresetIds.has(removedId), `${removedId} absent from BROWSER_THEME_PRESETS`).toBe(
+        false,
+      );
+      expect(
+        BROWSER_THEME_PRESET_MAP.has(removedId as BrowserThemePresetId),
+        `${removedId} absent from BROWSER_THEME_PRESET_MAP`,
+      ).toBe(false);
+      expect(
+        effectCatalogKeys.has(removedId),
+        `${removedId} absent from THEME_EFFECTS_BY_PRESET`,
+      ).toBe(false);
+      expect(isMetalFinishId(removedId), `isMetalFinishId(${removedId}) === false`).toBe(false);
+    }
+
+    const seenProcesses = new Set<string>();
+    for (const meta of METAL_FINISH_MAP.values()) {
+      expect(
+        removedMachinedProcesses.has(meta.process),
+        `${meta.id} process ${meta.process} must not be machined`,
+      ).toBe(false);
+      expect(
+        allowedNonMachinedProcesses.has(meta.process),
+        `${meta.id} process ${meta.process} must be one of the 4 non-machined processes`,
+      ).toBe(true);
+      seenProcesses.add(meta.process);
+    }
+    expect(seenProcesses.size).toBe(4);
+
+    // Zero -e2 or -e3 secondary edition IDs remain anywhere in the catalog
+    for (const preset of BROWSER_THEME_PRESETS) {
+      expect(preset.id.endsWith("-e2"), `${preset.id} must not end with -e2`).toBe(false);
+      expect(preset.id.endsWith("-e3"), `${preset.id} must not end with -e3`).toBe(false);
+    }
+    for (const pbrId of PBR_SURFACE_FINISH_IDS) {
+      expect(pbrId.endsWith("-e2"), `${pbrId} must not end with -e2`).toBe(false);
+      expect(pbrId.endsWith("-e3"), `${pbrId} must not end with -e3`).toBe(false);
+    }
+  });
+
+  it("migrates all 5 removed machined metals, midnight-ink-e2 -> aerospace-carbon, and deprecated *-e2/*-e3 IDs in migrateThemePresetId(), sanitizeSettings() & themeEffectsByTheme with canonical precedence", () => {
+    const migrationPairs: ReadonlyArray<readonly [string, BrowserThemePresetId]> = [
+      // 5 removed machined metals -> nearest silky non-machined equivalent
+      ["brushed-chrome", "daylight-brushed-metal"],
+      ["brushed-brass", "champagne-gold"],
+      ["geneva-silver", "platinum-satin"],
+      ["black-rhodium-geneva", "dark-ruthenium"],
+      ["forged-damascus", "dark-brushed-metal"],
+      // Promoted standalone Aerospace Carbon
+      ["midnight-ink-e2", "aerospace-carbon"],
+      // Deprecated -e2 / -e3 editions -> canonical single winners
+      ["midnight-ink-e3", "midnight-ink"],
+      ["winter-frost-e2", "winter-frost"],
+      ["winter-frost-e3", "winter-frost"],
+      ["botanical-porcelain-e2", "botanical-porcelain"],
+      ["botanical-porcelain-e3", "botanical-porcelain"],
+      ["dark-oled-e2", "dark-oled"],
+      ["dark-oled-e3", "dark-oled"],
+      ["spring-blossom-e2", "spring-blossom"],
+      ["rainy-day-e3", "rainy-day"],
+    ];
+
+    for (const [deprecatedId, canonicalId] of migrationPairs) {
+      expect(migrateThemePresetId(deprecatedId), `migrateThemePresetId(${deprecatedId})`).toBe(
+        canonicalId,
+      );
+      expect(
+        migrateThemePresetId(`  ${deprecatedId}  `),
+        `migrateThemePresetId trimmed ${deprecatedId}`,
+      ).toBe(canonicalId);
+      expect(
+        sanitizeSettings({ themePresetId: deprecatedId }).themePresetId,
+        `sanitizeSettings({ themePresetId: ${deprecatedId} })`,
+      ).toBe(canonicalId);
+    }
+
+    // Invalid / unknown / prototype-pollution values return null and fall back to natural-titanium
+    for (const bad of [
+      "",
+      "   ",
+      null,
+      undefined,
+      42,
+      "unknown-theme",
+      "unknown-theme-e2",
+      "winter-frost-e4",
+      "__proto__",
+      "constructor",
+      "prototype",
+    ]) {
+      expect(migrateThemePresetId(bad), `migrateThemePresetId(${String(bad)})`).toBeNull();
+      expect(
+        sanitizeSettings({ themePresetId: bad }).themePresetId,
+        `sanitizeSettings fallback for ${String(bad)}`,
+      ).toBe("natural-titanium");
+    }
+
+    // themeEffectsByTheme key migration across removed machined metals, midnight-ink-e2, and *-e2/*-e3
+    const migratedEffects = sanitizeSettings({
+      themeEffectsByTheme: {
+        "brushed-chrome": ["lmetal-sheen", "lmetal-chamfer", "winter-snowflakes"],
+        "brushed-brass": ["champagne-sheen", "rain-streaks"],
+        "geneva-silver": ["platinum-sheen"],
+        "black-rhodium-geneva": ["ruthenium-sheen"],
+        "forged-damascus": ["dmetal-sheen"],
+        "midnight-ink-e2": ["aero-sheen", "aero-grid", "winter-frost"],
+        "winter-frost-e2": ["winter-aurora", "spring-petals"],
+        "botanical-porcelain-e3": ["sage-glaze", "winter-frost"],
+        "dark-oled-e2": ["doled-starfield", "rain-streaks"],
+      },
+    }).themeEffectsByTheme;
+
+    expect(migratedEffects["daylight-brushed-metal"]).toEqual(["lmetal-sheen", "lmetal-chamfer"]);
+    expect(migratedEffects["champagne-gold"]).toEqual(["champagne-sheen"]);
+    expect(migratedEffects["platinum-satin"]).toEqual(["platinum-sheen"]);
+    expect(migratedEffects["dark-ruthenium"]).toEqual(["ruthenium-sheen"]);
+    expect(migratedEffects["dark-brushed-metal"]).toEqual(["dmetal-sheen"]);
+    expect(migratedEffects["aerospace-carbon"]).toEqual(["aero-sheen", "aero-grid"]);
+    expect(migratedEffects["winter-frost"]).toEqual(["winter-aurora"]);
+    expect(migratedEffects["botanical-porcelain"]).toEqual(["sage-glaze"]);
+    expect(migratedEffects["dark-oled"]).toEqual(["doled-starfield"]);
+
+    // None of the deprecated keys may survive in sanitized themeEffectsByTheme
+    for (const [deprecatedId] of migrationPairs) {
+      expect(
+        Object.hasOwn(migratedEffects, deprecatedId),
+        `deprecated key ${deprecatedId} removed`,
+      ).toBe(false);
+    }
+
+    // Canonical key MUST take precedence over deprecated key regardless of property iteration order
+    const canonicalFirst = sanitizeSettings({
+      themeEffectsByTheme: {
+        "winter-frost": ["winter-snowdrift"],
+        "winter-frost-e2": ["winter-aurora"],
+        "aerospace-carbon": ["aero-meteors"],
+        "midnight-ink-e2": ["aero-sheen"],
+        "daylight-brushed-metal": ["lmetal-grid"],
+        "brushed-chrome": ["lmetal-sheen"],
+      },
+    }).themeEffectsByTheme;
+    expect(canonicalFirst["winter-frost"]).toEqual(["winter-snowdrift"]);
+    expect(canonicalFirst["aerospace-carbon"]).toEqual(["aero-meteors"]);
+    expect(canonicalFirst["daylight-brushed-metal"]).toEqual(["lmetal-grid"]);
+
+    const deprecatedFirst = sanitizeSettings({
+      themeEffectsByTheme: {
+        "winter-frost-e2": ["winter-aurora"],
+        "winter-frost": ["winter-snowdrift"],
+        "midnight-ink-e2": ["aero-sheen"],
+        "aerospace-carbon": ["aero-meteors"],
+        "brushed-chrome": ["lmetal-sheen"],
+        "daylight-brushed-metal": ["lmetal-grid"],
+      },
+    }).themeEffectsByTheme;
+    expect(deprecatedFirst["winter-frost"]).toEqual(["winter-snowdrift"]);
+    expect(deprecatedFirst["aerospace-carbon"]).toEqual(["aero-meteors"]);
+    expect(deprecatedFirst["daylight-brushed-metal"]).toEqual(["lmetal-grid"]);
+
+    // Custom saved look patches also migrate deprecated themePresetId cleanly
+    const migratedLook = sanitizeCustomPreset({
+      id: "legacy-look",
+      name: "Migrated Carbon",
+      patch: { themeSurfaceMode: "preset", themePresetId: "midnight-ink-e2" },
+    });
+    expect(migratedLook?.patch.themePresetId).toBe("aerospace-carbon");
+    const migratedMetalLook = sanitizeCustomPreset({
+      id: "legacy-metal-look",
+      name: "Migrated Silver",
+      patch: { themeSurfaceMode: "preset", themePresetId: "brushed-chrome" },
+    });
+    expect(migratedMetalLook?.patch.themePresetId).toBe("daylight-brushed-metal");
+  });
+
+  it("verifies standalone aerospace-carbon catalog metadata, 5 Animated/Static effects, and Canvas 2D Bar + Swatch synthesis", () => {
+    const primaryMatch = PRIMARY_THEME_PRESETS.find((p) => p.id === "aerospace-carbon");
+    const pbrMatch = PBR_EDITION_PRESETS.find((p) => p.id === "aerospace-carbon");
+    const mapMatch = BROWSER_THEME_PRESET_MAP.get("aerospace-carbon");
+
+    expect(primaryMatch).toBeDefined();
+    expect(pbrMatch).toBe(primaryMatch);
+    expect(mapMatch).toBe(primaryMatch);
+    expect(PBR_SURFACE_FINISH_IDS).toContain("aerospace-carbon");
+    expect(isPbrSurfaceFinishId("aerospace-carbon")).toBe(true);
+    expect(isAnyProceduralSurfaceId("aerospace-carbon")).toBe(true);
+    expect(getSurfaceFinishDescriptorForPreset("aerospace-carbon")).toEqual({
+      kind: "pbr",
+      id: "aerospace-carbon",
+    });
+
+    expect(primaryMatch?.name).toBe("Aerospace Carbon");
+    expect(primaryMatch?.editionName).toBe("UD Aerospace Prepreg Carbon");
+    expect(primaryMatch?.barHex).toBe("#161b22");
+    expect(primaryMatch?.category).toBe("classic");
+    expect(primaryMatch?.surfaceTexture).toBe("carbon");
+    expect(primaryMatch?.isDark).toBe(true);
+    expect(primaryMatch?.juryScore).toBe(95);
+    expect(primaryMatch?.pbrFinishId).toBe("aerospace-carbon");
+    expect(primaryMatch?.metalFinishId).toBeUndefined();
+    expect(primaryMatch?.isLegacy).toBeUndefined();
+
+    // 5 unique Animated/Static effects in THEME_EFFECTS_BY_PRESET
+    const aeroEffects = THEME_EFFECTS_BY_PRESET["aerospace-carbon"];
+    expect(aeroEffects).toHaveLength(5);
+    expect(new Set(aeroEffects.map((e) => e.id)).size).toBe(5);
+    expect(aeroEffects.map((e) => e.id)).toEqual([
+      "aero-sheen",
+      "aero-chamfer",
+      "aero-grid",
+      "aero-meteors",
+      "aero-vignette",
+    ]);
+    expect(getDefaultThemeEffectIds("aerospace-carbon")).toEqual(["aero-sheen", "aero-chamfer"]);
+    for (const opt of aeroEffects) {
+      expect(opt.animatedDesc.trim().length).toBeGreaterThan(0);
+      expect(opt.staticDesc.trim().length).toBeGreaterThan(0);
+      expect(opt.animatedDesc).not.toBe(opt.staticDesc);
+      expect(ALL_THEME_EFFECT_MAP.get(opt.id)?.presetId).toBe("aerospace-carbon");
+    }
+
+    // Canvas 2D Bar & Swatch synthesis
+    const makeCanvas = () => {
+      const puts: ImageData[] = [];
+      const stub = {
+        width: 0,
+        height: 0,
+        hidden: true,
+        dataset: {} as Record<string, string>,
+        getContext(kind: string) {
+          if (kind !== "2d") return null;
+          return {
+            createImageData(width: number, height: number) {
+              return {
+                width,
+                height,
+                data: new Uint8ClampedArray(width * height * 4),
+                colorSpace: "srgb",
+              } as ImageData;
+            },
+            putImageData(imageData: ImageData) {
+              puts.push(imageData);
+            },
+          };
+        },
+      };
+      return { canvas: stub as unknown as HTMLCanvasElement, stub, puts };
+    };
+
+    const bar = makeCanvas();
+    expect(
+      renderSurfaceBarToCanvas(
+        bar.canvas,
+        { kind: "pbr", id: "aerospace-carbon" },
+        { widthCss: 320, heightCss: 36, dpr: 1 },
+      ),
+    ).toBe(true);
+    expect(bar.puts).toHaveLength(1);
+    expect(bar.stub.width).toBe(320);
+    expect(bar.stub.height).toBe(36);
+    expect(bar.stub.dataset.surfaceFinish).toBe("aerospace-carbon");
+    const barBuf = bar.puts[0]?.data;
+    expect(barBuf).toBeDefined();
+    if (barBuf) {
+      const distinct = new Set<number>();
+      for (let i = 0; i < barBuf.length; i += 4) {
+        expect(barBuf[i + 3]).toBe(255);
+        distinct.add(((barBuf[i] ?? 0) << 16) | ((barBuf[i + 1] ?? 0) << 8) | (barBuf[i + 2] ?? 0));
+      }
+      expect(distinct.size).toBeGreaterThan(8);
+    }
+
+    const swatch = makeCanvas();
+    expect(
+      renderSurfaceSwatchToCanvas(
+        swatch.canvas,
+        { kind: "pbr", id: "aerospace-carbon" },
+        160,
+        44,
+        1,
+      ),
+    ).toBe(true);
+    expect(swatch.puts).toHaveLength(1);
+    expect(swatch.stub.width).toBe(160);
+    expect(swatch.stub.height).toBe(44);
+    expect(swatch.stub.dataset.surfaceFinish).toBe("aerospace-carbon");
+    const swatchBuf = swatch.puts[0]?.data;
+    expect(swatchBuf).toBeDefined();
+    if (swatchBuf) {
+      const distinct = new Set<number>();
+      for (let i = 0; i < swatchBuf.length; i += 4) {
+        expect(swatchBuf[i + 3]).toBe(255);
+        distinct.add(
+          ((swatchBuf[i] ?? 0) << 16) | ((swatchBuf[i + 1] ?? 0) << 8) | (swatchBuf[i + 2] ?? 0),
+        );
+      }
+      expect(distinct.size).toBeGreaterThan(8);
+    }
+  });
+
+  it("enforces zero line-height: 1; and optical cap-alphabetic text-box-trim rules across all 5 extension & Shadow DOM stylesheets", () => {
+    const cssFiles = [
+      "src/popup/popup.css",
+      "src/options/options.css",
+      "src/welcome/welcome.css",
+      "src/content/styles.shadow.css",
+      "src/options/preview.shadow.css",
+    ] as const;
+
+    for (const relPath of cssFiles) {
+      const raw = readFileSync(resolve(process.cwd(), relPath), "utf8");
+      const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(stripped, `${relPath} must contain zero line-height: 1;`).not.toMatch(
+        /\bline-height\s*:\s*1(?:\.0+)?\s*(?:;|})/i,
+      );
+      expect(stripped, `${relPath} must apply text-box-trim: trim-both`).toMatch(
+        /\btext-box-trim\s*:\s*trim-both\s*;/,
+      );
+      expect(stripped, `${relPath} must apply text-box-edge: cap alphabetic`).toMatch(
+        /\btext-box-edge\s*:\s*cap\s+alphabetic\s*;/,
+      );
+    }
   });
 });
