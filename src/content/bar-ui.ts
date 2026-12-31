@@ -521,6 +521,7 @@ export class HoverBarUI {
   private searchInput: HTMLInputElement;
   private searchBtn: HTMLButtonElement;
   private quickBookmarkBtn: HTMLButtonElement;
+  private actionDividerEl: HTMLElement;
   private pinBtn: HTMLButtonElement;
   private settingsBtn: HTMLButtonElement;
   private toastEl: HTMLElement;
@@ -1074,6 +1075,11 @@ export class HoverBarUI {
       attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
     });
 
+    this.actionDividerEl = el("span", {
+      className: "hb-action-divider",
+      attrs: { "aria-hidden": "true", hidden: "" },
+    });
+
     this.actionsEl = el(
       "div",
       { className: "hb-actions" },
@@ -1081,6 +1087,7 @@ export class HoverBarUI {
       this.searchWrap,
       this.searchBtn,
       this.quickBookmarkBtn,
+      this.actionDividerEl,
       this.pinBtn,
       this.settingsBtn,
     );
@@ -2391,6 +2398,18 @@ export class HoverBarUI {
   }
 
   private syncActionsVisibility(): void {
+    const visibleContentActions =
+      Number(!this.extensionsBtn.hidden) +
+      Number(!this.searchBtn.hidden) +
+      Number(!this.quickBookmarkBtn.hidden);
+    const visibleChromeActions = Number(!this.pinBtn.hidden) + Number(!this.settingsBtn.hidden);
+    const totalVisibleActionButtons = visibleContentActions + visibleChromeActions;
+
+    this.actionDividerEl.hidden = !(
+      visibleContentActions >= 1 &&
+      visibleChromeActions >= 1 &&
+      totalVisibleActionButtons >= 4
+    );
     this.actionsEl.hidden = !this.hasAnyVisibleNonOverflowAction();
   }
 

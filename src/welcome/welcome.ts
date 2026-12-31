@@ -7,13 +7,9 @@ import {
   matchesVisualPreset,
   sanitizeSettings,
 } from "../shared/defaults";
-import {
-  applyStudioThemeToDocument,
-  clearNode,
-  el,
-  folderIconShapes,
-  svgIcon,
-} from "../shared/dom";
+import { applyStudioThemeToDocument, clearNode, el } from "../shared/dom";
+import { makeFolderSvg } from "../shared/icons";
+import { STUDIO_THEME_OPTIONS } from "../shared/studio-themes";
 import type {
   AccentPreset,
   BarLayout,
@@ -28,12 +24,6 @@ import type {
   SurfaceTexture,
   ThemeSurfaceMode,
 } from "../shared/types";
-
-interface StudioThemeOption {
-  value: StudioThemeMode;
-  label: string;
-  title: string;
-}
 
 interface BarLayoutOption {
   value: BarLayout;
@@ -85,39 +75,6 @@ interface SurfaceQuickOption {
   patch: SurfaceQuickPatch;
   matches: (settings: Settings) => boolean;
 }
-
-const STUDIO_THEME_OPTIONS: readonly StudioThemeOption[] = [
-  {
-    value: "warm-obsidian",
-    label: "Warm Obsidian",
-    title: "Warm Obsidian — Deep warm dark surfaces with amber accents",
-  },
-  {
-    value: "warm-paper",
-    label: "Warm Paper",
-    title: "Warm Paper — Editorial warm light surfaces with bronze accents",
-  },
-  {
-    value: "architectural-dark",
-    label: "Architectural Dark",
-    title: "Architectural Dark — Precision graphite dark surfaces with cobalt accents",
-  },
-  {
-    value: "architectural-light",
-    label: "Architectural Light",
-    title: "Architectural Light — Crisp neutral light surfaces with cobalt accents",
-  },
-  {
-    value: "browser",
-    label: "Match Browser",
-    title: "Match Browser — Harmonize Settings surfaces with your active browser theme",
-  },
-  {
-    value: "auto",
-    label: "Match OS",
-    title: "Match OS — Automatically follow your operating system dark or light appearance",
-  },
-];
 
 const BAR_LAYOUT_OPTIONS: readonly BarLayoutOption[] = [
   { value: "edge", label: "Edge Bar" },
@@ -483,7 +440,7 @@ function renderStudioThemeSwitcher(): void {
   for (const option of STUDIO_THEME_OPTIONS) {
     const swatch = el("span", {
       className: "theme-swatch",
-      dataset: { themeSwatch: option.value },
+      dataset: { themeSwatch: option.id },
       attrs: { "aria-hidden": "true" },
     });
     const label = el("span", {
@@ -496,14 +453,14 @@ function renderStudioThemeSwitcher(): void {
         className: "theme-pill",
         type: "button",
         title: option.title,
-        dataset: { welcomeStudioTheme: option.value },
+        dataset: { welcomeStudioTheme: option.id },
         attrs: {
           role: "radio",
           "aria-checked": "false",
         },
         on: {
           click: () => {
-            void applySettingsPatch({ studioTheme: option.value });
+            void applySettingsPatch({ studioTheme: option.id });
           },
         },
       },
@@ -511,7 +468,7 @@ function renderStudioThemeSwitcher(): void {
       label,
     );
 
-    studioThemeButtons.set(option.value, button);
+    studioThemeButtons.set(option.id, button);
     orderedButtons.push(button);
     container.appendChild(button);
   }
@@ -521,7 +478,7 @@ function renderStudioThemeSwitcher(): void {
     () => orderedButtons,
     (idx) => {
       const chosen = STUDIO_THEME_OPTIONS[idx];
-      if (chosen) void applySettingsPatch({ studioTheme: chosen.value });
+      if (chosen) void applySettingsPatch({ studioTheme: chosen.id });
     },
   );
 }
@@ -582,7 +539,7 @@ function renderFolderStyleSwitcher(): void {
   const orderedButtons: HTMLButtonElement[] = [];
 
   for (const option of FOLDER_STYLE_OPTIONS) {
-    const icon = svgIcon(folderIconShapes(option.value), 14, "0 0 24 24", "seg-folder-icon");
+    const icon = makeFolderSvg(14, option.value, "seg-folder-icon");
     const label = el("span", { className: "seg-option-label", text: option.label });
     const button = el(
       "button",

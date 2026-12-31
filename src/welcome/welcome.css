@@ -143,7 +143,7 @@ body {
   font-size: 14px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  padding: 60px 24px 52px;
+  padding: 52px 24px 48px;
 }
 
 .playground {
@@ -151,7 +151,7 @@ body {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 /* ============================================================================
@@ -162,8 +162,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  flex-wrap: wrap;
-  padding: 13px 18px;
+  flex-wrap: nowrap;
+  padding: 11px 16px;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -174,9 +174,9 @@ body {
 .top-cue-copy {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 0 0 auto;
 }
 
 .top-cue-icon {
@@ -197,10 +197,11 @@ body {
   font-weight: 500;
   color: var(--ink);
   line-height: 1.45;
+  white-space: nowrap;
 }
 
 .active-style-chip {
-  flex-shrink: 0;
+  flex: 0 1 auto;
   max-width: 100%;
   min-width: 0;
   display: inline-flex;
@@ -237,17 +238,17 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 32px 30px 28px;
+  padding: 26px 28px 24px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   box-shadow: var(--shadow-card);
 }
 
 .hero-copy {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 h1 {
@@ -356,17 +357,17 @@ h1 {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 26px 28px 28px;
+  padding: 22px 26px 24px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   box-shadow: var(--shadow-card);
 }
 
 .studio-strip-head {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .studio-strip-head h2 {
@@ -379,15 +380,16 @@ h1 {
 
 .studio-strip-hint {
   font-size: 13.5px;
+  line-height: 1.5;
   color: var(--muted);
-  max-width: 680px;
+  max-width: 720px;
 }
 
 .control-section {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding-top: 18px;
+  gap: 10px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
 }
 
@@ -408,7 +410,7 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -522,6 +524,7 @@ h1 {
 .studio-inline-link {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   border: 1px solid transparent;
   background: transparent;
   color: var(--accent-text);
@@ -530,9 +533,10 @@ h1 {
   font-weight: 600;
   letter-spacing: -0.005em;
   text-align: left;
+  white-space: nowrap;
   max-width: 100%;
-  padding: 5px 8px;
-  margin: -5px -8px;
+  padding: 3px 8px;
+  margin: -3px -8px;
   border-radius: 6px;
   cursor: pointer;
   transition:
@@ -542,6 +546,7 @@ h1 {
 }
 
 .studio-inline-link-label {
+  padding-block: 3px;
   line-height: normal;
   text-box: trim-both cap alphabetic;
   text-box-trim: trim-both;
@@ -1465,6 +1470,18 @@ kbd > span {
 @media (max-width: 760px) {
   body {
     padding: 52px 14px 36px;
+  }
+
+  .top-cue {
+    flex-wrap: wrap;
+  }
+
+  .top-cue-copy {
+    flex: 1 1 240px;
+  }
+
+  .top-cue-text {
+    white-space: normal;
   }
 
   .hero-card,

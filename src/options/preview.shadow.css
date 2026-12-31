@@ -75,6 +75,9 @@
   max-width: 100%;
   overflow: hidden;
   box-sizing: border-box;
+  padding-left: min(var(--hb-bar-pad-x, 8px), 6px);
+  padding-right: min(var(--hb-bar-pad-x, 8px), 6px);
+  gap: 3px;
 }
 /* Dedicated procedural PBR surface canvas (15 luxury metals + 18 non-metal PBR surfaces; underneath .hb-fx-stage & .hb-bar-sheen) */
 .hb-root[data-preview="true"] .hb-bar > canvas.hb-metal-canvas {
@@ -99,9 +102,29 @@
   position: relative;
   z-index: 1;
 }
+.hb-root[data-preview="true"] .hb-workspace-btn {
+  padding-left: 5px;
+  padding-right: 5px;
+  max-width: 78px;
+}
 .hb-root[data-preview="true"] .hb-items {
   min-width: 0;
   overflow: hidden;
+  gap: min(var(--hb-item-gap, 4px), 3px);
+}
+.hb-root[data-preview="true"] .hb-item {
+  padding-left: min(var(--hb-item-pad-x, 6px), 6px);
+  padding-right: min(var(--hb-item-pad-x, 6px), 6px);
+  gap: min(var(--hb-item-icon-gap, 5px), 4px);
+  max-width: min(var(--hb-item-max-w, 140px), 104px);
+}
+.hb-root[data-preview="true"] .hb-actions {
+  gap: 1px;
+}
+.hb-root[data-preview="true"] .hb-icon-btn {
+  width: min(var(--hb-action-btn-size, 26px), 22px);
+  min-width: 20px;
+  padding: 0;
 }
 .hb-root[data-preview="true"] .hb-micro-handle {
   position: absolute;
@@ -150,7 +173,7 @@
   margin-top: 10px;
 }
 .hb-root[data-preview="true"][data-layout="floating"] .hb-bar {
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 12px);
 }
 .hb-root[data-preview="true"][data-bar-border="none"] .hb-bar {
   border-width: 0px;

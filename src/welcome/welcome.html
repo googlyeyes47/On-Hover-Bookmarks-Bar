@@ -27,8 +27,8 @@
             </svg>
           </span>
           <p class="top-cue-text">
-            Move your cursor to the top edge — or press <kbd><span>Alt</span></kbd> +
-            <kbd><span>B</span></kbd> — to test Hover Bar live.
+            Hover the top edge or press <kbd><span>Alt</span></kbd> + <kbd><span>B</span></kbd> to
+            preview live.
           </p>
         </div>
         <div id="welcome-active-style" class="active-style-chip" aria-live="polite">
@@ -83,19 +83,39 @@
         <div class="studio-strip-head">
           <h2 id="try-strip-heading">Try Live Customizations</h2>
           <p class="studio-strip-hint">
-            Adjust the settings theme, bar layout, folder icons, or sample 33 procedural PBR themes
-            (15 luxury metals + 18 non-metal PBR surfaces, including Aerospace Carbon) &amp; 17
-            toggleable legacy themes — then hover the top edge to feel Hover Bar update live.
+            Pick a flagship bar theme, layout, or settings palette — then hover the top edge to see
+            Hover Bar update live.
           </p>
         </div>
 
         <div class="control-section">
-          <span id="studio-theme-label" class="control-label">Settings Theme</span>
+          <div class="control-head-row">
+            <div class="control-head-main">
+              <span id="surface-control-label" class="control-label">Bar Theme</span>
+              <div class="fx-mode-group">
+                <span id="welcome-fx-mode-label" class="fx-mode-label">Effects</span>
+                <div
+                  id="hb-welcome-fx-mode"
+                  class="fx-mode-track"
+                  role="radiogroup"
+                  aria-labelledby="welcome-fx-mode-label"
+                ></div>
+              </div>
+            </div>
+            <button
+              id="open-theme-settings"
+              class="studio-inline-link"
+              type="button"
+              title="15 Metals · 18 PBR Surfaces · 17 Legacy Pure-CSS — open Settings to explore all themes and the live eyedropper"
+            >
+              <span class="studio-inline-link-label">Explore all 33 themes →</span>
+            </button>
+          </div>
           <div
-            id="studio-theme-track"
-            class="studio-theme-grid"
+            id="surface-track"
+            class="surface-track"
             role="radiogroup"
-            aria-labelledby="studio-theme-label"
+            aria-labelledby="surface-control-label"
           ></div>
         </div>
 
@@ -121,35 +141,12 @@
         </div>
 
         <div class="control-section">
-          <div class="control-head-row">
-            <div class="control-head-main">
-              <span id="surface-control-label" class="control-label">Bar Theme</span>
-              <div class="fx-mode-group">
-                <span id="welcome-fx-mode-label" class="fx-mode-label">Effects</span>
-                <div
-                  id="hb-welcome-fx-mode"
-                  class="fx-mode-track"
-                  role="radiogroup"
-                  aria-labelledby="welcome-fx-mode-label"
-                ></div>
-              </div>
-            </div>
-            <button
-              id="open-theme-settings"
-              class="studio-inline-link"
-              type="button"
-              title="Open Settings to explore all 33 procedural PBR themes (15 luxury metals + 18 non-metal PBR surfaces including Aerospace Carbon), 17 toggleable legacy pure-CSS themes, and the live eyedropper"
-            >
-              <span class="studio-inline-link-label"
-                >All 33 PBR themes (15 luxury metals + 18 PBR surfaces) &amp; 17 legacy →</span
-              >
-            </button>
-          </div>
+          <span id="studio-theme-label" class="control-label">Settings Theme</span>
           <div
-            id="surface-track"
-            class="surface-track"
+            id="studio-theme-track"
+            class="studio-theme-grid"
             role="radiogroup"
-            aria-labelledby="surface-control-label"
+            aria-labelledby="studio-theme-label"
           ></div>
         </div>
 

@@ -1,42 +1,42 @@
 import {
-  BROWSER_THEME_PRESET_MAP,
   extractHostname,
-  getThemeFamilyId,
   isBookmarkUpdateNewer,
-  isLegacyThemePresetId,
   resolveClickDisposition,
   resolveSiteRuleDetailed,
-  sanitizeAccentHex,
   sanitizeSettings,
 } from "../shared/defaults";
 import {
-  ACCENT_PRESET_OPTIONS,
   appendHighlightedText,
   appendQueryHighlightedText,
   applyStudioThemeToDocument,
   clearNode,
   createMonogramIcon,
   el,
-  folderIconShapes,
-  svgIcon,
 } from "../shared/dom";
+import {
+  makeBookmarkSvg,
+  makeBrandSvg,
+  makeFolderSvg,
+  makeInfoSvg,
+  makePinOutlineSvg,
+  makeProfileIconSvg,
+  makePuzzleSvg,
+  makeSearchSvg,
+  makeSettingsSvg,
+  makeSlidersSvg,
+  makeStarSvg,
+} from "../shared/icons";
 import { formatShortcutChord } from "../shared/shortcuts";
-import { MAX_EFFECTS_PER_THEME, resolveActiveThemeEffectIds } from "../shared/theme-effects";
 import type {
   ApplyExtensionProfileResult,
-  BarLayout,
   BgPushEvent,
   BgRequest,
   BookmarkNode,
   BrowserThemeColors,
-  BrowserThemePresetId,
   CustomStylePreset,
-  Depth3DMode,
   ExtensionProfile,
-  ExtensionProfileIcon,
   ExtensionsSortMode,
   ExtensionsStatePayload,
-  FolderIconStyle,
   FolderSummary,
   HighlightRange,
   InitStatePayload,
@@ -44,14 +44,11 @@ import type {
   OpenDisposition,
   SearchResultItem,
   Settings,
-  ShadowPreset,
   SiteRuleMode,
-  SurfaceTexture,
-  ThemeMode,
   TriggerExtensionShortcutResult,
   UndoExtensionProfileResult,
-  VisualStyle,
 } from "../shared/types";
+import { createStyleDrawer, type StyleDrawerController } from "./style-drawer";
 
 async function sendBg<T>(req: BgRequest): Promise<T> {
   const res = (await chrome.runtime.sendMessage(req)) as
@@ -59,238 +56,6 @@ async function sendBg<T>(req: BgRequest): Promise<T> {
     | { ok: false; error: string };
   if (!res?.ok) throw new Error(res && "error" in res ? res.error : "RPC error");
   return res.data;
-}
-
-function brandSvg(): SVGSVGElement {
-  return svgIcon(
-    [
-      { tag: "rect", attrs: { x: "3", y: "4", width: "18", height: "5", rx: "2" } },
-      { tag: "path", attrs: { d: "M6 14h12" } },
-      { tag: "path", attrs: { d: "M9 18h6" } },
-    ],
-    16,
-    "0 0 24 24",
-    "brand-mark",
-  );
-}
-
-function slidersSvg(): SVGSVGElement {
-  return svgIcon(
-    [
-      { tag: "line", attrs: { x1: "4", y1: "6", x2: "20", y2: "6" } },
-      { tag: "line", attrs: { x1: "4", y1: "12", x2: "20", y2: "12" } },
-      { tag: "line", attrs: { x1: "4", y1: "18", x2: "20", y2: "18" } },
-      { tag: "circle", attrs: { cx: "9", cy: "6", r: "2", fill: "currentColor" } },
-      { tag: "circle", attrs: { cx: "15", cy: "12", r: "2", fill: "currentColor" } },
-      { tag: "circle", attrs: { cx: "11", cy: "18", r: "2", fill: "currentColor" } },
-    ],
-    14,
-  );
-}
-
-function pinSvg(): SVGSVGElement {
-  return svgIcon(
-    [
-      { tag: "path", attrs: { d: "M12 17v5" } },
-      {
-        tag: "path",
-        attrs: {
-          d: "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1v4.76z",
-        },
-      },
-    ],
-    14,
-  );
-}
-
-function searchSvg(): SVGSVGElement {
-  return svgIcon(
-    [
-      { tag: "circle", attrs: { cx: "11", cy: "11", r: "7" } },
-      { tag: "line", attrs: { x1: "20", y1: "20", x2: "16.65", y2: "16.65" } },
-    ],
-    14,
-    "0 0 24 24",
-    "search-icon",
-  );
-}
-
-function infoSvg(): SVGSVGElement {
-  return svgIcon(
-    [
-      { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
-      { tag: "line", attrs: { x1: "12", y1: "16", x2: "12", y2: "12" } },
-      { tag: "line", attrs: { x1: "12", y1: "8", x2: "12.01", y2: "8" } },
-    ],
-    16,
-    "0 0 24 24",
-    "info-banner-icon",
-  );
-}
-
-function folderSvg(style: FolderIconStyle = "chrome"): SVGSVGElement {
-  return svgIcon(folderIconShapes(style), 16);
-}
-
-function bookmarkManagerSvg(size = 12): SVGSVGElement {
-  return svgIcon(
-    [
-      {
-        attrs: {
-          d: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
-        },
-      },
-    ],
-    size,
-  );
-}
-
-function puzzleSvg(size = 20): SVGSVGElement {
-  return svgIcon(
-    [
-      {
-        attrs: {
-          d: "M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.404 2.404 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 2c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z",
-          fill: "currentColor",
-          "fill-opacity": "0.12",
-        },
-      },
-    ],
-    size,
-  );
-}
-
-function gearSvg(size = 14): SVGSVGElement {
-  return svgIcon(
-    [
-      { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
-      {
-        attrs: {
-          d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
-        },
-      },
-    ],
-    size,
-  );
-}
-
-function starSvg(filled: boolean, size = 14): SVGSVGElement {
-  return svgIcon(
-    [
-      {
-        tag: "polygon",
-        attrs: {
-          points:
-            "12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2",
-          fill: filled ? "currentColor" : "none",
-        },
-      },
-    ],
-    size,
-  );
-}
-
-function profileIconSvg(icon: ExtensionProfileIcon, size = 12): SVGSVGElement {
-  switch (icon) {
-    case "code":
-      return svgIcon(
-        [
-          { tag: "polyline", attrs: { points: "16 18 22 12 16 6" } },
-          { tag: "polyline", attrs: { points: "8 6 2 12 8 18" } },
-        ],
-        size,
-      );
-    case "briefcase":
-      return svgIcon(
-        [
-          { tag: "rect", attrs: { x: "2", y: "7", width: "20", height: "14", rx: "2" } },
-          { attrs: { d: "M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" } },
-        ],
-        size,
-      );
-    case "shield":
-      return svgIcon([{ attrs: { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" } }], size);
-    case "sparkles":
-      return svgIcon(
-        [
-          { attrs: { d: "M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z" } },
-          { attrs: { d: "M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z" } },
-        ],
-        size,
-      );
-    case "book":
-      return svgIcon(
-        [
-          { attrs: { d: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20" } },
-          { attrs: { d: "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" } },
-        ],
-        size,
-      );
-    case "gamepad":
-      return svgIcon(
-        [
-          { tag: "rect", attrs: { x: "2", y: "6", width: "20", height: "12", rx: "4" } },
-          { tag: "line", attrs: { x1: "6", y1: "12", x2: "10", y2: "12" } },
-          { tag: "line", attrs: { x1: "8", y1: "10", x2: "8", y2: "14" } },
-          { tag: "circle", attrs: { cx: "16", cy: "11", r: "1", fill: "currentColor" } },
-          { tag: "circle", attrs: { cx: "18", cy: "13", r: "1", fill: "currentColor" } },
-        ],
-        size,
-      );
-    case "palette":
-      return svgIcon(
-        [
-          {
-            attrs: {
-              d: "M12 2a10 10 0 0 0 0 20h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a6 6 0 0 0 6-6 5 5 0 0 0-5-5h-5z",
-            },
-          },
-        ],
-        size,
-      );
-    case "globe":
-      return svgIcon(
-        [
-          { tag: "circle", attrs: { cx: "12", cy: "12", r: "9" } },
-          { tag: "line", attrs: { x1: "3", y1: "12", x2: "21", y2: "12" } },
-          { attrs: { d: "M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z" } },
-        ],
-        size,
-      );
-    case "zap":
-      return svgIcon(
-        [{ tag: "polygon", attrs: { points: "13 2 3 14 12 14 11 22 21 10 12 10 13 2" } }],
-        size,
-      );
-    case "wrench":
-      return svgIcon(
-        [
-          {
-            attrs: {
-              d: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
-            },
-          },
-        ],
-        size,
-      );
-    case "focus":
-      return svgIcon(
-        [
-          { tag: "circle", attrs: { cx: "12", cy: "12", r: "7" } },
-          { tag: "circle", attrs: { cx: "12", cy: "12", r: "2.5" } },
-        ],
-        size,
-      );
-    default:
-      return svgIcon(
-        [
-          { tag: "polygon", attrs: { points: "12 2 2 7 12 12 22 7 12 2" } },
-          { tag: "polyline", attrs: { points: "2 17 12 22 22 17" } },
-          { tag: "polyline", attrs: { points: "2 12 12 17 22 12" } },
-        ],
-        size,
-      );
-  }
 }
 
 function faviconNode(faviconData?: string, monogram?: string, hue?: number): HTMLElement {
@@ -384,127 +149,6 @@ async function getToggleShortcutLabel(): Promise<string> {
   }
 }
 
-interface SegmentedOption<V extends string> {
-  value: V;
-  label: string;
-  dataset?: Record<string, string>;
-}
-
-interface QuickThemeEntry {
-  id: BrowserThemePresetId;
-  shortLabel: string;
-}
-
-const POPUP_QUICK_THEMES: readonly QuickThemeEntry[] = [
-  // Top 4 Jury Metals (#1–#4)
-  { id: "natural-titanium", shortLabel: "Titanium" },
-  { id: "brushed-titanium", shortLabel: "Space Black" },
-  { id: "sunburst-slate", shortLabel: "Sunburst" },
-  { id: "dark-ruthenium", shortLabel: "Ruthenium" },
-  // Curated Dark & Porcelain
-  { id: "dark-brushed-metal", shortLabel: "Dark Metal" },
-  { id: "dark-oled", shortLabel: "Dark OLED" },
-  { id: "kyoto-obsidian", shortLabel: "Kyoto Ink" },
-  { id: "botanical-porcelain", shortLabel: "Porcelain" },
-  // 4 Seasons
-  { id: "spring-blossom", shortLabel: "Spring" },
-  { id: "summer-solstice", shortLabel: "Summer" },
-  { id: "autumn-ember", shortLabel: "Fall" },
-  { id: "winter-frost", shortLabel: "Winter" },
-  // Daylight, Weather & Aerospace Carbon
-  { id: "warm-oled", shortLabel: "Warm OLED" },
-  { id: "rainy-day", shortLabel: "Rainy" },
-  { id: "sunny-day", shortLabel: "Sunny" },
-  { id: "aerospace-carbon", shortLabel: "Aerospace" },
-];
-
-function isQuickThemeActive(settings: Settings, quickThemeId: BrowserThemePresetId): boolean {
-  return (
-    settings.themeSurfaceMode === "preset" &&
-    !isLegacyThemePresetId(settings.themePresetId) &&
-    getThemeFamilyId(settings.themePresetId) === quickThemeId
-  );
-}
-
-function matchesCustomPreset(settings: Settings, preset: CustomStylePreset): boolean {
-  const entries = Object.entries(preset.patch) as Array<[keyof Settings, unknown]>;
-  if (entries.length === 0) return false;
-  for (const [k, v] of entries) {
-    if (settings[k] !== v) return false;
-  }
-  return true;
-}
-
-function resolveLookSwatchHex(preset: CustomStylePreset): string | null {
-  const { patch } = preset;
-  if (patch.themeSurfaceMode === "preset" && patch.themePresetId) {
-    const found = BROWSER_THEME_PRESET_MAP.get(patch.themePresetId);
-    if (found) return found.barHex;
-  }
-  if (patch.themeSurfaceMode === "custom" && patch.customBarHex) {
-    return sanitizeAccentHex(patch.customBarHex, "");
-  }
-  if (patch.accentPreset === "custom" && patch.accentCustomHex) {
-    return sanitizeAccentHex(patch.accentCustomHex, "");
-  }
-  if (patch.accentPreset && patch.accentPreset !== "custom") {
-    const opt = ACCENT_PRESET_OPTIONS.find((item) => item.id === patch.accentPreset);
-    if (opt) return opt.swatchHex;
-  }
-  return null;
-}
-
-function buildSegmentedRow<V extends string>(
-  label: string,
-  options: ReadonlyArray<SegmentedOption<V>>,
-  initialValue: V,
-  onSelect: (value: V) => void,
-  allowReselect?: () => boolean,
-  ariaLabel?: string,
-): { row: HTMLElement; sync: (activeValue: V) => void } {
-  const buttons = new Map<V, HTMLButtonElement>();
-  const group = el("div", {
-    className: "seg-group",
-    attrs: { role: "group", "aria-label": ariaLabel ?? label },
-  });
-
-  for (const opt of options) {
-    const btn = el(
-      "button",
-      {
-        className: "seg-btn",
-        type: "button",
-        attrs: { "aria-pressed": String(opt.value === initialValue) },
-        dataset: opt.dataset,
-        on: {
-          click: () => {
-            if (btn.getAttribute("aria-pressed") === "true" && !allowReselect?.()) return;
-            onSelect(opt.value);
-          },
-        },
-      },
-      el("span", { className: "pop-btn-label", text: opt.label }),
-    );
-    buttons.set(opt.value, btn);
-    group.appendChild(btn);
-  }
-
-  const row = el(
-    "div",
-    { className: "drawer-row" },
-    el("span", { className: "drawer-label", text: label }),
-    group,
-  );
-
-  const sync = (activeValue: V) => {
-    for (const [val, btn] of buttons.entries()) {
-      btn.setAttribute("aria-pressed", String(val === activeValue));
-    }
-  };
-
-  return { row, sync };
-}
-
 interface FolderStackEntry {
   id: string;
   title: string;
@@ -551,7 +195,7 @@ async function initPopup(): Promise<void> {
 
     let currentSettings: Settings = init.settings;
     let currentBrowserTheme: BrowserThemeColors | null = init.browserTheme ?? null;
-    let customPresets: CustomStylePreset[] = Array.isArray(initialCustomPresets)
+    const initialPresetsList: CustomStylePreset[] = Array.isArray(initialCustomPresets)
       ? initialCustomPresets
       : [];
     let currentBookmark = init.currentPageBookmark;
@@ -565,6 +209,7 @@ async function initPopup(): Promise<void> {
     let bmSyncPulseTimer: number | null = null;
     let foldersCache: FolderSummary[] | null = null;
     let syncBookmarkUi: (() => void) | null = null;
+    let styleDrawerController: StyleDrawerController | null = null;
 
     const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
     const syncAppearance = (settings: Settings) => {
@@ -581,7 +226,6 @@ async function initPopup(): Promise<void> {
     syncAppearance(currentSettings);
     darkMql.addEventListener("change", handleColorSchemeChange);
 
-    const drawerSyncFns: Array<(s: Settings) => void> = [];
     const applySettingPatch = async (patch: Partial<Settings>) => {
       try {
         const prevFolderIconStyle = currentSettings.folderIconStyle;
@@ -589,7 +233,7 @@ async function initPopup(): Promise<void> {
         const updated = await sendBg<Settings>({ type: "UPDATE_SETTINGS", patch });
         currentSettings = updated;
         syncAppearance(currentSettings);
-        for (const fn of drawerSyncFns) fn(currentSettings);
+        styleDrawerController?.syncSettings(currentSettings);
         if (
           activeMode === "bookmarks" &&
           !searchInput.value.trim() &&
@@ -1085,7 +729,7 @@ async function initPopup(): Promise<void> {
             },
           },
         },
-        bookmarkManagerSvg(12),
+        makeBookmarkSvg(12),
         el("span", { className: "pop-btn-label", text: "Bookmark Manager" }),
       );
 
@@ -1135,7 +779,11 @@ async function initPopup(): Promise<void> {
             dataset: { selected: String(isSelected), id: item.id },
           },
           isFolder
-            ? el("span", { className: "row-icon" }, folderSvg(currentSettings.folderIconStyle))
+            ? el(
+                "span",
+                { className: "row-icon" },
+                makeFolderSvg(16, currentSettings.folderIconStyle),
+              )
             : faviconNode(item.faviconData, item.monogram, item.hue),
           el(
             "span",
@@ -1569,7 +1217,7 @@ async function initPopup(): Promise<void> {
               },
             },
           },
-          profileIconSvg(profile.icon, 12),
+          makeProfileIconSvg(profile.icon, 12),
           el("span", { className: "ext-profile-pill-label", text: profile.name }),
         );
         profilesStripEl.appendChild(pill);
@@ -1593,7 +1241,7 @@ async function initPopup(): Promise<void> {
             },
           },
         },
-        gearSvg(12),
+        makeSettingsSvg(12),
         el("span", { className: "pop-btn-label", text: "Manage" }),
       );
       profilesStripEl.appendChild(managePill);
@@ -1707,7 +1355,7 @@ async function initPopup(): Promise<void> {
           el(
             "div",
             { className: "ext-perm-badge", attrs: { "aria-hidden": "true" } },
-            puzzleSvg(20),
+            makePuzzleSvg(20, true),
           ),
           el("h2", { className: "ext-perm-title", text: "Manage Extensions Anywhere" }),
           el("p", {
@@ -1970,7 +1618,7 @@ async function initPopup(): Promise<void> {
                   },
                 },
               },
-              starSvg(isPinned, 14),
+              makeStarSvg(isPinned, 14),
             )
           : null;
 
@@ -1992,7 +1640,7 @@ async function initPopup(): Promise<void> {
                   },
                 },
               },
-              gearSvg(14),
+              makeSettingsSvg(14),
             )
           : null;
 
@@ -2333,417 +1981,6 @@ async function initPopup(): Promise<void> {
       }
     });
 
-    // Quick Appearance Drawer
-    const styleDrawer = el("section", {
-      id: "hb-pop-style-drawer",
-      className: "card drawer",
-      attrs: { "aria-label": "Quick appearance settings" },
-    });
-    const drawerCollapse = el(
-      "div",
-      {
-        className: "collapse-shell",
-        dataset: { open: "false" },
-      },
-      el("div", { className: "collapse-inner" }, styleDrawer),
-    );
-    drawerCollapse.inert = true;
-    let styleDrawerOpen = false;
-
-    const themeDot = el("span", {
-      className: "drawer-theme-dot",
-      attrs: { "aria-hidden": "true" },
-    });
-    const themeStripLabel = el("span", { className: "drawer-theme-label" });
-
-    const themeResetBtn = el(
-      "button",
-      {
-        className: "drawer-theme-reset",
-        type: "button",
-        title: "Return bar surface to automatic Light / Dark theme",
-        attrs: { "aria-label": "Reset theme match to Auto" },
-      },
-      el("span", { className: "pop-btn-label", text: "Auto" }),
-    );
-    const themeStripActions = el("div", { className: "drawer-theme-actions" }, themeResetBtn);
-    const themeStrip = el(
-      "div",
-      { className: "drawer-theme-strip" },
-      el("div", { className: "drawer-theme-info" }, themeDot, themeStripLabel),
-      themeStripActions,
-    );
-
-    const syncThemeStrip = (s: Settings) => {
-      if (s.themeSurfaceMode === "auto") {
-        themeStrip.hidden = true;
-        return;
-      }
-      themeStrip.hidden = false;
-      let hex: string;
-      let labelText: string;
-      let titleText: string;
-
-      if (s.themeSurfaceMode === "preset") {
-        const preset = BROWSER_THEME_PRESET_MAP.get(s.themePresetId);
-        hex = preset ? preset.barHex : sanitizeAccentHex(s.customBarHex, "#d2d6dc");
-        const isLegacy = isLegacyThemePresetId(s.themePresetId) || Boolean(preset?.isLegacy);
-
-        if (preset) {
-          const displayName =
-            isLegacy && !preset.name.includes("(Legacy)") ? `${preset.name} (Legacy)` : preset.name;
-          labelText = `Theme: ${displayName}`;
-          titleText = `${displayName} — ${preset.tagline}`;
-        } else {
-          labelText = isLegacy ? "Theme: Preset (Legacy)" : "Theme: Preset";
-          titleText = labelText;
-        }
-
-        if (
-          preset &&
-          (Boolean(preset.metalFinishId) || preset.surfaceTexture === "brushed-metal")
-        ) {
-          themeDot.dataset.metallic = preset.isDark ? "dark" : "light";
-        } else {
-          delete themeDot.dataset.metallic;
-        }
-      } else {
-        hex = sanitizeAccentHex(s.customBarHex, "#d2d6dc");
-        labelText = `Theme: Custom ${hex}`;
-        titleText = labelText;
-        delete themeDot.dataset.metallic;
-      }
-
-      themeDot.style.setProperty("--dot-bg", hex);
-      themeStripLabel.textContent = labelText;
-      themeStripLabel.title = titleText;
-    };
-    syncThemeStrip(currentSettings);
-    drawerSyncFns.push(syncThemeStrip);
-
-    const themeRow = buildSegmentedRow<ThemeMode>(
-      "Theme",
-      [
-        { value: "auto", label: "Auto" },
-        { value: "light", label: "Light" },
-        { value: "dark", label: "Dark" },
-      ],
-      currentSettings.themeMode,
-      (value) => void applySettingPatch({ themeSurfaceMode: "auto", themeMode: value }),
-      () => currentSettings.themeSurfaceMode !== "auto",
-    );
-    const syncThemeRow = (s: Settings) => {
-      themeRow.sync(s.themeMode);
-      const isThemeMatched = s.themeSurfaceMode !== "auto";
-      themeRow.row.dataset.dimmed = String(isThemeMatched);
-      if (isThemeMatched) {
-        themeRow.row.title = "Theme match is active — click any option to switch back";
-      } else {
-        themeRow.row.removeAttribute("title");
-      }
-    };
-    syncThemeRow(currentSettings);
-    drawerSyncFns.push(syncThemeRow);
-
-    themeResetBtn.addEventListener("click", async () => {
-      const hadFocus = document.activeElement === themeResetBtn;
-      await applySettingPatch({ themeSurfaceMode: "auto" });
-      if (hadFocus) {
-        themeRow.row.querySelector<HTMLButtonElement>('.seg-btn[aria-pressed="true"]')?.focus();
-      }
-    });
-
-    const quickThemeButtons = new Map<BrowserThemePresetId, HTMLButtonElement>();
-    const quickThemesStrip = el("div", {
-      id: "hb-pop-quick-themes",
-      className: "pop-quick-themes",
-      attrs: { role: "group", "aria-label": "Quick themes" },
-    });
-
-    for (const entry of POPUP_QUICK_THEMES) {
-      const preset = BROWSER_THEME_PRESET_MAP.get(entry.id);
-      if (!preset) continue;
-      const isActive = isQuickThemeActive(currentSettings, entry.id);
-      const isMetallic = Boolean(preset.metalFinishId);
-      const metallicTone = preset.isDark ? "dark" : "light";
-      const chipDot = el("span", {
-        className: "pop-theme-chip-dot",
-        attrs: { "aria-hidden": "true" },
-        dataset: isMetallic ? { metallic: metallicTone } : undefined,
-      });
-      chipDot.style.setProperty("--chip-bg", preset.barHex);
-      chipDot.style.setProperty(
-        "--chip-border",
-        preset.isDark ? "rgba(255, 255, 255, 0.36)" : "rgba(21, 24, 30, 0.3)",
-      );
-      const chipDataset: Record<string, string> = { popThemeId: preset.id };
-      if (isMetallic) {
-        chipDataset.metallic = metallicTone;
-      }
-      if (preset.juryRank !== undefined) {
-        chipDataset.juryRank = String(preset.juryRank);
-      }
-      const chipTitle =
-        preset.juryRank !== undefined
-          ? `Top 5 Jury #${preset.juryRank} — ${preset.name}: ${preset.tagline}`
-          : preset.nonMetalJuryRank !== undefined
-            ? `Top 5 Studio #${preset.nonMetalJuryRank} — ${preset.name}: ${preset.tagline}`
-            : `${preset.name} — ${preset.tagline}`;
-      const chip = el(
-        "button",
-        {
-          className: "pop-theme-chip",
-          type: "button",
-          title: chipTitle,
-          attrs: { "aria-pressed": String(isActive) },
-          dataset: chipDataset,
-          on: {
-            click: () => {
-              void applySettingPatch({
-                themeSurfaceMode: "preset",
-                themePresetId: preset.id,
-                surfaceTexture: preset.surfaceTexture,
-                accentPreset: preset.suggestedAccent,
-              });
-            },
-          },
-        },
-        chipDot,
-        el("span", { className: "pop-theme-chip-label", text: entry.shortLabel }),
-      );
-      quickThemeButtons.set(preset.id, chip);
-      quickThemesStrip.appendChild(chip);
-    }
-
-    type PopupEffectsMode = "animated" | "static" | "off";
-
-    const resolvePopupEffectsMode = (s: Settings): PopupEffectsMode => {
-      if (!s.themeEffectsEnabled) return "off";
-      if (s.motionStyle === "off") return "static";
-      return s.themeEffectsAnimated ? "animated" : "static";
-    };
-
-    const effectsCountLabel = el("span", { className: "pop-fx-count-label" });
-    const effectsCountBadge = el(
-      "span",
-      {
-        className: "pop-fx-count",
-        attrs: { "aria-live": "polite" },
-      },
-      effectsCountLabel,
-    );
-
-    const effectsModeButtons = new Map<PopupEffectsMode, HTMLButtonElement>();
-    const effectsModeSpecs: ReadonlyArray<{
-      mode: PopupEffectsMode;
-      label: string;
-      patch: Partial<Settings>;
-    }> = [
-      {
-        mode: "animated",
-        label: "Animated",
-        patch: { themeEffectsEnabled: true, themeEffectsAnimated: true },
-      },
-      {
-        mode: "static",
-        label: "Static",
-        patch: { themeEffectsEnabled: true, themeEffectsAnimated: false },
-      },
-      {
-        mode: "off",
-        label: "Off",
-        patch: { themeEffectsEnabled: false },
-      },
-    ];
-
-    const effectsModeGroup = el("div", {
-      id: "hb-pop-effects-mode",
-      className: "seg-group pop-fx-group",
-      attrs: { role: "group", "aria-label": "Theme effects mode" },
-    });
-
-    for (const spec of effectsModeSpecs) {
-      const btn = el(
-        "button",
-        {
-          className: "seg-btn pop-fx-btn",
-          type: "button",
-          attrs: { "aria-pressed": String(resolvePopupEffectsMode(currentSettings) === spec.mode) },
-          dataset: { popFxMode: spec.mode },
-          on: {
-            click: () => {
-              if (btn.disabled || btn.getAttribute("aria-pressed") === "true") return;
-              void applySettingPatch(spec.patch);
-            },
-          },
-        },
-        el("span", { className: "pop-btn-label", text: spec.label }),
-      );
-      effectsModeButtons.set(spec.mode, btn);
-      effectsModeGroup.appendChild(btn);
-    }
-
-    const effectsRow = el(
-      "div",
-      { className: "drawer-row drawer-effects-row" },
-      el(
-        "div",
-        { className: "drawer-effects-meta" },
-        el("span", { className: "drawer-effects-label", text: "Theme Effects" }),
-        effectsCountBadge,
-      ),
-      effectsModeGroup,
-    );
-
-    const syncEffectsRow = (s: Settings) => {
-      const activeFxMode = resolvePopupEffectsMode(s);
-      const isMotionOff = s.motionStyle === "off";
-      for (const [mode, btn] of effectsModeButtons.entries()) {
-        btn.setAttribute("aria-pressed", String(mode === activeFxMode));
-        if (mode === "animated") {
-          btn.disabled = isMotionOff;
-          if (isMotionOff) {
-            btn.title = "Global Motion Style is Off — effects render in Static mode";
-          } else {
-            btn.removeAttribute("title");
-          }
-        }
-      }
-      const isPreset = s.themeSurfaceMode === "preset";
-      const isHighContrast = s.visualStyle === "high-contrast";
-      const activeCount = resolveActiveThemeEffectIds(s).length;
-
-      effectsCountBadge.hidden = !isPreset;
-      if (isPreset) {
-        effectsCountLabel.textContent = `${activeCount}/${MAX_EFFECTS_PER_THEME}`;
-        effectsCountBadge.dataset.active = String(activeCount > 0);
-        effectsCountBadge.title = `${activeCount} of ${MAX_EFFECTS_PER_THEME} theme effects active`;
-      } else {
-        effectsCountLabel.textContent = "";
-        effectsCountBadge.dataset.active = "false";
-        effectsCountBadge.removeAttribute("title");
-      }
-
-      const isDimmed = !isPreset || isHighContrast;
-      effectsRow.dataset.dimmed = String(isDimmed);
-      if (!isPreset) {
-        effectsRow.title = "Select a preset theme above to activate Theme Effects";
-      } else if (isHighContrast) {
-        effectsRow.title = "Theme effects are paused in Contrast style";
-      } else {
-        effectsRow.removeAttribute("title");
-      }
-    };
-    syncEffectsRow(currentSettings);
-    drawerSyncFns.push(syncEffectsRow);
-
-    const quickThemesSection = el(
-      "div",
-      { className: "drawer-themes" },
-      el(
-        "div",
-        { className: "drawer-themes-head" },
-        el("span", { className: "drawer-themes-label", text: "Quick Themes" }),
-        el("span", { className: "drawer-themes-meta", text: "Curated · 16" }),
-      ),
-      quickThemesStrip,
-      effectsRow,
-    );
-
-    const syncQuickThemes = (s: Settings) => {
-      for (const [presetId, btn] of quickThemeButtons.entries()) {
-        btn.setAttribute("aria-pressed", String(isQuickThemeActive(s, presetId)));
-      }
-    };
-    syncQuickThemes(currentSettings);
-    drawerSyncFns.push(syncQuickThemes);
-
-    const layoutRow = buildSegmentedRow<BarLayout>(
-      "Layout",
-      [
-        { value: "edge", label: "Edge" },
-        { value: "floating", label: "Floating Pill" },
-      ],
-      currentSettings.barLayout,
-      (value) => void applySettingPatch({ barLayout: value }),
-    );
-    drawerSyncFns.push((s) => layoutRow.sync(s.barLayout));
-
-    const styleRow = buildSegmentedRow<VisualStyle>(
-      "Style",
-      [
-        { value: "native", label: "Native" },
-        { value: "glass", label: "Glass" },
-        { value: "high-contrast", label: "Contrast" },
-      ],
-      currentSettings.visualStyle,
-      (value) => void applySettingPatch({ visualStyle: value }),
-    );
-    drawerSyncFns.push((s) => styleRow.sync(s.visualStyle));
-
-    const materialRow = buildSegmentedRow<SurfaceTexture>(
-      "Material",
-      [
-        { value: "smooth", label: "Smooth" },
-        { value: "brushed-metal", label: "Brushed" },
-        { value: "anodized", label: "Anodized" },
-        { value: "carbon", label: "Carbon" },
-      ],
-      currentSettings.surfaceTexture,
-      (value) => void applySettingPatch({ surfaceTexture: value }),
-    );
-    const syncMaterialRow = (s: Settings) => {
-      materialRow.sync(s.surfaceTexture);
-      const isHighContrast = s.visualStyle === "high-contrast";
-      materialRow.row.dataset.dimmed = String(isHighContrast);
-      if (isHighContrast) {
-        materialRow.row.title = "Surface material is paused in Contrast style";
-      } else {
-        materialRow.row.removeAttribute("title");
-      }
-    };
-    syncMaterialRow(currentSettings);
-    drawerSyncFns.push(syncMaterialRow);
-
-    const shadowRow = buildSegmentedRow<ShadowPreset>(
-      "Shadow",
-      [
-        { value: "none", label: "None" },
-        { value: "subtle", label: "Subtle" },
-        { value: "elevated", label: "Elevated" },
-        { value: "floating", label: "Floating" },
-      ],
-      currentSettings.shadowPreset,
-      (value) => void applySettingPatch({ shadowPreset: value }),
-    );
-    drawerSyncFns.push((s) => shadowRow.sync(s.shadowPreset));
-
-    const depthRow = buildSegmentedRow<Depth3DMode>(
-      "Depth",
-      [
-        { value: "flat", label: "Flat" },
-        { value: "subtle", label: "Subtle" },
-        { value: "sculpted", label: "Sculpted" },
-      ],
-      currentSettings.depth3d,
-      (value) => void applySettingPatch({ depth3d: value }),
-    );
-    drawerSyncFns.push((s) => depthRow.sync(s.depth3d));
-
-    const folderStyleRow = buildSegmentedRow<FolderIconStyle>(
-      "Folders",
-      [
-        { value: "chrome", label: "Chrome", dataset: { popFolderStyle: "chrome" } },
-        { value: "filled", label: "Filled", dataset: { popFolderStyle: "filled" } },
-        { value: "minimal", label: "Minimal", dataset: { popFolderStyle: "minimal" } },
-      ],
-      currentSettings.folderIconStyle,
-      (value) => void applySettingPatch({ folderIconStyle: value }),
-      undefined,
-      "Folder Style",
-    );
-    drawerSyncFns.push((s) => folderStyleRow.sync(s.folderIconStyle));
-
     const openOptions = async () => {
       try {
         await chrome.runtime.openOptionsPage();
@@ -2762,131 +1999,7 @@ async function initPopup(): Promise<void> {
       }
     };
 
-    const savedLooksSection = el("div", {
-      id: "hb-pop-saved-looks",
-      className: "drawer-looks",
-      attrs: { "aria-label": "Saved looks" },
-    });
-
-    const renderSavedLooks = () => {
-      const activeEl = document.activeElement;
-      const focusedLookId =
-        activeEl instanceof HTMLButtonElement && activeEl.classList.contains("pop-look-chip")
-          ? activeEl.dataset.popLookId
-          : undefined;
-
-      clearNode(savedLooksSection);
-
-      const head = el(
-        "div",
-        { className: "drawer-looks-head" },
-        el("span", { className: "drawer-looks-label", text: "Saved Looks" }),
-        customPresets.length > 0
-          ? el(
-              "button",
-              {
-                className: "drawer-looks-manage",
-                type: "button",
-                title: "Manage saved looks in Settings",
-                on: { click: () => void openOptionsSection("#appearance") },
-              },
-              el("span", { className: "pop-btn-label", text: "Settings →" }),
-            )
-          : null,
-      );
-      savedLooksSection.appendChild(head);
-
-      if (customPresets.length === 0) {
-        savedLooksSection.appendChild(
-          el(
-            "div",
-            { className: "pop-looks-empty" },
-            el("span", { className: "pop-looks-hint", text: "No saved looks yet." }),
-            el(
-              "button",
-              {
-                className: "pop-looks-studio-btn",
-                type: "button",
-                on: { click: () => void openOptionsSection("#appearance") },
-              },
-              el("span", { className: "pop-btn-label", text: "Create in Settings →" }),
-            ),
-          ),
-        );
-        return;
-      }
-
-      const grid = el("div", {
-        className: "pop-looks-grid",
-        attrs: { role: "group", "aria-label": "Saved looks" },
-      });
-
-      for (const preset of customPresets) {
-        const isActive = matchesCustomPreset(currentSettings, preset);
-        const swatchHex = resolveLookSwatchHex(preset);
-        let swatchDot: HTMLElement | null = null;
-        if (swatchHex) {
-          swatchDot = el("span", {
-            className: "pop-look-chip-dot",
-            attrs: { "aria-hidden": "true" },
-          });
-          swatchDot.style.setProperty("--look-dot", swatchHex);
-        }
-        const chip = el(
-          "button",
-          {
-            className: "pop-look-chip",
-            type: "button",
-            title: `Apply saved look "${preset.name}"`,
-            attrs: { "aria-pressed": String(isActive) },
-            dataset: { popLookId: preset.id },
-            on: {
-              click: () => {
-                void applySettingPatch(preset.patch);
-              },
-            },
-          },
-          swatchDot,
-          el("span", { className: "pop-look-chip-label", text: preset.name }),
-        );
-        grid.appendChild(chip);
-      }
-
-      savedLooksSection.appendChild(grid);
-
-      if (focusedLookId) {
-        const nextChip = savedLooksSection.querySelector<HTMLButtonElement>(
-          `.pop-look-chip[data-pop-look-id="${CSS.escape(focusedLookId)}"]`,
-        );
-        nextChip?.focus();
-      }
-    };
-
-    renderSavedLooks();
-    drawerSyncFns.push(() => renderSavedLooks());
-
-    styleDrawer.appendChild(themeStrip);
-    styleDrawer.appendChild(themeRow.row);
-    styleDrawer.appendChild(quickThemesSection);
-    styleDrawer.appendChild(layoutRow.row);
-    styleDrawer.appendChild(styleRow.row);
-    styleDrawer.appendChild(materialRow.row);
-    styleDrawer.appendChild(shadowRow.row);
-    styleDrawer.appendChild(depthRow.row);
-    styleDrawer.appendChild(folderStyleRow.row);
-    styleDrawer.appendChild(savedLooksSection);
-    styleDrawer.appendChild(
-      el(
-        "button",
-        {
-          className: "drawer-footer-btn",
-          type: "button",
-          on: { click: () => void openOptionsSection("#appearance") },
-        },
-        el("span", { className: "pop-btn-label", text: "Theme matcher, sizing & live preview →" }),
-      ),
-    );
-
+    // Quick Appearance Drawer (modularized in ./style-drawer.ts)
     const styleToggleBtn = el(
       "button",
       {
@@ -2899,29 +2012,28 @@ async function initPopup(): Promise<void> {
         },
         on: {
           click: () => {
-            setStyleDrawerOpen(!styleDrawerOpen);
+            styleDrawer.setOpen(!styleDrawer.isOpen());
           },
         },
       },
-      slidersSvg(),
+      makeSlidersSvg(),
       el("span", { className: "pop-btn-label", text: "Style" }),
     );
 
-    const setStyleDrawerOpen = (open: boolean) => {
-      styleDrawerOpen = open;
-      drawerCollapse.inert = !open;
-      drawerCollapse.dataset.open = String(open);
-      styleToggleBtn.setAttribute("aria-expanded", String(open));
-    };
-
-    styleDrawer.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        setStyleDrawerOpen(false);
+    const styleDrawer = createStyleDrawer({
+      initialSettings: currentSettings,
+      initialCustomPresets: initialPresetsList,
+      onPatchSettings: applySettingPatch,
+      onOpenOptionsSection: openOptionsSection,
+      onOpenChange: (open) => {
+        styleToggleBtn.setAttribute("aria-expanded", String(open));
+      },
+      onRequestClose: () => {
         styleToggleBtn.focus();
-      }
+      },
     });
+    styleDrawerController = styleDrawer;
+    const drawerCollapse = styleDrawer.collapseEl;
 
     const header = el(
       "header",
@@ -2929,7 +2041,7 @@ async function initPopup(): Promise<void> {
       el(
         "div",
         { className: "brand" },
-        brandSvg(),
+        makeBrandSvg(),
         el("span", { className: "pop-btn-label", text: "Hover Bar" }),
         el(
           "span",
@@ -3003,7 +2115,7 @@ async function initPopup(): Promise<void> {
           type: "button",
           attrs: { "aria-pressed": String(isPinned) },
         },
-        pinSvg(),
+        makePinOutlineSvg(),
         pinLabelEl,
       );
 
@@ -3391,7 +2503,7 @@ async function initPopup(): Promise<void> {
       pageSection = el(
         "div",
         { className: "card info-banner", attrs: { role: "status" } },
-        infoSvg(),
+        makeInfoSvg(),
         el(
           "span",
           undefined,
@@ -3409,7 +2521,7 @@ async function initPopup(): Promise<void> {
     const browserCard = el(
       "main",
       { className: "card browser-card" },
-      el("div", { className: "search-box" }, searchSvg(), searchInput),
+      el("div", { className: "search-box" }, makeSearchSvg(14, "search-icon"), searchInput),
       modeBar,
       tabPanelEl,
     );
@@ -3483,7 +2595,7 @@ async function initPopup(): Promise<void> {
         const prevFolderIconStyle = currentSettings.folderIconStyle;
         currentSettings = sanitizeSettings(ev.settings);
         syncAppearance(currentSettings);
-        for (const fn of drawerSyncFns) fn(currentSettings);
+        styleDrawerController?.syncSettings(currentSettings);
         if (activeMode === "extensions") {
           renderExtensions();
         } else if (prevRootFolderId !== currentSettings.rootFolderId) {
@@ -3496,8 +2608,7 @@ async function initPopup(): Promise<void> {
           renderFolder(true);
         }
       } else if (ev.type === "CUSTOM_PRESETS_UPDATED" && Array.isArray(ev.presets)) {
-        customPresets = ev.presets;
-        renderSavedLooks();
+        styleDrawerController?.syncCustomPresets(ev.presets);
       } else if (ev.type === "BROWSER_THEME_UPDATED") {
         currentBrowserTheme = ev.theme ?? null;
         syncAppearance(currentSettings);

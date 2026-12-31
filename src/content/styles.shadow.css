@@ -2612,6 +2612,22 @@
   min-width: 0;
 }
 
+.hb-action-divider {
+  display: block;
+  width: 1px;
+  height: clamp(12px, calc(var(--hb-action-btn-size) - 12px), 18px);
+  margin: 0 2px;
+  flex-shrink: 0;
+  align-self: center;
+  background: var(--hb-pill-divider, var(--hb-border));
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.hb-action-divider[hidden] {
+  display: none;
+}
+
 .hb-bar:has(.hb-search-wrap:not([hidden])) .hb-items {
   flex: 1 1 0%;
 }
@@ -5018,6 +5034,11 @@ dialog.hb-dialog::backdrop {
   }
   .hb-pinned-ext-strip::before {
     background: CanvasText;
+  }
+  .hb-action-divider {
+    forced-color-adjust: none;
+    background: CanvasText;
+    opacity: 0.45;
   }
   .hb-pinned-ext-dot {
     border-color: GrayText;
