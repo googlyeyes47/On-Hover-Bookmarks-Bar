@@ -1198,6 +1198,7 @@ test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed e
 
     // 3. Real 1-click disable & re-enable toggle via chrome.management.setEnabled()!
     if (!targetRow) throw new Error("Missing targetRow");
+    await page.bringToFront();
     await page.mouse.click(targetRow.switchCx, targetRow.switchCy);
     await page.waitForTimeout(250);
     expect(
