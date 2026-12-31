@@ -1063,6 +1063,7 @@ test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed e
     page.on("pageerror", (err) => pageErrors.push(err.message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(`${server.baseUrl}/strict-csp`, { waitUntil: "networkidle" });
+    await page.bringToFront();
     await page.mouse.move(320, 2);
     await page.waitForTimeout(380);
 

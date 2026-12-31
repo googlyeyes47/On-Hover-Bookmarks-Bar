@@ -312,4 +312,40 @@ describe("v1.7 ExtensionPowerController & sanitizeExtensionPowerState", () => {
     expect(afterCooldown.ok).toBe(true);
     expect(mock.triggeredChords).toEqual(["Alt+Shift+K", "Alt+Shift+K"]);
   });
+
+  it("enforces H-1 setExtensionShortcut permission & installed checks and rejects array payloads in saveExtensionProfile", async () => {
+    const mock = makeMockAdapter(makeFixtures());
+    const settings: Settings = { ...DEFAULT_SETTINGS };
+    const ctrl = new ExtensionPowerController({
+      adapter: mock.adapter,
+      getSelfId: () => SELF_ID,
+      getSettings: async () => settings,
+      onStateChanged: vi.fn(),
+    });
+
+    // Rejects shortcut assignment AND clearing when management permission is not granted
+    mock.setMgmtGranted(false);
+    await expect(ctrl.setExtensionShortcut(ALPHA_ID, "Alt+Shift+K")).rejects.toThrow(
+      /management permission/i,
+    );
+    await expect(ctrl.setExtensionShortcut(ALPHA_ID, null)).rejects.toThrow(
+      /management permission/i,
+    );
+
+    // Restoring permission still rejects non-empty chord assignment for an uninstalled extension ID
+    mock.setMgmtGranted(true);
+    const UNINSTALLED_ID = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    await expect(ctrl.setExtensionShortcut(UNINSTALLED_ID, "Alt+Shift+K")).rejects.toThrow(
+      /extension not found/i,
+    );
+    // Clearing a stale entry for an uninstalled ID remains allowed
+    const cleared = await ctrl.setExtensionShortcut(UNINSTALLED_ID, null);
+    expect(cleared.ok).toBe(true);
+    expect(cleared.chord).toBeNull();
+
+    // saveExtensionProfile rejects array inputs rather than coercing them as objects
+    await expect(
+      ctrl.saveExtensionProfile([] as unknown as Parameters<typeof ctrl.saveExtensionProfile>[0]),
+    ).rejects.toThrow(/invalid extension profile payload/i);
+  });
 });

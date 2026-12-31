@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -23,6 +23,7 @@ import {
   SIZE_PRESETS,
   sanitizeAccentHex,
   sanitizeSettings,
+  stripControlChars,
 } from "../../src/shared/defaults";
 import {
   ACCENT_PRESET_OPTIONS,
@@ -779,5 +780,68 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       expect(t.pinIdle).toMatch(/^#[0-9a-f]{6}$/);
       expect(t.pinActive).toMatch(/^#[0-9a-f]{6}$/);
     }
+  });
+
+  it("enforces M-2 ReDoS guard, M-8 BiDi/C1 stripping, and L-2 bookmark root '0' rejection", () => {
+    // M-2 ReDoS guard: 200k dots + trailing char must fail closed in linear time (< 50 ms)
+    const start = performance.now();
+    const evilHost = `${".".repeat(200_000)}a`;
+    expect(normalizeHostnameInput(evilHost)).toBe("");
+    const elapsedMs = performance.now() - start;
+    expect(elapsedMs).toBeLessThan(50);
+    expect(normalizeHostnameInput("example.com...")).toBe("example.com");
+
+    // M-8 BiDi/C1 stripping: removes U+202E (RLO), U+0085 (NEL/C1), and U+2066 (LRI)
+    expect(stripControlChars("Pay\u202Egpj.exe\u0085\u2066")).toBe("Paygpj.exe");
+
+    // L-2 Root "0" rejection: never retains browser bookmark root "0" in rootFolderId or workspaceFolderIds
+    const rootClean = sanitizeSettings({
+      rootFolderId: "0",
+      workspaceFolderIds: ["0", "1"],
+    });
+    expect(rootClean.rootFolderId).not.toBe("0");
+    expect(rootClean.rootFolderId).toBe(DEFAULT_SETTINGS.rootFolderId);
+    expect(rootClean.workspaceFolderIds).not.toContain("0");
+    expect(rootClean.workspaceFolderIds).toEqual(["1"]);
+
+    const paddedRootClean = sanitizeSettings({
+      rootFolderId: " 0 ",
+      workspaceFolderIds: [" 0 ", "2"],
+    });
+    expect(paddedRootClean.rootFolderId).not.toBe("0");
+    expect(paddedRootClean.workspaceFolderIds).toEqual(["2"]);
+  });
+
+  it("enforces static security and cross-platform PC installer invariants", () => {
+    // Offscreen message listener verifies non-tab sender & extension origin
+    const offscreenSrc = readFileSync(resolve(process.cwd(), "src/offscreen/offscreen.ts"), "utf8");
+    expect(offscreenSrc).toContain("sender.tab !== undefined");
+    expect(offscreenSrc).toContain('chrome.runtime.getURL("")');
+
+    // Content bar UI never invokes execCommand( and never dispatches SET_EXTENSION_SHORTCUT
+    const barUiSrc = readFileSync(resolve(process.cwd(), "src/content/bar-ui.ts"), "utf8");
+    const barUiCodeOnly = barUiSrc
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*\/\//.test(line))
+      .join("\n");
+    expect(barUiCodeOnly).not.toContain("execCommand(");
+    expect(barUiSrc).not.toContain("SET_EXTENSION_SHORTCUT");
+
+    // Bash bridge installer is macOS Bash 3.2 safe (no mapfile) and reads version dynamically (no hardcoded 1.7.0)
+    const installSh = readFileSync(resolve(process.cwd(), "scripts/install-bridge.sh"), "utf8");
+    expect(installSh).not.toMatch(/\bmapfile\b/);
+    expect(installSh).not.toContain("1.7.0");
+
+    // PowerShell bridge installer anchors ExtensionId with \A[a-p]{32}\z and has zero hardcoded 1.7.0
+    const installPs1 = readFileSync(resolve(process.cwd(), "scripts/install-bridge.ps1"), "utf8");
+    expect(installPs1).toContain("\\A[a-p]{32}\\z");
+    expect(installPs1).not.toContain("1.7.0");
+
+    // .gitattributes exists and enforces LF line endings for shell scripts
+    const gitattributesPath = resolve(process.cwd(), ".gitattributes");
+    expect(existsSync(gitattributesPath)).toBe(true);
+    const gitattributes = readFileSync(gitattributesPath, "utf8");
+    expect(gitattributes).toMatch(/^\*\.sh\s+.*\beol=lf\b/m);
   });
 });
