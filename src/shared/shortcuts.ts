@@ -175,7 +175,7 @@ const RESERVED_BROWSER_EXACT = new Set<string>([
 function isDangerousOsChord(chord: ParsedShortcutChord): boolean {
   const { ctrl: c, alt: a, shift: s, meta: m, key: k } = chord;
   if (k === "F4" && (a || c)) return true;
-  if (k === "Q" && (c || m) && !a) return true;
+  if (k === "Q" && (m || (c && !a))) return true;
   if (c && a && k === "Delete") return true;
   if (c && a && /^F(1[0-2]|[1-9])$/.test(k)) return true;
   if (c && a && !m && (k === "L" || k === "T")) return true;
@@ -188,7 +188,7 @@ function isDangerousOsChord(chord: ParsedShortcutChord): boolean {
 /** Matches `crates/hoverbar-bridge/src/chord.rs::is_blocked_chord` browser-level rules 1:1. */
 function isDangerousBrowserChord(chord: ParsedShortcutChord): boolean {
   const { ctrl: c, alt: a, shift: s, meta: m, key: k } = chord;
-  if (k === "W" && (c || m) && !a) return true;
+  if (k === "W" && (m || (c && !a))) return true;
   if (m && !c && !a && !s && (k === "Left" || k === "Right")) return true;
   if (m && a && !c && !s && (k === "I" || k === "J" || k === "C")) return true;
   if (a && !c && !s && !m && (k === "D" || k === "Left" || k === "Right" || k === "Home")) {

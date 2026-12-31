@@ -2349,8 +2349,10 @@ export function renderMetalBarToCanvas(
 
   const rawDpr = opts.dpr ?? 1;
   const clampedDpr = Math.max(1, Math.min(2, Number.isFinite(rawDpr) ? rawDpr : 1));
-  const pw = Math.max(16, Math.min(2400, Math.round(opts.widthCss * clampedDpr)));
-  const ph = Math.max(16, Math.min(128, Math.round(opts.heightCss * clampedDpr)));
+  const safeW = Number.isFinite(opts.widthCss) ? opts.widthCss : 360;
+  const safeH = Number.isFinite(opts.heightCss) ? opts.heightCss : 34;
+  const pw = Math.max(16, Math.min(2400, Math.round(safeW * clampedDpr)));
+  const ph = Math.max(16, Math.min(128, Math.round(safeH * clampedDpr)));
 
   const rawAlpha = opts.glassAlpha;
   const clampedAlpha =
@@ -2430,8 +2432,10 @@ export function renderMetalSwatchToCanvas(
 
   const rawDpr = dpr ?? 1;
   const clampedDpr = Math.max(1, Math.min(2, Number.isFinite(rawDpr) ? rawDpr : 1));
-  const pw = Math.max(32, Math.min(480, Math.round(widthCss * clampedDpr)));
-  const ph = Math.max(24, Math.min(140, Math.round(heightCss * clampedDpr)));
+  const safeW = Number.isFinite(widthCss) ? widthCss : 200;
+  const safeH = Number.isFinite(heightCss) ? heightCss : 52;
+  const pw = Math.max(32, Math.min(480, Math.round(safeW * clampedDpr)));
+  const ph = Math.max(24, Math.min(140, Math.round(safeH * clampedDpr)));
   const sig = `swatch|${finishId}|${pw}x${ph}`;
 
   if (

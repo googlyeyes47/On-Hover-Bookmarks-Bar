@@ -2359,23 +2359,23 @@ export function createExtensionsStudioPanel(
     {
       id: "macos",
       label: "macOS",
-      installCmd: `./scripts/install-bridge.sh --extension-id ${extensionId}`,
+      installCmd: `./scripts/install-bridge.sh --build --extension-id ${extensionId}`,
       uninstallCmd: "./scripts/install-bridge.sh --uninstall",
-      note: "Allow hoverbar-bridge in System Settings › Privacy & Security › Accessibility if macOS prompts on first launch.",
+      note: "Pass --build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary. Allow hoverbar-bridge in System Settings › Privacy & Security › Accessibility if macOS prompts on first launch.",
     },
     {
       id: "linux",
       label: "Linux",
-      installCmd: `./scripts/install-bridge.sh --extension-id ${extensionId}`,
+      installCmd: `./scripts/install-bridge.sh --build --extension-id ${extensionId}`,
       uninstallCmd: "./scripts/install-bridge.sh --uninstall",
-      note: "Works on X11 and XWayland sessions. Pure Wayland compositors block synthetic keystrokes by design.",
+      note: "Works on X11 sessions (Wayland/XWayland sessions are intentionally blocked for security). Pass --build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary before installing.",
     },
     {
       id: "windows",
       label: "Windows",
-      installCmd: `.\\scripts\\install-bridge.ps1 -ExtensionId ${extensionId}`,
+      installCmd: `.\\scripts\\install-bridge.ps1 -Build -ExtensionId ${extensionId}`,
       uninstallCmd: ".\\scripts\\install-bridge.ps1 -Uninstall",
-      note: "Registers a per-user HKCU Native Messaging Host manifest for Chrome/Edge/Brave (no Administrator elevation needed).",
+      note: "Pass -Build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary. Registers a per-user HKCU Native Messaging Host manifest for Chrome/Edge/Brave (no Administrator elevation needed).",
     },
   ];
 
@@ -2590,7 +2590,7 @@ export function createExtensionsStudioPanel(
         bridgeBanner.dataset.state = "required";
         bridgeHealthPill.dataset.state = "required";
         bridgeHealthLabel.textContent = "Wayland Notice";
-        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} connected on Wayland (synthetic keys require X11/XWayland).${latency}`;
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} connected on Wayland (synthetic keys require X11; Wayland/XWayland sessions are blocked for security).${latency}`;
         extBridgeDot.dataset.status = "warn";
       } else {
         bridgeBanner.dataset.state = "granted";

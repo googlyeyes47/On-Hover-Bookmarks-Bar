@@ -4,8 +4,15 @@ import { fileURLToPath } from "node:url";
 import { build, transformSync } from "esbuild";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const ALLOWED_TARGETS = new Set(["chrome", "firefox"]);
 const targetArg = process.argv.find((a) => a.startsWith("--target=")) ?? "--target=chrome";
-const target = targetArg.split("=")[1] ?? "chrome";
+const target = targetArg.slice("--target=".length);
+if (!ALLOWED_TARGETS.has(target)) {
+  console.error(
+    `[hover-bar] Unsupported build target "${target}". Allowed targets: ${[...ALLOWED_TARGETS].join(", ")}`,
+  );
+  process.exit(1);
+}
 const outDir = resolve(root, "dist", target);
 
 rmSync(outDir, { recursive: true, force: true });

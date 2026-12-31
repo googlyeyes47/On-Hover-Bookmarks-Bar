@@ -133,6 +133,7 @@ function bootstrap(): void {
   window.addEventListener(
     "pointermove",
     (e: PointerEvent) => {
+      if (!e.isTrusted) return;
       ptrScratch.clientY = e.clientY;
       ptrScratch.clientX = e.clientX;
       ptrScratch.viewportWidth = window.innerWidth;
@@ -150,6 +151,7 @@ function bootstrap(): void {
   document.documentElement.addEventListener(
     "mouseout",
     (e: MouseEvent) => {
+      if (!e.isTrusted) return;
       const topExitThreshold = Math.max(settings.triggerZonePx + 4, 12);
       if (e.relatedTarget === null && e.clientY <= topExitThreshold) {
         intent.onViewportExitTop();
@@ -161,6 +163,7 @@ function bootstrap(): void {
   window.addEventListener(
     "dragover",
     (e: DragEvent) => {
+      if (!e.isTrusted) return;
       const types = e.dataTransfer?.types;
       if (types && !types.includes("text/uri-list") && !types.includes("text/x-moz-url")) return;
       intent.onPageLinkDragNearTop(e.clientY);

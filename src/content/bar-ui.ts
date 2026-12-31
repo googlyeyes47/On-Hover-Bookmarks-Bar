@@ -8,6 +8,7 @@ import {
   MAX_OPEN_ALL_TABS,
   resolveClickDisposition,
   sanitizeOptionalHex,
+  stripControlChars,
 } from "../shared/defaults";
 import {
   appendHighlightedText,
@@ -27,13 +28,7 @@ import {
   svgIcon,
 } from "../shared/dom";
 import { isMetalFinishId } from "../shared/metal-renderer";
-import {
-  chordFromKeyboardEvent,
-  detectShortcutPlatform,
-  formatShortcutChord,
-  isSafeExtensionShortcut,
-  parseShortcutChord,
-} from "../shared/shortcuts";
+import { detectShortcutPlatform, formatShortcutChord } from "../shared/shortcuts";
 import {
   clearSurfaceCanvas,
   getSurfaceFinishForSettings,
@@ -689,7 +684,7 @@ export class HoverBarUI {
     this.layer = el("div", { className: "hb-layer", attrs: { popover: "manual" } });
     this.stage = el("div", { className: "hb-zoom-stage" });
 
-    // Bubble-phase firewall (SEC-05): never leak shadow keystrokes/input/drag events to host page JS
+    // Bubble-phase firewall (SEC-05): never leak shadow keystrokes/input/IME/drag events to host page JS
     const stopBubble = (e: Event) => e.stopPropagation();
     for (const evName of [
       "keydown",
@@ -697,6 +692,10 @@ export class HoverBarUI {
       "keypress",
       "input",
       "beforeinput",
+      "compositionstart",
+      "compositionupdate",
+      "compositionend",
+      "textInput",
       "paste",
       "copy",
       "cut",
@@ -2166,7 +2165,7 @@ export class HoverBarUI {
       ? "Edit bookmark for this page (right-click to choose folder)"
       : this.settings.quickBookmarkMode === "choose-folder"
         ? "Bookmark this page (choose folder…)"
-        : `Bookmark this page to "${this.state.activeFolderTitle}" (right-click to choose folder)`;
+        : `Bookmark this page to "${stripControlChars(this.state.activeFolderTitle)}" (right-click to choose folder)`;
     this.quickBookmarkBtn.title = qbLabel;
     this.quickBookmarkBtn.setAttribute("aria-label", qbLabel);
 
@@ -2604,7 +2603,10 @@ export class HoverBarUI {
     if (showWorkspace) {
       clearNode(this.workspaceBtn);
       this.workspaceBtn.appendChild(
-        el("span", { className: "hb-pill-label", text: this.state.activeFolderTitle }),
+        el("span", {
+          className: "hb-pill-label",
+          text: stripControlChars(this.state.activeFolderTitle),
+        }),
       );
       this.workspaceBtn.appendChild(cloneIcon("chevronDown"));
     }
@@ -2817,11 +2819,12 @@ export class HoverBarUI {
       attrs["aria-haspopup"] = "menu";
       attrs["aria-expanded"] = "false";
     }
-    const accessibleTitle = node.title || (node.url ? formatTooltipUrl(node.url, 64) : "Untitled");
+    const safeTitle = stripControlChars(node.title);
+    const accessibleTitle = safeTitle || (node.url ? formatTooltipUrl(node.url, 64) : "Untitled");
     if (showBadge) {
       attrs["aria-label"] =
         `${accessibleTitle} (${directCount} ${directCount === 1 ? "item" : "items"})`;
-    } else if (this.settings.density === "icon-only" || !node.title) {
+    } else if (this.settings.density === "icon-only" || !safeTitle) {
       attrs["aria-label"] = accessibleTitle;
     }
 
@@ -2831,7 +2834,7 @@ export class HoverBarUI {
     }
 
     const labelText =
-      node.title || (!this.settings.showFavicons && !isFolder ? accessibleTitle : "");
+      safeTitle || (!this.settings.showFavicons && !isFolder ? accessibleTitle : "");
 
     return el(
       "button",
@@ -3583,16 +3586,32 @@ export class HoverBarUI {
   }
 
   private decodeBasicHtmlEntities(raw: string): string {
+    const decodeSafeCodePoint = (cp: number): string => {
+      if (
+        !Number.isInteger(cp) ||
+        cp < 0x20 ||
+        cp === 0x7f ||
+        (cp >= 0x80 && cp <= 0x9f) ||
+        (cp >= 0xd800 && cp <= 0xdfff) ||
+        cp === 0x061c ||
+        cp === 0x200e ||
+        cp === 0x200f ||
+        (cp >= 0x202a && cp <= 0x202e) ||
+        (cp >= 0x2066 && cp <= 0x2069) ||
+        cp > 0x10ffff
+      ) {
+        return "";
+      }
+      return String.fromCodePoint(cp);
+    };
     return raw.replace(
       /&(?:#x([0-9a-fA-F]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos|nbsp));/gi,
       (full, hex?: string, dec?: string, named?: string) => {
         if (hex) {
-          const cp = Number.parseInt(hex, 16);
-          return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+          return decodeSafeCodePoint(Number.parseInt(hex, 16));
         }
         if (dec) {
-          const cp = Number.parseInt(dec, 10);
-          return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+          return decodeSafeCodePoint(Number.parseInt(dec, 10));
         }
         switch (named?.toLowerCase()) {
           case "amp":
@@ -3616,13 +3635,15 @@ export class HoverBarUI {
 
   private extractDroppedTitle(dt: DataTransfer | null, fallbackUrl: string): string {
     if (dt) {
-      const html = dt.getData("text/html")?.trim() ?? "";
+      const html = dt.getData("text/html")?.slice(0, 16_384).trim() ?? "";
       if (html) {
         // Pure string extraction (never calls DOMParser — zero Trusted Types CSP violations!)
         const match = /<a\b[^>]*>([\s\S]{1,4096}?)<\/a>/i.exec(html);
         if (match?.[1]) {
           const stripped = match[1].replace(/<[^>]*>/g, " ");
-          const anchorText = this.decodeBasicHtmlEntities(stripped).replace(/\s+/g, " ").trim();
+          const anchorText = stripControlChars(this.decodeBasicHtmlEntities(stripped))
+            .replace(/\s+/g, " ")
+            .trim();
           if (anchorText && !/^https?:\/\//i.test(anchorText)) {
             return anchorText.slice(0, 120);
           }
@@ -3631,20 +3652,24 @@ export class HoverBarUI {
       const mozUrl = dt.getData("text/x-moz-url")?.trim() ?? "";
       if (mozUrl) {
         const lines = mozUrl.split(/\r?\n/);
-        const mozTitle = lines[1]?.replace(/\s+/g, " ").trim() ?? "";
+        const mozTitle = stripControlChars(lines[1] ?? "")
+          .replace(/\s+/g, " ")
+          .trim();
         if (mozTitle && !/^https?:\/\//i.test(mozTitle)) {
           return mozTitle.slice(0, 120);
         }
       }
-      const plain = dt.getData("text/plain")?.replace(/\s+/g, " ").trim() ?? "";
+      const plain = stripControlChars(dt.getData("text/plain") ?? "")
+        .replace(/\s+/g, " ")
+        .trim();
       if (plain && !/^https?:\/\//i.test(plain)) {
         return plain.slice(0, 120);
       }
     }
     try {
-      return new URL(fallbackUrl).hostname.replace(/^www\./, "");
+      return stripControlChars(new URL(fallbackUrl).hostname.replace(/^www\./, ""));
     } catch {
-      return fallbackUrl;
+      return stripControlChars(fallbackUrl);
     }
   }
 
@@ -4371,7 +4396,7 @@ export class HoverBarUI {
         level: level === 0 ? "0" : "sub",
         ...(animate ? {} : { animate: "false" }),
       },
-      attrs: { role: "menu", "aria-label": `${folder.title} folder` },
+      attrs: { role: "menu", "aria-label": `${stripControlChars(folder.title)} folder` },
     });
     if (level > 0) {
       menu.style.setProperty("--hb-sub-level", String(level));
@@ -4815,11 +4840,12 @@ export class HoverBarUI {
       attrs["aria-haspopup"] = "menu";
       attrs["aria-expanded"] = "false";
     }
-    const accessibleTitle = node.title || (node.url ? formatTooltipUrl(node.url, 64) : "Untitled");
+    const safeTitle = stripControlChars(node.title);
+    const accessibleTitle = safeTitle || (node.url ? formatTooltipUrl(node.url, 64) : "Untitled");
     if (showBadge) {
       attrs["aria-label"] =
         `${accessibleTitle} (${directCount} ${directCount === 1 ? "item" : "items"})`;
-    } else if (!node.title) {
+    } else if (!safeTitle) {
       attrs["aria-label"] = accessibleTitle;
     }
 
@@ -4832,7 +4858,7 @@ export class HoverBarUI {
     }
 
     const labelText =
-      node.title || (!this.settings.showFavicons && !isFolder ? accessibleTitle : "");
+      safeTitle || (!this.settings.showFavicons && !isFolder ? accessibleTitle : "");
 
     const row = el(
       "button",
@@ -4977,7 +5003,7 @@ export class HoverBarUI {
         el(
           "span",
           { className: "hb-menu-item-text" },
-          el("span", { text: ws.title }),
+          el("span", { text: stripControlChars(ws.title) }),
           el("span", { className: "hb-menu-item-sub", text: `${ws.childCount} items` }),
         ),
       );
@@ -5077,8 +5103,10 @@ export class HoverBarUI {
         el(
           "span",
           { className: "hb-menu-item-text" },
-          el("span", { text: title }),
-          subtitle ? el("span", { className: "hb-menu-item-sub", text: subtitle }) : null,
+          el("span", { text: stripControlChars(title) }),
+          subtitle
+            ? el("span", { className: "hb-menu-item-sub", text: stripControlChars(subtitle) })
+            : null,
         ),
       );
       row.addEventListener("click", (e) => {
@@ -5122,7 +5150,7 @@ export class HoverBarUI {
       this.openEditDialog({
         mode: "create-bookmark",
         parentId: this.activeFolderId,
-        title: document.title || window.location.hostname || "",
+        title: stripControlChars(document.title).trim() || window.location.hostname || "",
         url: window.location.href,
       });
     });
@@ -5396,11 +5424,12 @@ export class HoverBarUI {
       : inNewWindow
         ? "a new window"
         : "background tabs";
+    const safeFolderTitle = stripControlChars(folder.title);
     this.openConfirmDialog(
       `Open ${capped} tabs?`,
       count > MAX_OPEN_ALL_TABS
-        ? `"${folder.title}" contains ${count} bookmarks. Open the first ${capped} in ${targetDesc}?`
-        : `Are you sure you want to open all ${count} bookmarks from "${folder.title}" in ${targetDesc}?`,
+        ? `"${safeFolderTitle}" contains ${count} bookmarks. Open the first ${capped} in ${targetDesc}?`
+        : `Are you sure you want to open all ${count} bookmarks from "${safeFolderTitle}" in ${targetDesc}?`,
       `Open ${capped} tabs`,
       () => void runOpen(),
     );
@@ -5476,7 +5505,7 @@ export class HoverBarUI {
       el("h2", { className: "hb-dialog-title", id: headingId, text: "Bookmark All Open Tabs" }),
       el("p", {
         className: "hb-dialog-body",
-        text: `Save all open http:// and https:// tabs in this window into a new subfolder inside "${parentTitle}".`,
+        text: `Save all open http:// and https:// tabs in this window into a new subfolder inside "${stripControlChars(parentTitle)}".`,
       }),
       el(
         "div",
@@ -5570,28 +5599,17 @@ export class HoverBarUI {
   }
 
   private async copyTextSafely(text: string, successToast: string): Promise<void> {
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
         await navigator.clipboard.writeText(text);
         this.showToast(successToast);
         return;
+      } catch {
+        // Fail closed: never fall back to document.execCommand("copy"), which dispatches a
+        // host-interceptable composed `copy` event on the page.
       }
-    } catch {
-      // Fallback for non-HTTPS pages or restricted Permissions-Policy
     }
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.setProperty("position", "fixed");
-      ta.style.setProperty("opacity", "0");
-      this.root.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      this.showToast(ok ? successToast : "Clipboard copy blocked on this page");
-    } catch {
-      this.showToast("Clipboard copy blocked on this page");
-    }
+    this.showToast("Clipboard write blocked by page policy");
   }
 
   private async copyUrlSafely(url: string): Promise<void> {
@@ -5760,7 +5778,9 @@ export class HoverBarUI {
 
   private getCurrentPagePrefill(): { title: string; url: string } {
     const safeUrl = isSafeHttpUrl(window.location.href) ? window.location.href : "";
-    const title = safeUrl ? document.title || window.location.hostname || "" : "";
+    const title = safeUrl
+      ? stripControlChars(document.title).trim() || window.location.hostname || ""
+      : "";
     return { title, url: safeUrl };
   }
 
@@ -6714,26 +6734,31 @@ export class HoverBarUI {
         const optionId = `hb-search-opt-${i}`;
 
         const titleSpan = el("span");
-        if (hit.titleMatches && hit.titleMatches.length > 0) {
-          appendHighlightedText(titleSpan, hit.title, hit.titleMatches, "hb-match");
+        const safeTitle = stripControlChars(hit.title);
+        if (safeTitle === hit.title && hit.titleMatches && hit.titleMatches.length > 0) {
+          appendHighlightedText(titleSpan, safeTitle, hit.titleMatches, "hb-match");
         } else {
-          appendQueryHighlightedText(titleSpan, hit.title, query, "hb-match");
+          appendQueryHighlightedText(titleSpan, safeTitle, query, "hb-match");
         }
 
         const subSpan = el("span", { className: "hb-menu-item-sub" });
         if (hit.folderPath) {
-          if (hit.folderMatches && hit.folderMatches.length > 0) {
-            appendHighlightedText(subSpan, hit.folderPath, hit.folderMatches, "hb-match");
+          const safeFolderPath = stripControlChars(hit.folderPath);
+          if (
+            safeFolderPath === hit.folderPath &&
+            hit.folderMatches &&
+            hit.folderMatches.length > 0
+          ) {
+            appendHighlightedText(subSpan, safeFolderPath, hit.folderMatches, "hb-match");
           } else {
-            appendQueryHighlightedText(subSpan, hit.folderPath, query, "hb-match");
+            appendQueryHighlightedText(subSpan, safeFolderPath, query, "hb-match");
           }
           subSpan.appendChild(document.createTextNode(" · "));
         }
-        if (hit.urlMatches && hit.urlMatches.length > 0) {
-          appendHighlightedText(subSpan, hit.url, hit.urlMatches, "hb-match");
-        } else {
-          appendQueryHighlightedText(subSpan, hit.url, query, "hb-match");
-        }
+        const safeUrl = formatTooltipUrl(hit.url);
+        const urlSpan = el("span", { attrs: { dir: "ltr" } });
+        appendQueryHighlightedText(urlSpan, safeUrl, query, "hb-match");
+        subSpan.appendChild(urlSpan);
 
         const rowDataset: Record<string, string> = {
           selected: String(selected),
@@ -6818,7 +6843,8 @@ export class HoverBarUI {
       return;
     }
     try {
-      const title = document.title || window.location.hostname || "Untitled";
+      const title =
+        stripControlChars(document.title).trim() || window.location.hostname || "Untitled";
       const wasUnbookmarked = !this.state?.currentPageBookmark;
       await sendBg({
         type: "CREATE_BOOKMARK",
@@ -6975,7 +7001,9 @@ export class HoverBarUI {
     delete this.toastEl.dataset.leaving;
     delete this.toastEl.dataset.paused;
     clearNode(this.toastEl);
-    this.toastEl.appendChild(el("span", { className: "hb-toast-msg", text: message }));
+    this.toastEl.appendChild(
+      el("span", { className: "hb-toast-msg", text: stripControlChars(message) }),
+    );
     if (action) {
       const btn = el(
         "button",
@@ -6983,7 +7011,7 @@ export class HoverBarUI {
           className: "hb-toast-btn",
           type: "button",
         },
-        el("span", { className: "hb-btn-label", text: action.label }),
+        el("span", { className: "hb-btn-label", text: stripControlChars(action.label) }),
       );
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -7153,7 +7181,7 @@ export class HoverBarUI {
       folderSelect = el("select", { id: folderIdField });
       const initialLabel =
         initialParentId === this.activeFolderId && this.state?.activeFolderTitle
-          ? this.state.activeFolderTitle
+          ? stripControlChars(this.state.activeFolderTitle)
           : "Loading folders…";
       folderSelect.appendChild(
         el("option", { text: initialLabel, attrs: { value: initialParentId } }),
@@ -7171,7 +7199,10 @@ export class HoverBarUI {
           clearNode(targetSelect);
           for (const folder of folders) {
             targetSelect.appendChild(
-              el("option", { text: folder.path || folder.title, attrs: { value: folder.id } }),
+              el("option", {
+                text: stripControlChars(folder.path || folder.title),
+                attrs: { value: folder.id },
+              }),
             );
           }
           if (prevSelection && folders.some((f) => f.id === prevSelection)) {
@@ -7379,7 +7410,7 @@ export class HoverBarUI {
     const coldDelayMs = Math.max(150, Math.min(800, this.settings.tooltipDelayMs));
 
     if (node.type === "folder") {
-      const title = node.title || "Folder";
+      const title = stripControlChars(node.title) || "Folder";
       if (mode === "title-only") {
         return { kind: "folder", title, preferredPlacement, coldDelayMs };
       }
@@ -7404,7 +7435,7 @@ export class HoverBarUI {
     }
 
     const cleanUrl = node.url ? formatTooltipUrl(node.url) : "";
-    const title = node.title || cleanUrl || "Untitled";
+    const title = stripControlChars(node.title) || cleanUrl || "Untitled";
     if (mode === "title-only") {
       return { kind: "bookmark", title, preferredPlacement, coldDelayMs };
     }
@@ -7500,7 +7531,7 @@ export class HoverBarUI {
 
     this.tooltipEl.dataset.kind = spec.kind;
     this.tooltipEl.classList.toggle("hb-ext-tooltip", spec.kind === "extension");
-    this.tooltipTitleEl.textContent = spec.title;
+    this.tooltipTitleEl.textContent = stripControlChars(spec.title);
     if (spec.kbd) {
       this.tooltipKbdLabelEl.textContent = spec.kbd;
       this.tooltipKbdEl.hidden = false;
@@ -7509,10 +7540,16 @@ export class HoverBarUI {
       this.tooltipKbdEl.hidden = true;
     }
     if (spec.sub) {
-      this.tooltipSubEl.textContent = spec.sub;
+      this.tooltipSubEl.textContent = stripControlChars(spec.sub);
+      if (spec.kind === "bookmark") {
+        this.tooltipSubEl.setAttribute("dir", "ltr");
+      } else {
+        this.tooltipSubEl.removeAttribute("dir");
+      }
       this.tooltipSubEl.hidden = false;
     } else {
       this.tooltipSubEl.textContent = "";
+      this.tooltipSubEl.removeAttribute("dir");
       this.tooltipSubEl.hidden = true;
     }
 
@@ -8924,294 +8961,6 @@ export class HoverBarUI {
     }
   }
 
-  private openShortcutRecorderDialog(
-    ext: InstalledExtensionInfo,
-    returnFocusEl?: HTMLElement | null,
-  ): void {
-    if (ext.isSelf) return;
-    this.prepareDialogFocus(true);
-    if (returnFocusEl && this.isFocusableTarget(returnFocusEl)) {
-      this.prevFocusEl = returnFocusEl;
-    }
-    clearNode(this.dialogEl);
-
-    const headingId = "hb-shortcut-dialog-heading";
-    this.dialogEl.setAttribute("aria-labelledby", headingId);
-
-    let pendingChord: string | null = ext.shortcut ?? null;
-    let isValid = true;
-    let conflictExt: InstalledExtensionInfo | null = null;
-
-    const recorderBox = el("div", {
-      className: "hb-shortcut-recorder",
-      attrs: {
-        tabindex: "0",
-        role: "group",
-        "aria-label": "Shortcut recorder. Press a key combination, or Backspace to clear.",
-      },
-    });
-    const keysContainer = el("div", { className: "hb-shortcut-keys" });
-    recorderBox.appendChild(keysContainer);
-
-    const warnEl = el("div", {
-      className: "hb-dialog-warn",
-      attrs: { role: "status", hidden: "" },
-    });
-    const errorEl = el("div", {
-      className: "hb-dialog-error",
-      attrs: { role: "alert", hidden: "" },
-    });
-
-    const clearBtn = el(
-      "button",
-      {
-        className: "hb-btn",
-        type: "button",
-      },
-      el("span", { className: "hb-btn-label", text: "Clear" }),
-    );
-    const saveBtnLabel = el("span", { className: "hb-btn-label", text: "Save" });
-    const saveBtn = el(
-      "button",
-      {
-        className: "hb-btn hb-btn-primary",
-        type: "button",
-      },
-      saveBtnLabel,
-    );
-
-    const renderKeyPills = (chord: string | null) => {
-      clearNode(keysContainer);
-      if (!chord) {
-        keysContainer.appendChild(
-          el("span", {
-            className: "hb-shortcut-placeholder",
-            text: "Press keys (e.g. Alt+Shift+K) · Backspace clears",
-          }),
-        );
-        return;
-      }
-      const parsed = parseShortcutChord(chord);
-      if (!parsed) {
-        keysContainer.appendChild(
-          el(
-            "kbd",
-            { className: "hb-kbd hb-kbd-lg" },
-            el("span", { className: "hb-kbd-label", text: chord }),
-          ),
-        );
-        return;
-      }
-      const formattedFull = formatShortcutChord(parsed, { style: "full" });
-      const parts = formattedFull.split("+");
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        if (!part) continue;
-        if (i > 0) {
-          keysContainer.appendChild(
-            el("span", { className: "hb-kbd-plus", text: "+", attrs: { "aria-hidden": "true" } }),
-          );
-        }
-        keysContainer.appendChild(
-          el(
-            "kbd",
-            { className: "hb-kbd hb-kbd-lg" },
-            el("span", { className: "hb-kbd-label", text: part }),
-          ),
-        );
-      }
-    };
-
-    const findConflictOwner = (canonical: string): InstalledExtensionInfo | null => {
-      const map = this.extensionsCache?.extensionShortcuts ?? {};
-      for (const [otherId, otherChord] of Object.entries(map)) {
-        if (otherId !== ext.id && otherChord === canonical) {
-          return (
-            this.extensionsCache?.items.find((item) => item.id === otherId) ?? {
-              ...ext,
-              id: otherId,
-              name: "another extension",
-              shortName: "another extension",
-            }
-          );
-        }
-      }
-      return null;
-    };
-
-    const syncRecorderUI = (errorMessage = "") => {
-      renderKeyPills(pendingChord);
-      if (errorMessage) {
-        errorEl.textContent = errorMessage;
-        errorEl.hidden = false;
-      } else {
-        errorEl.textContent = "";
-        errorEl.hidden = true;
-      }
-
-      conflictExt = pendingChord && isValid ? findConflictOwner(pendingChord) : null;
-      if (conflictExt) {
-        warnEl.textContent = `Already assigned to "${conflictExt.shortName}". Saving will reassign it to "${ext.shortName}".`;
-        warnEl.hidden = false;
-      } else {
-        warnEl.textContent = "";
-        warnEl.hidden = true;
-      }
-
-      clearBtn.disabled = pendingChord === null;
-      const isClearingSaved = pendingChord === null && Boolean(ext.shortcut);
-      saveBtn.disabled = !isValid || (pendingChord === null && !ext.shortcut);
-      saveBtnLabel.textContent = isClearingSaved
-        ? "Remove Shortcut"
-        : conflictExt
-          ? "Reassign & Save"
-          : "Save";
-    };
-
-    const submitShortcut = async () => {
-      if (saveBtn.disabled) return;
-      saveBtn.disabled = true;
-      try {
-        const res = await sendBg<{
-          ok: true;
-          id: string;
-          chord: string | null;
-          extensionShortcuts: Record<string, string>;
-          clearedConflictId?: string;
-        }>({
-          type: "SET_EXTENSION_SHORTCUT",
-          id: ext.id,
-          chord: pendingChord,
-          force: true,
-        });
-        this.dialogEl.close();
-        if (this.extensionsCache) {
-          this.extensionsCache.extensionShortcuts = res.extensionShortcuts;
-          for (const item of this.extensionsCache.items) {
-            item.shortcut = Object.hasOwn(res.extensionShortcuts, item.id)
-              ? res.extensionShortcuts[item.id]
-              : undefined;
-          }
-        }
-        this.lastPinnedStripKey = "";
-        if (this.extensionsPanelEl) {
-          this.renderExtensionsBodyAndCounts();
-        }
-        if (this.isOpen) {
-          this.scheduleLayout(true);
-        }
-        const toastMsg = res.chord
-          ? `Saved ${formatShortcutChord(res.chord, { style: "full" })} for ${ext.shortName}`
-          : `Removed shortcut for ${ext.shortName}`;
-        this.showToast(toastMsg, undefined, 2600, true);
-      } catch (err) {
-        isValid = false;
-        syncRecorderUI(err instanceof Error ? err.message : "Could not save shortcut");
-      }
-    };
-
-    recorderBox.addEventListener("keydown", (e) => {
-      // Never trap Tab / Shift+Tab so keyboard users can always reach buttons
-      if (e.key === "Tab") return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        this.dialogEl.close();
-        return;
-      }
-      if (
-        (e.key === "Backspace" || e.key === "Delete") &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.metaKey &&
-        !e.shiftKey
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        pendingChord = null;
-        isValid = true;
-        syncRecorderUI();
-        return;
-      }
-      if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        void submitShortcut();
-        return;
-      }
-
-      e.preventDefault();
-      e.stopPropagation();
-      const raw = chordFromKeyboardEvent(e);
-      if (!raw) return; // Modifier-only press; wait for main key
-
-      const check = isSafeExtensionShortcut(raw);
-      if (!check.safe) {
-        pendingChord = raw;
-        isValid = false;
-        syncRecorderUI(check.message);
-        return;
-      }
-
-      pendingChord = check.chord.canonical;
-      isValid = true;
-      syncRecorderUI();
-    });
-
-    clearBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      pendingChord = null;
-      isValid = true;
-      syncRecorderUI();
-      recorderBox.focus();
-    });
-
-    saveBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      void submitShortcut();
-    });
-
-    syncRecorderUI();
-
-    const content = el(
-      "div",
-      {},
-      el("h2", {
-        className: "hb-dialog-title",
-        id: headingId,
-        text: `Shortcut for ${ext.shortName}`,
-      }),
-      el("p", {
-        className: "hb-dialog-body",
-        text: "Record the shortcut assigned to this extension in chrome://extensions/shortcuts.",
-      }),
-      recorderBox,
-      warnEl,
-      errorEl,
-      el(
-        "div",
-        { className: "hb-dialog-actions" },
-        clearBtn,
-        el(
-          "button",
-          {
-            className: "hb-btn",
-            type: "button",
-            on: { click: () => this.dialogEl.close() },
-          },
-          el("span", { className: "hb-btn-label", text: "Cancel" }),
-        ),
-        saveBtn,
-      ),
-    );
-
-    this.ensureHostConnected();
-    this.dialogEl.appendChild(content);
-    this.hooks.onLockChange("modal", true);
-    this.dialogEl.showModal();
-    recorderBox.focus();
-  }
-
   private syncExtensionsPanelControlsAndBody(): void {
     if (!this.extensionsCache?.permissionGranted || !this.extensionsBodyEl) return;
 
@@ -9651,7 +9400,11 @@ export class HoverBarUI {
       );
       kbdBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        this.openShortcutRecorderDialog(ext, kbdBtn);
+        void this.runExtensionAction(
+          { type: "OPEN_OPTIONS_SECTION", hash: "#extensions-pinned" },
+          "Could not open shortcut settings",
+          true,
+        );
       });
     }
 
@@ -10163,7 +9916,12 @@ export class HoverBarUI {
             {
               label: ext.shortcut ? "Edit Shortcut…" : "Assign Shortcut…",
               icon: "shortcuts" as const,
-              run: () => this.openShortcutRecorderDialog(ext, returnFocusEl),
+              run: () =>
+                void this.runExtensionAction(
+                  { type: "OPEN_OPTIONS_SECTION", hash: "#extensions-pinned" },
+                  "Could not open shortcut settings",
+                  true,
+                ),
             },
             { label: "", sep: true },
           ]
@@ -10481,6 +10239,7 @@ export class HoverBarUI {
   }
 
   private handleGlobalKeyDown = (e: KeyboardEvent): void => {
+    if (!e.isTrusted) return;
     if (!this.isOpen) return;
     if (e.key === "Escape") {
       this.handleEscapeKey(e);

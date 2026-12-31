@@ -1438,6 +1438,7 @@ export function appendHighlightedText(
   let cursor = 0;
   const len = text.length;
   for (const [rawStart, rawEnd] of ranges) {
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) continue;
     const start = Math.max(cursor, Math.min(len, rawStart));
     const end = Math.max(start, Math.min(len, rawEnd));
     if (start > cursor) {

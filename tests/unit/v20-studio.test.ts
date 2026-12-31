@@ -3405,4 +3405,113 @@ describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/E
       expect(sanitizeSettings({ studioTheme: opt.id }).studioTheme).toBe(opt.id);
     }
   });
+
+  it("hardens renderMetalBarToCanvas and renderSurfaceBarToCanvas against NaN and Infinity dimensions (LOW-2)", () => {
+    const makeCanvas = () => {
+      const puts: ImageData[] = [];
+      const stub = {
+        width: 0,
+        height: 0,
+        hidden: true,
+        dataset: {} as Record<string, string>,
+        getContext(kind: string) {
+          if (kind !== "2d") return null;
+          return {
+            createImageData(width: number, height: number) {
+              if (
+                !Number.isFinite(width) ||
+                !Number.isFinite(height) ||
+                width <= 0 ||
+                height <= 0
+              ) {
+                throw new RangeError(`Invalid ImageData dimensions: ${width}x${height}`);
+              }
+              return {
+                width,
+                height,
+                data: new Uint8ClampedArray(width * height * 4),
+                colorSpace: "srgb",
+              } as ImageData;
+            },
+            putImageData(imageData: ImageData) {
+              puts.push(imageData);
+            },
+          };
+        },
+      };
+      return { canvas: stub as unknown as HTMLCanvasElement, stub, puts };
+    };
+
+    const nonFiniteCases: ReadonlyArray<{ widthCss: number; heightCss: number; dpr: number }> = [
+      { widthCss: Number.NaN, heightCss: Number.NaN, dpr: Number.NaN },
+      { widthCss: Number.POSITIVE_INFINITY, heightCss: Number.POSITIVE_INFINITY, dpr: 2 },
+      { widthCss: Number.NEGATIVE_INFINITY, heightCss: Number.NEGATIVE_INFINITY, dpr: 1 },
+      { widthCss: Number.NaN, heightCss: 36, dpr: Number.POSITIVE_INFINITY },
+      { widthCss: 320, heightCss: Number.NaN, dpr: Number.NEGATIVE_INFINITY },
+    ];
+
+    for (const dims of nonFiniteCases) {
+      const metalBar = makeCanvas();
+      let metalResult = false;
+      expect(() => {
+        metalResult = renderMetalBarToCanvas(metalBar.canvas, "natural-titanium", dims);
+      }).not.toThrow();
+      expect(metalResult).toBe(true);
+      expect(Number.isFinite(metalBar.stub.width)).toBe(true);
+      expect(Number.isFinite(metalBar.stub.height)).toBe(true);
+      expect(metalBar.stub.width).toBeGreaterThanOrEqual(16);
+      expect(metalBar.stub.width).toBeLessThanOrEqual(2400);
+      expect(metalBar.stub.height).toBeGreaterThanOrEqual(16);
+      expect(metalBar.stub.height).toBeLessThanOrEqual(128);
+      expect(metalBar.puts).toHaveLength(1);
+
+      const surfaceBar = makeCanvas();
+      let surfaceResult = false;
+      expect(() => {
+        surfaceResult = renderSurfaceBarToCanvas(
+          surfaceBar.canvas,
+          { kind: "pbr", id: "aerospace-carbon" },
+          dims,
+        );
+      }).not.toThrow();
+      expect(surfaceResult).toBe(true);
+      expect(Number.isFinite(surfaceBar.stub.width)).toBe(true);
+      expect(Number.isFinite(surfaceBar.stub.height)).toBe(true);
+      expect(surfaceBar.stub.width).toBeGreaterThanOrEqual(16);
+      expect(surfaceBar.stub.width).toBeLessThanOrEqual(2400);
+      expect(surfaceBar.stub.height).toBeGreaterThanOrEqual(16);
+      expect(surfaceBar.stub.height).toBeLessThanOrEqual(128);
+      expect(surfaceBar.puts).toHaveLength(1);
+
+      const metalSwatch = makeCanvas();
+      let metalSwatchResult = false;
+      expect(() => {
+        metalSwatchResult = renderMetalSwatchToCanvas(
+          metalSwatch.canvas,
+          "natural-titanium",
+          dims.widthCss,
+          dims.heightCss,
+          dims.dpr,
+        );
+      }).not.toThrow();
+      expect(metalSwatchResult).toBe(true);
+      expect(Number.isFinite(metalSwatch.stub.width)).toBe(true);
+      expect(Number.isFinite(metalSwatch.stub.height)).toBe(true);
+
+      const surfaceSwatch = makeCanvas();
+      let surfaceSwatchResult = false;
+      expect(() => {
+        surfaceSwatchResult = renderSurfaceSwatchToCanvas(
+          surfaceSwatch.canvas,
+          { kind: "pbr", id: "aerospace-carbon" },
+          dims.widthCss,
+          dims.heightCss,
+          dims.dpr,
+        );
+      }).not.toThrow();
+      expect(surfaceSwatchResult).toBe(true);
+      expect(Number.isFinite(surfaceSwatch.stub.width)).toBe(true);
+      expect(Number.isFinite(surfaceSwatch.stub.height)).toBe(true);
+    }
+  });
 });

@@ -2,6 +2,7 @@
 name = "hoverbar-bridge"
 version = "2.0.0"
 edition = "2021"
+rust-version = "1.80"
 license-file = "../../LICENSE"
 description = "Zero-dependency Rust Native Messaging Host for Hover Bar extension shortcut dispatch."
 
