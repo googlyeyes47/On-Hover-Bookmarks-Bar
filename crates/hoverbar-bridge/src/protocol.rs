@@ -21,11 +21,20 @@ pub const MAX_REQUEST_BYTES: usize = 4096;
 /// Minimum inter-trigger cooldown enforced inside a single host session.
 pub const MIN_TRIGGER_INTERVAL: Duration = Duration::from_millis(150);
 
+/// Maximum character length accepted for an extension display name in UI Automation requests.
+pub const MAX_EXTENSION_NAME_CHARS: usize = 128;
+
 /// Parsed Native Messaging request operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Ping,
-    TriggerShortcut { shortcut: String },
+    TriggerShortcut {
+        shortcut: String,
+    },
+    OpenExtensionPopup {
+        extension_name: String,
+        short_name: Option<String>,
+    },
 }
 
 /// Errors produced while decoding a request frame.
@@ -163,11 +172,30 @@ fn read_frame_header<R: Read>(reader: &mut R) -> io::Result<FrameHeader> {
     Ok(FrameHeader::Length(u32::from_le_bytes(header) as usize))
 }
 
+fn validate_extension_label(raw: String) -> Result<String, ProtocolError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ProtocolError::MalformedRequest);
+    }
+    let mut count = 0usize;
+    for ch in trimmed.chars() {
+        if ch.is_control() {
+            return Err(ProtocolError::MalformedRequest);
+        }
+        count += 1;
+        if count > MAX_EXTENSION_NAME_CHARS {
+            return Err(ProtocolError::MalformedRequest);
+        }
+    }
+    Ok(trimmed.to_string())
+}
+
 /// Strictly parses a flat JSON object request without external crates.
 ///
 /// Accepts only:
 /// - `{"op":"ping"}`
 /// - `{"op":"trigger_shortcut","shortcut":"..."}`
+/// - `{"op":"open_extension_popup","extensionName":"...","shortName":"..."}` (`shortName` optional)
 ///
 /// Rejects invalid UTF-8, nested objects/arrays, non-string values, duplicate keys,
 /// unknown fields, trailing commas, unescaped control characters, and trailing garbage.
@@ -187,6 +215,8 @@ pub fn parse_request(bytes: &[u8]) -> Result<Request, ProtocolError> {
 
     let mut op: Option<String> = None;
     let mut shortcut: Option<String> = None;
+    let mut extension_name: Option<String> = None;
+    let mut short_name: Option<String> = None;
 
     loop {
         let key = parser.parse_string()?;
@@ -205,6 +235,18 @@ pub fn parse_request(bytes: &[u8]) -> Result<Request, ProtocolError> {
                     return Err(ProtocolError::MalformedRequest);
                 }
                 shortcut = Some(val);
+            }
+            "extensionName" => {
+                if extension_name.is_some() {
+                    return Err(ProtocolError::MalformedRequest);
+                }
+                extension_name = Some(val);
+            }
+            "shortName" => {
+                if short_name.is_some() {
+                    return Err(ProtocolError::MalformedRequest);
+                }
+                short_name = Some(val);
             }
             _ => return Err(ProtocolError::MalformedRequest),
         }
@@ -234,15 +276,37 @@ pub fn parse_request(bytes: &[u8]) -> Result<Request, ProtocolError> {
 
     match op.as_deref() {
         Some("ping") => {
-            if shortcut.is_some() {
+            if shortcut.is_some() || extension_name.is_some() || short_name.is_some() {
                 return Err(ProtocolError::MalformedRequest);
             }
             Ok(Request::Ping)
         }
-        Some("trigger_shortcut") => match shortcut {
-            Some(sc) => Ok(Request::TriggerShortcut { shortcut: sc }),
-            None => Err(ProtocolError::MalformedRequest),
-        },
+        Some("trigger_shortcut") => {
+            if extension_name.is_some() || short_name.is_some() {
+                return Err(ProtocolError::MalformedRequest);
+            }
+            match shortcut {
+                Some(sc) => Ok(Request::TriggerShortcut { shortcut: sc }),
+                None => Err(ProtocolError::MalformedRequest),
+            }
+        }
+        Some("open_extension_popup") => {
+            if shortcut.is_some() {
+                return Err(ProtocolError::MalformedRequest);
+            }
+            let valid_name = match extension_name {
+                Some(raw) => validate_extension_label(raw)?,
+                None => return Err(ProtocolError::MalformedRequest),
+            };
+            let valid_short = match short_name {
+                Some(raw) => Some(validate_extension_label(raw)?),
+                None => None,
+            };
+            Ok(Request::OpenExtensionPopup {
+                extension_name: valid_name,
+                short_name: valid_short,
+            })
+        }
         _ => Err(ProtocolError::MalformedRequest),
     }
 }
@@ -446,6 +510,24 @@ pub fn run_loop_with_interval<R: Read, W: Write, D: ShortcutDispatcher>(
                     }
                 }
             }
+            Ok(Request::OpenExtensionPopup {
+                extension_name,
+                short_name,
+            }) => {
+                let now = Instant::now();
+                let rate_limited = last_trigger.is_some_and(|prev| {
+                    now.saturating_duration_since(prev) < min_trigger_interval
+                });
+                if rate_limited {
+                    Response::error(status, "RATE_LIMITED")
+                } else {
+                    last_trigger = Some(now);
+                    match dispatcher.open_extension_popup(&extension_name, short_name.as_deref()) {
+                        Ok(()) => Response::ok(status),
+                        Err(dispatch_err) => Response::error(status, dispatch_err.error_code()),
+                    }
+                }
+            }
         };
 
         if !write_response(&mut writer, &response)? {
@@ -485,10 +567,30 @@ mod tests {
                 shortcut: "Alt+Shift+K".to_string()
             })
         );
+        assert_eq!(
+            parse_request(br#"{"op":"open_extension_popup","extensionName":"uBlock Origin"}"#),
+            Ok(Request::OpenExtensionPopup {
+                extension_name: "uBlock Origin".to_string(),
+                short_name: None,
+            })
+        );
+        assert_eq!(
+            parse_request(
+                br#"{"op":"open_extension_popup","extensionName":"Bitwarden Password Manager","shortName":"Bitwarden"}"#
+            ),
+            Ok(Request::OpenExtensionPopup {
+                extension_name: "Bitwarden Password Manager".to_string(),
+                short_name: Some("Bitwarden".to_string()),
+            })
+        );
     }
 
     #[test]
     fn rejects_malformed_and_strict_schema_violations() {
+        let too_long_name = format!(
+            r#"{{"op":"open_extension_popup","extensionName":"{}"}}"#,
+            "a".repeat(MAX_EXTENSION_NAME_CHARS + 1)
+        );
         let bad_inputs: &[&[u8]] = &[
             b"{}",
             b"[]",
@@ -498,9 +600,17 @@ mod tests {
             b"{\"op\":\"ping\"} trailing",
             b"{\"op\":\"ping\",\"op\":\"ping\"}",
             b"{\"op\":\"ping\",\"shortcut\":\"Alt+Shift+K\"}",
+            b"{\"op\":\"ping\",\"extensionName\":\"uBlock Origin\"}",
             b"{\"op\":\"trigger_shortcut\"}",
             b"{\"op\":\"trigger_shortcut\",\"shortcut\":\"Alt+K\",\"shortcut\":\"Alt+J\"}",
+            b"{\"op\":\"trigger_shortcut\",\"shortcut\":\"Alt+K\",\"extensionName\":\"uBlock\"}",
             b"{\"op\":\"trigger_shortcut\",\"shortcut\":\"Alt+K\",\"extra\":\"x\"}",
+            b"{\"op\":\"open_extension_popup\"}",
+            b"{\"op\":\"open_extension_popup\",\"extensionName\":\"   \"}",
+            b"{\"op\":\"open_extension_popup\",\"extensionName\":\"uBlock\",\"shortName\":\"  \"}",
+            b"{\"op\":\"open_extension_popup\",\"extensionName\":\"uBlock\",\"shortcut\":\"Alt+K\"}",
+            b"{\"op\":\"open_extension_popup\",\"extensionName\":\"uBlock\\nEvil\"}",
+            too_long_name.as_bytes(),
             b"{\"op\":\"unknown\"}",
             b"{\"op\":{\"nested\":true}}",
             b"{\"op\":[\"ping\"]}",

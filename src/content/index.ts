@@ -42,6 +42,7 @@ function bootstrap(): void {
   let currentBrowserTheme: BrowserThemeColors | null = null;
   let syncingFromRemote = false;
   let pendingFocusFirst = false;
+  let pendingOpenSearch = false;
 
   const isSuppressedNow = (): boolean => {
     const isFullscreen = settings.suppressInFullscreen && document.fullscreenElement !== null;
@@ -106,12 +107,15 @@ function bootstrap(): void {
     canShow: () => document.querySelector("dialog:modal") === null,
     onShow: (triggerZone) => {
       const focusFirst = pendingFocusFirst;
+      const openSearch = pendingOpenSearch;
       pendingFocusFirst = false;
+      pendingOpenSearch = false;
       const bar = ensureUI();
-      void bar.show(focusFirst, triggerZone === "extensions-corner");
+      void bar.show(focusFirst, triggerZone === "extensions-corner", openSearch);
     },
     onHide: () => {
       pendingFocusFirst = false;
+      pendingOpenSearch = false;
       ui?.hide();
     },
     onPinChange: (pinned) => {
@@ -156,6 +160,46 @@ function bootstrap(): void {
       intent.onPointerMove(ptrScratch);
     },
     { passive: true },
+  );
+
+  // Global Alt+/ to reveal Hover Bar and jump straight into fuzzy search even while hidden
+  window.addEventListener(
+    "keydown",
+    (e: KeyboardEvent) => {
+      if (!e.isTrusted || e.repeat || e.isComposing) return;
+      if (
+        !e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        (e.key !== "/" && e.code !== "Slash")
+      ) {
+        return;
+      }
+      if (intent.isVisible()) return;
+      if (!settings.globalSearchShortcut) return;
+      if (siteRule === "disabled" || isSuppressedNow()) return;
+      if (document.querySelector("dialog:modal") !== null) return;
+      const target = (e.composedPath?.()[0] ?? document.activeElement) as Element | null;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      pendingFocusFirst = false;
+      pendingOpenSearch = true;
+      const shown = intent.forceShow();
+      if (!shown) {
+        pendingOpenSearch = false;
+      }
+    },
+    { capture: true },
   );
 
   const COMMAND_REPEAT_SUPPRESS_MS = 550;

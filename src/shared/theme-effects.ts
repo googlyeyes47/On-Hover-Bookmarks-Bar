@@ -226,7 +226,6 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "#ffd27d",
       "Warm glowing hearth embers drifting upward gently",
       "Luminous copper-gold ember pinpoints suspended in twilight",
-      true,
     ),
     fx(
       "fall-sunbeams",
@@ -326,7 +325,6 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "#7eb2ff",
       "Whisper-soft twinkling starfield against true OLED black",
       "Crisp pinpoint deep-space starfield constellations",
-      true,
     ),
     fx(
       "doled-horizon",
@@ -337,6 +335,7 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "#8ec2ff",
       "Sleek electric-blue pulse gliding along the OLED rim",
       "Subtle precision sapphire top-edge horizon glow",
+      true,
     ),
     fx(
       "doled-nebula",
@@ -424,6 +423,60 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
     ),
   ],
 
+  "wajima-lacquer": [
+    fx(
+      "wajima-sheen",
+      "Urushi Clear-Coat",
+      "Hand-rubbed moonlit dome glide",
+      "metal-sheen",
+      "#a8b8d6",
+      "#eef4ff",
+      "Silky moonlit specular sheen gliding slowly across 20-coat roiro-urushi lacquer",
+      "Sculpted studio reflection across mirror-rubbed Japanese black lacquer",
+      true,
+    ),
+    fx(
+      "wajima-ripples",
+      "Sumi Ink Ripples",
+      "Quiet indigo water rings",
+      "ripples",
+      "#7f95bd",
+      "#3d4d6b",
+      "Slowly expanding sumi-indigo ink ripples across liquid black lacquer",
+      "Concentric tranquil sumi-e water rings in deep lacquer",
+    ),
+    fx(
+      "wajima-mist",
+      "Kyoto Night Mist",
+      "Soft twilight indigo veil",
+      "mist",
+      "#6c82ab",
+      "#2b3852",
+      "Soft drifting night-mist depth gliding over abyssal black urushi",
+      "Layered sumi-indigo chiaroscuro ink haze",
+    ),
+    fx(
+      "wajima-rim",
+      "Moonlit Meniscus",
+      "Whisper-fine pearl rim glint",
+      "chamfer",
+      "#cdd8ec",
+      "#7a8fae",
+      "Subtle pearl-ivory light trace traveling along the hand-polished lacquer edge",
+      "Crisp moonlit rim highlight along the urushi lip",
+    ),
+    fx(
+      "wajima-kinpun",
+      "Edge Kinpun Dust",
+      "Micro-dusted champagne flecks",
+      "goldleaf",
+      "#d9bc75",
+      "#f2e0b4",
+      "Delicate hand-dusted antique kinpun gold powder suspended in deep urushi",
+      "Subtle artisan 24K kinpun micro-flecks nestled near the lacquer corners",
+    ),
+  ],
+
   // ── 3 Curated Daylight Themes ─────────────────────────────────────────────
   "daylight-brushed-metal": [
     fx(
@@ -501,7 +554,6 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
       "#f7cb79",
       "Calm drifting sunlit motes in warm ivory air",
       "Gentle poised warm amber light specks",
-      true,
     ),
     fx(
       "woled-paper",

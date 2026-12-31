@@ -101,9 +101,11 @@
 }
 .hb-root[data-preview="true"]
   .hb-bar
-  > :not(.hb-metal-canvas):not(.hb-fx-stage):not(.hb-bar-sheen):not(.hb-grip-strip) {
+  > :not(.hb-metal-canvas):not(.hb-fx-stage):not(.hb-bar-sheen):not(.hb-grip-strip):not(
+    .hb-resize-handle
+  ) {
   position: relative;
-  z-index: 1;
+  z-index: 3;
 }
 .hb-root[data-preview="true"] .hb-workspace-btn {
   padding-left: 5px;
@@ -219,8 +221,10 @@
   )
   .hb-bar[data-open="true"][data-tilting="true"]:not([data-has-menu="true"]) {
   transform-origin: 50% 50%;
-  transform: perspective(720px) rotateX(var(--hb-tilt-x, 0deg)) rotateY(var(--hb-tilt-y, 0deg));
-  transition: transform 95ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: perspective(640px) translate3d(var(--hb-tilt-tx, 0px), var(--hb-tilt-ty, 0px), 0)
+    rotateX(var(--hb-tilt-x, 0deg)) rotateY(var(--hb-tilt-y, 0deg)) rotateZ(var(--hb-tilt-z, 0deg));
+  transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
 }
 .hb-root[data-preview="true"][data-layout="edge"][data-bar-inset="true"] .hb-bar {
   width: clamp(min(148px, 100%), var(--hb-bar-max-w-pct, 100%), 100%);

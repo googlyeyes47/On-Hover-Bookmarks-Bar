@@ -855,6 +855,16 @@ export function createLivePreview(
     attrs: { "aria-hidden": "true" },
   });
   const gripStrip = el("div", { className: "hb-grip-strip", attrs: { "aria-hidden": "true" } });
+  const previewResizeSw = el("span", {
+    className: "hb-resize-handle",
+    dataset: { corner: "sw", previewHandle: "true" },
+    attrs: { "aria-hidden": "true" },
+  });
+  const previewResizeSe = el("span", {
+    className: "hb-resize-handle",
+    dataset: { corner: "se", previewHandle: "true" },
+    attrs: { "aria-hidden": "true" },
+  });
 
   const barEl = el(
     "div",
@@ -871,6 +881,8 @@ export function createLivePreview(
     pinnedExtCluster,
     actionsCluster,
     gripStrip,
+    previewResizeSw,
+    previewResizeSe,
   );
 
   const dropdownMenu = el("div", {
@@ -1194,6 +1206,9 @@ export function createLivePreview(
     delete barEl.dataset.tilting;
     barEl.style.removeProperty("--hb-tilt-x");
     barEl.style.removeProperty("--hb-tilt-y");
+    barEl.style.removeProperty("--hb-tilt-z");
+    barEl.style.removeProperty("--hb-tilt-tx");
+    barEl.style.removeProperty("--hb-tilt-ty");
   };
 
   barEl.addEventListener(
@@ -1227,8 +1242,12 @@ export function createLivePreview(
         if (s.depth3d === "sculpted" && barEl.dataset.hasMenu !== "true") {
           const cx = (nx - 0.5) * 2;
           const cy = (ny - 0.5) * 2;
-          const maxX = s.barLayout === "floating" ? 5.5 : 3.8;
-          const maxY = s.barLayout === "floating" ? 3.2 : 1.8;
+          const isFloating = s.barLayout === "floating";
+          const maxX = isFloating ? 9.0 : 6.0;
+          const maxY = isFloating ? 4.8 : 2.8;
+          const maxZ = isFloating ? 0.55 : 0.32;
+          const maxTx = isFloating ? 3.5 : 1.8;
+          const maxTy = isFloating ? 2.4 : 1.4;
           barEl.style.setProperty(
             "--hb-tilt-x",
             `${Math.max(-maxX, Math.min(maxX, -cy * maxX)).toFixed(2)}deg`,
@@ -1237,11 +1256,26 @@ export function createLivePreview(
             "--hb-tilt-y",
             `${Math.max(-maxY, Math.min(maxY, cx * maxY)).toFixed(2)}deg`,
           );
+          barEl.style.setProperty(
+            "--hb-tilt-z",
+            `${Math.max(-maxZ, Math.min(maxZ, cx * maxZ)).toFixed(2)}deg`,
+          );
+          barEl.style.setProperty(
+            "--hb-tilt-tx",
+            `${Math.max(-maxTx, Math.min(maxTx, cx * maxTx)).toFixed(2)}px`,
+          );
+          barEl.style.setProperty(
+            "--hb-tilt-ty",
+            `${Math.max(-maxTy, Math.min(maxTy, cy * maxTy)).toFixed(2)}px`,
+          );
           barEl.dataset.tilting = "true";
         } else {
           delete barEl.dataset.tilting;
           barEl.style.removeProperty("--hb-tilt-x");
           barEl.style.removeProperty("--hb-tilt-y");
+          barEl.style.removeProperty("--hb-tilt-z");
+          barEl.style.removeProperty("--hb-tilt-tx");
+          barEl.style.removeProperty("--hb-tilt-ty");
         }
       });
     },
@@ -2622,6 +2656,8 @@ export function createLivePreview(
     previewRoot.dataset.menuDeadZone = String(Boolean(surfaceTokens?.menuInDeadZone));
     previewRoot.dataset.barInset = s.barMaxWidthPct < 100 ? "true" : "false";
     previewRoot.dataset.cornerResize = String(s.allowCornerResize);
+    previewRoot.dataset.cornerResizeIcon = String(s.showCornerResizeIcon);
+    previewRoot.dataset.cornerResizeStyle = s.cornerResizeStyle;
     previewRoot.dataset.multiline = String(s.barHeightPx >= 64);
     previewRoot.dataset.style = s.visualStyle;
     previewRoot.dataset.layout = s.barLayout;
@@ -2721,6 +2757,20 @@ export function createLivePreview(
     previewRoot.style.setProperty("--hb-height", `${s.barHeightPx}px`);
     previewRoot.style.setProperty("--hb-bar-max-w-pct", `${s.barMaxWidthPct}%`);
     previewRoot.style.setProperty("--hb-bar-pad-x", `${s.barPaddingXPx}px`);
+    const resizeBaseOpacity = Number(
+      (Math.max(0, Math.min(100, s.cornerResizeOpacityPct)) / 100).toFixed(2),
+    );
+    previewRoot.style.setProperty("--hb-resize-opacity", String(resizeBaseOpacity));
+    previewRoot.style.setProperty(
+      "--hb-resize-hover-opacity",
+      resizeBaseOpacity <= 0
+        ? "0"
+        : String(Number(Math.min(1, resizeBaseOpacity + 0.35).toFixed(2))),
+    );
+    previewRoot.style.setProperty(
+      "--hb-resize-thickness",
+      `${Math.max(1, Math.min(4, s.cornerResizeThicknessPx))}px`,
+    );
     previewRoot.style.setProperty("--hb-font-size", `${fontSize}px`);
     previewRoot.style.setProperty("--hb-font-weight", FONT_WEIGHT_CSS_VALUES[s.fontWeight]);
     previewRoot.style.setProperty("--hb-line-height", `${lineHeight}px`);

@@ -933,10 +933,10 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
       await expect(optionsPage.locator(`[data-theme-cat-filter="${cat}"]`)).toBeVisible();
     }
 
-    // "all" shows all 34 primary themes, "classic" shows 11 themes
+    // "all" shows all 35 primary themes, "classic" shows 11 themes
     await optionsPage.locator('[data-theme-cat-filter="all"]').click();
     await expect(optionsPage.locator("#hb-theme-swatch-grid [data-theme-id]:visible")).toHaveCount(
-      34,
+      35,
     );
 
     await optionsPage.locator('[data-theme-cat-filter="classic"]').click();
@@ -949,7 +949,7 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
       ),
     ).toHaveCount(11);
 
-    // 3. Exercise seasons (4), dark (3), daylight (3), weather (2) filters & click representative themes
+    // 3. Exercise seasons (4), dark (4), daylight (3), weather (2) filters & click representative themes
     const categoryAudit = [
       {
         category: "seasons",
@@ -961,8 +961,8 @@ test("v2.0 Test 6: Bottom Edge Outline toggle (default OFF), theme category filt
       },
       {
         category: "dark",
-        expectedCount: 3,
-        expectedIds: ["dark-brushed-metal", "dark-oled", "kyoto-obsidian"],
+        expectedCount: 4,
+        expectedIds: ["dark-brushed-metal", "dark-oled", "kyoto-obsidian", "wajima-lacquer"],
         pickId: "kyoto-obsidian",
         expectedTexture: "lacquer",
         expectedAccent: "amber",
@@ -1250,7 +1250,7 @@ test("v2.0 Test 7: Settings Alignment & Zero White-Gap Regression Guard in archi
             document.querySelectorAll("#hb-theme-swatch-grid .theme-chip-check"),
           );
           const all18Computed =
-            checks.length === 34 &&
+            checks.length === 35 &&
             checks.every((el) => {
               const cs = window.getComputedStyle(el);
               return cs.width === "18px" && cs.height === "18px";
@@ -2756,7 +2756,7 @@ test("Perfected 33-Primary + 17-Legacy PBR Catalog: Single-Winner Gallery, Stand
     // 1. Perfected single-winner gallery: 33 visible .theme-chip cards (15 luxury metals + 18 PBR surfaces),
     //    ALL 33 render non-zero procedural canvases, zero Families/All Editions toggle or inline edition picker,
     //    and the 5 Non-Metal Grand Jury Winners display [data-non-metal-jury-rank="1..5"] + visible .theme-chip-jury-badge
-    await expect(optionsPage.locator("#hb-theme-swatch-grid .theme-chip:visible")).toHaveCount(34);
+    await expect(optionsPage.locator("#hb-theme-swatch-grid .theme-chip:visible")).toHaveCount(35);
     await expect(optionsPage.locator("[data-gallery-view]")).toHaveCount(0);
     await expect(optionsPage.locator("#hb-theme-editions-block")).toHaveCount(0);
     await expect(optionsPage.locator("[data-edition-card]")).toHaveCount(0);
@@ -2794,7 +2794,7 @@ test("Perfected 33-Primary + 17-Legacy PBR Catalog: Single-Winner Gallery, Stand
         },
         { timeout: 15_000 },
       )
-      .toEqual({ total: 34, paintedCount: 34 });
+      .toEqual({ total: 35, paintedCount: 35 });
 
     const expectedNonMetalWinners = [
       { id: "botanical-porcelain", rank: "1" },
@@ -3389,10 +3389,10 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
 
     // Verify exact category filter chip labels & counts
     const expectedCategoryChips: ReadonlyArray<readonly [string, string]> = [
-      ["all", "All(34)"],
+      ["all", "All(35)"],
       ["metals", "Metals(15)"],
       ["seasons", "Seasons(4)"],
-      ["dark", "Dark(3)"],
+      ["dark", "Dark(4)"],
       ["daylight", "Daylight(3)"],
       ["weather", "Weather(2)"],
       ["classic", "Classic(11)"],
@@ -3515,7 +3515,7 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
         },
         { timeout: 15_000 },
       )
-      .toEqual({ total: 34, nonBlankCount: 34 });
+      .toEqual({ total: 35, nonBlankCount: 35 });
 
     // Legacy Themes (17) toggle reveals 17 pure-CSS cards with ZERO canvases
     const legacyToggle = optionsPage.locator("#hb-toggle-legacy-themes");

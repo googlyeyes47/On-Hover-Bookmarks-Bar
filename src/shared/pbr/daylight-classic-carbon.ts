@@ -16,6 +16,7 @@ import type { PbrModuleRenderOpts } from "../types";
 export type Lab3FinishId =
   | "dark-oled"
   | "kyoto-obsidian"
+  | "wajima-lacquer"
   | "botanical-porcelain"
   | "warm-oled"
   | "classic-light"
@@ -61,10 +62,24 @@ export const LAB3_THEME_SPECS: readonly Lab3ThemeSpec[] = [
   {
     id: "kyoto-obsidian",
     name: "Kyoto Ink & Gold",
-    editionTitle: "Wajima Urushi Lacquer & 24K Kinpun",
-    subtitle: "Mirror-polished Wajima urushi lacquer & sumi-ink cloud wash with 24K kinpun gold",
+    editionTitle: "Obsidian Nero Portoro & 24K Gold Marble",
+    subtitle: "Deep obsidian marble veined with high-resolution 24K kintsugi gold mineral rivers",
     section: "protected",
-    badge: "ELEVATED · WAJIMA URUSHI",
+    badge: "HIGH-RES · 24K GOLD MARBLE",
+    targetModule: "dark-daylight.ts",
+    isDark: true,
+    textHex: "#ffffff",
+    swatchHex: "#0B0C11",
+    targetMinCR: 12.0,
+    targetMaxMs: 12.0,
+  },
+  {
+    id: "wajima-lacquer",
+    name: "Wajima Lacquer",
+    editionTitle: "Wajima Roiro-Urushi Lacquer & Sumi Silk",
+    subtitle: "Mirror-polished 20-coat Japanese black urushi lacquer & sumi-ink cloud wash",
+    section: "protected",
+    badge: "STANDALONE · WAJIMA URUSHI",
     targetModule: "dark-daylight.ts",
     isDark: true,
     textHex: "#ffffff",
@@ -1656,6 +1671,269 @@ export function renderKyotoSumiSilkIntoImageData(
         unpackR(baseP) * invA + 30 * a,
         unpackG(baseP) * invA + 33 * a,
         unpackB(baseP) * invA + 40 * a,
+        alphaByte,
+      );
+    }
+  }
+}
+
+// ============================================================================
+// 2B. HIGH-RES: kyoto-obsidian — Obsidian Nero Portoro & 24K Gold Marble
+//     Per-pixel 2-tap vertical SSAA organic 24K gold marble veins + delicate
+//     branching tributaries + burnished bronze penumbra + specular gold crest
+//     over deep Kyoto obsidian-ink stone (ZERO blurry coarse vein blocks!).
+// ============================================================================
+
+export function renderKyotoGoldMarbleIntoImageData(
+  imageData: ImageData,
+  opts: PbrModuleRenderOpts,
+): void {
+  const W = imageData.width;
+  const H = imageData.height;
+  if (W <= 0 || H <= 0) return;
+  const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
+  const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte)));
+  const dpr = Math.max(1, Math.min(3, Number.isFinite(opts.dpr) && opts.dpr > 0 ? opts.dpr : 2));
+  const invDpr = 1 / dpr;
+  const seed = hashString("kyoto-obsidian__nero_portoro_gold_hires_v6") ^ 0x20261231;
+  const invW = 1 / Math.max(1, W - 1);
+  const invH = 1 / Math.max(1, H - 1);
+
+  const rig = getStudioRigLut("kyoto_portoro_v6", {
+    x0: 0.29,
+    wL0: 0.22,
+    wR0: 0.34,
+    a0: 0.86,
+    coreW: 0.12,
+    coreA: 0.26,
+    x1: 0.77,
+    wL1: 0.2,
+    wR1: 0.28,
+    a1: 0.62,
+    ambient: 0.2,
+    toePow: 1.38,
+    knee: 0.28,
+  });
+  const rigL = rig.light;
+  const rigS = rig.spec;
+
+  // Smooth low-frequency obsidian marble stone depth & macro geological warp on 4px grid,
+  // while the razor-crisp 24K gold marble veins + fine tributaries are synthesized PER-PIXEL with 2-tap SSAA!
+  const step = 4;
+  const invStep = 0.25;
+  const gw = Math.ceil(W * invStep) + 3;
+  const gh = Math.ceil(H * invStep) + 3;
+  const stoneCloud = ensureFloat("c1", gw * gh);
+  const warpMain = ensureFloat("c2", gw * gh);
+  const warpSub = ensureFloat("c3", gw * gh);
+  const veilMain = ensureFloat("c4", gw * gh);
+
+  const cssScale = opts.isSwatch ? 1.55 : 1.0;
+  const oxA = (seed & 0xff) * 0.41 + 9.3;
+  const oyA = ((seed >>> 8) & 0xff) * 0.37 + 5.7;
+  const oxB = ((seed >>> 16) & 0xff) * 0.47 + 23.1;
+  const oyB = ((seed >>> 24) & 0xff) * 0.53 + 14.9;
+
+  for (let gy = 0; gy < gh; gy++) {
+    const row = gy * gw;
+    const cy = gy * step * invDpr * cssScale;
+    for (let gx = 0; gx < gw; gx++) {
+      const cx = gx * step * invDpr * cssScale;
+      // Smooth obsidian stone mineral clouds
+      const nx = cx * 0.0055;
+      const ny = cy * 0.022;
+      const swx = fastNoise2D(nx * 0.9, ny * 0.9, oxA + 2.1, oyA + 4.3);
+      const swy = fastNoise2D(nx * 0.9, ny * 0.9, oxB + 7.4, oyB + 1.8);
+      const cld = clamp01(0.5 + 0.62 * fastFbm2D(nx + swx * 0.85, ny + swy * 0.72, oxA, oyA, 3));
+      stoneCloud[row + gx] = cld * cld * (3 - 2 * cld);
+
+      // Sweeping geological shear warp for primary Nero Portoro gold marble rivers
+      const mWarp1 = fastFbm2D(cx * 0.0044 + 4.2, cy * 0.017 + 1.5, oxB, oyB, 3);
+      const mWarp2 = fastNoise2D(cx * 0.014 - 3.1, cy * 0.045 + 8.7, oxA + 15.2, oyB + 3.4);
+      warpMain[row + gx] = mWarp1 * 2.55 + mWarp2 * 0.52;
+
+      // Complementary geological warp for fine secondary hairline tributaries
+      const sWarp1 = fastFbm2D(cx * 0.0058 - 6.4, cy * 0.021 - 2.9, oxB + 11.7, oyA + 9.2, 2);
+      warpSub[row + gx] = sWarp1 * 2.1;
+
+      // Natural marble negative-space veil so gold streaks breathe majestically across dark ink
+      const vN = fastFbm2D(cx * 0.0036 + 1.3, cy * 0.015 - 4.4, oxA + 21.5, oyA + 13.1, 2);
+      veilMain[row + gx] = clamp01(0.56 + 0.88 * vN);
+    }
+  }
+
+  // Precompute horizontal studio lighting per column x
+  const colLight = ensureFloat("r0", W);
+  const colSpec = ensureFloat("r1", W);
+  const uOff = opts.isSwatch ? 0.14 : 0.0;
+  const uSpan = opts.isSwatch ? 0.52 : 1.0;
+  for (let x = 0; x < W; x++) {
+    const u = uOff + x * invW * uSpan;
+    const ri = ((u + 0.15) * 393.0769) | 0;
+    const cIdx = ri < 0 ? 0 : Math.min(ri, 511);
+    colLight[x] = rigL[cIdx] ?? 0;
+    colSpec[x] = rigS[cIdx] ?? 0;
+  }
+
+  let dith = splitmix32(seed ^ 0x51a7) | 1;
+  const dySub = 0.26 * invDpr * cssScale;
+
+  for (let y = 0; y < H; y++) {
+    const rowOff = y * W;
+    const v = y * invH;
+    const yCss = y * invDpr * cssScale;
+
+    // 20-coat hand-rubbed lacquer dome sheen on upper third
+    const domeV = Math.exp(-((v / 0.29) ** 1.8));
+    const botBounce = v > 0.84 ? ((v - 0.84) / 0.16) ** 2 * 0.07 : 0;
+
+    const gy = y * invStep;
+    const y0g = gy | 0;
+    const fyg = gy - y0g;
+    const ifyg = 1 - fyg;
+    const r0g = y0g * gw;
+    const r1g = r0g + gw;
+
+    for (let xBlock = 0, gx = 0; xBlock < W; xBlock += step, gx++) {
+      const i0 = r0g + gx;
+      const i1 = r1g + gx;
+
+      let cld = (stoneCloud[i0] as number) * ifyg + (stoneCloud[i1] as number) * fyg;
+      const dCld =
+        ((stoneCloud[i0 + 1] as number) * ifyg + (stoneCloud[i1 + 1] as number) * fyg - cld) *
+        invStep;
+
+      let wm = (warpMain[i0] as number) * ifyg + (warpMain[i1] as number) * fyg;
+      const dWm =
+        ((warpMain[i0 + 1] as number) * ifyg + (warpMain[i1 + 1] as number) * fyg - wm) * invStep;
+
+      let ws = (warpSub[i0] as number) * ifyg + (warpSub[i1] as number) * fyg;
+      const dWs =
+        ((warpSub[i0 + 1] as number) * ifyg + (warpSub[i1 + 1] as number) * fyg - ws) * invStep;
+
+      let veil = (veilMain[i0] as number) * ifyg + (veilMain[i1] as number) * fyg;
+      const dVeil =
+        ((veilMain[i0 + 1] as number) * ifyg + (veilMain[i1 + 1] as number) * fyg - veil) * invStep;
+
+      const xEnd = Math.min(xBlock + step, W);
+      for (let x = xBlock; x < xEnd; x++) {
+        const xCss = x * invDpr * cssScale;
+        const studioL = colLight[x] as number;
+        const specLobe = colSpec[x] as number;
+
+        // 1. Deep Kyoto obsidian-ink marble stone body
+        const stoneL =
+          (0.06 + 0.44 * cld) * (0.55 + 0.62 * studioL) +
+          domeV * (0.18 + 0.28 * specLobe) +
+          botBounce;
+        let baseR = 8.5 + stoneL * 24.5;
+        let baseG = 9.5 + stoneL * 25.5;
+        let baseB = 13.5 + stoneL * 31.0;
+
+        // 2. High-resolution per-pixel 2-tap vertical SSAA 24K Gold Marble Veins
+        //    Evaluated directly at native pixel coordinates for razor-sharp mineral fracture detail!
+        let haloSum = 0;
+        let goldSum = 0;
+        let crestSum = 0;
+        let subSum = 0;
+        for (let tap = 0; tap < 2; tap++) {
+          const ys = tap === 0 ? yCss - dySub : yCss + dySub;
+
+          // Fine geological fracture crinkle at 6-14 CSS px scale (gives veins authentic jagged marble character!)
+          const crinkle =
+            fastNoise2D(xCss * 0.042 + 3.1, ys * 0.088 + 1.4, oxB + 5.1, oyA + 2.3) * 0.22 +
+            fastNoise2D(xCss * 0.115 - 7.3, ys * 0.19 + 4.9, oxA + 19.4, oyB + 8.1) * 0.075;
+
+          // Primary calligraphic Nero Portoro gold marble vein (~14 deg sweeping angle)
+          const p1 = (ys * 0.036 + xCss * 0.0086 + wm * 0.56 + crinkle) * Math.PI;
+          const d1 = Math.abs(Math.sin(p1));
+          // Organic width variation along the vein (delicate filaments swelling into sculpted ribbons)
+          const widthMod = 0.72 + 0.52 * veil;
+          const core1 = Math.exp(-((d1 / (0.042 * widthMod)) ** 2));
+          const body1 = Math.exp(-((d1 / (0.095 * widthMod)) ** 2));
+          const pen1 = Math.exp(-((d1 / (0.21 * widthMod)) ** 2));
+
+          // Secondary branching gold hairline veins (~ -19 deg complementary mineral fissure)
+          const p2 = (ys * 0.048 - xCss * 0.0112 + ws * 0.52 - crinkle * 0.85) * Math.PI;
+          const d2 = Math.abs(Math.sin(p2));
+          const body2 = Math.exp(-((d2 / 0.048) ** 2));
+          const pen2 = Math.exp(-((d2 / 0.115) ** 2));
+
+          const env1 = 0.32 + 0.68 * veil;
+          const env2 = 0.25 + 0.55 * (1 - veil * 0.45);
+          haloSum += pen1 * env1 * 0.55 + pen2 * env2 * 0.32;
+          goldSum += body1 * env1 + body2 * env2 * 0.56;
+          crestSum += core1 * env1 + body2 * body2 * env2 * 0.34;
+          subSum += body2 * env2;
+        }
+
+        const halo = Math.min(1, haloSum * 0.5);
+        const gold = Math.min(1, goldSum * 0.5);
+        const crest = Math.min(1, crestSum * 0.5);
+        const subHair = Math.min(1, subSum * 0.5);
+
+        // 3. Physically based 3-tier 24K gold metallic reflectance driven by studio rig
+        const metalReflect = 0.74 + 0.42 * studioL + 0.46 * specLobe;
+        // Tier A: Warm antique bronze-umber stone fracture penumbra
+        if (halo > 0.008) {
+          const ha = halo * 0.42;
+          baseR = baseR * (1 - ha) + 92 * metalReflect * ha;
+          baseG = baseG * (1 - ha) + 64 * metalReflect * ha;
+          baseB = baseB * (1 - ha) + 22 * metalReflect * ha;
+        }
+        // Tier B: Rich burnished 24K Nero Portoro gold body (#c89b3c -> #e8c366)
+        if (gold > 0.006) {
+          const ga = Math.min(0.86, gold * 0.78);
+          const warmShift = 1 - subHair * 0.14;
+          baseR = baseR * (1 - ga) + 204 * metalReflect * warmShift * ga;
+          baseG = baseG * (1 - ga) + 156 * metalReflect * warmShift * ga;
+          baseB = baseB * (1 - ga) + 56 * metalReflect * ga;
+        }
+        // Tier C: Crisp champagne-gold 24K specular crest ridge along vein center
+        if (crest > 0.01) {
+          const ca = Math.min(0.72, crest * (0.44 + 0.42 * specLobe));
+          baseR = baseR * (1 - ca) + 248 * ca;
+          baseG = baseG * (1 - ca) + 218 * ca;
+          baseB = baseB * (1 - ca) + 132 * ca;
+        }
+
+        // Triangular-PDF micro-dither eliminates 8-bit banding on obsidian gradients
+        dith ^= dith << 13;
+        dith ^= dith >>> 17;
+        dith ^= dith << 5;
+        const d = ((dith & 255) - ((dith >>> 8) & 255)) * 0.004;
+
+        out32[rowOff + x] = packRgba32(baseR + d, baseG + d, baseB + d, alphaByte);
+
+        cld += dCld;
+        wm += dWm;
+        ws += dWs;
+        veil += dVeil;
+      }
+    }
+  }
+
+  // Seamless organic top lacquer edge: ZERO harsh bright top stripe (subtle meniscus micro-wrap only)
+  if (opts.showChamfer && !opts.isSwatch && H >= 10) {
+    const cornerFadePx = Math.min(44, W * 0.06);
+    for (let x = 0; x < W; x++) {
+      let cf = 1;
+      if (x < cornerFadePx) {
+        const t = x / cornerFadePx;
+        cf = t * t * (3 - 2 * t);
+      } else if (x > W - 1 - cornerFadePx) {
+        const t = (W - 1 - x) / cornerFadePx;
+        cf = t * t * (3 - 2 * t);
+      }
+      const L = colLight[x] ?? 0;
+      const a = (0.07 + 0.09 * L) * cf;
+      if (a <= 0.002) continue;
+      const baseP = out32[x] ?? 0;
+      const invA = 1 - a;
+      out32[x] = packRgba32(
+        unpackR(baseP) * invA + 44 * a,
+        unpackG(baseP) * invA + 38 * a,
+        unpackB(baseP) * invA + 28 * a,
         alphaByte,
       );
     }
@@ -4581,6 +4859,9 @@ export function renderLab3FinishIntoImageData(
       renderDarkOledPureIntoImageData(imageData, opts);
       return;
     case "kyoto-obsidian":
+      renderKyotoGoldMarbleIntoImageData(imageData, opts);
+      return;
+    case "wajima-lacquer":
       renderKyotoSumiSilkIntoImageData(imageData, opts);
       return;
     case "botanical-porcelain":
@@ -4625,6 +4906,7 @@ export const DAYLIGHT_CLASSIC_CARBON_PBR_IDS: ReadonlySet<string> =
   new Set<DaylightClassicCarbonPbrFinishId>([
     "dark-oled",
     "kyoto-obsidian",
+    "wajima-lacquer",
     "botanical-porcelain",
     "warm-oled",
     "classic-light",

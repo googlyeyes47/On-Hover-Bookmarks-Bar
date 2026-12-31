@@ -2472,7 +2472,7 @@ export function createExtensionsStudioPanel(
     { className: "ext-bridge-explainer" },
     el("strong", { text: "1-Click Extension Popup Launch via Local Companion" }),
     el("p", {
-      text: "Chrome forbids extensions from opening another extension's popup directly. The optional local-only Rust bridge dispatches your allowlisted keyboard shortcut to Chrome so clicking any pinned pill or row opens its popup immediately.",
+      text: "Chrome forbids extensions from opening another extension's popup directly. On Windows (v2.0.1+), the local Rust bridge uses native Windows UI Automation to click your extension's toolbar button or Extensions menu entry with zero keyboard shortcuts required. On macOS, Linux, and Windows, it also dispatches any allowlisted shortcuts you assign.",
     }),
   );
   extBridgePanel.appendChild(bridgeExplainer);
@@ -2525,7 +2525,7 @@ export function createExtensionsStudioPanel(
     "extensions",
     extensionsCard,
     "Enable Native Shortcut Bridge",
-    "Dispatch assigned extension shortcuts through the local companion host when clicking pinned pills or extension rows.",
+    "Launch extension popups on click via zero-shortcut Windows UI Automation (v2.0.1+) or assigned shortcuts on any OS.",
     "nativeBridgeEnabled",
     {
       extSubPanel: "bridge",
@@ -2535,10 +2535,11 @@ export function createExtensionsStudioPanel(
           return "Requires optional Native Messaging permission (toggling on will prompt for permission).";
         }
         return s.nativeBridgeEnabled
-          ? "Active — clicking a pinned pill or row with a shortcut launches it via the local companion."
+          ? "Active — clicking any pinned pill or row opens its popup via Windows UI Automation (zero shortcuts) or its assigned shortcut."
           : "Disabled — shortcut badges remain visible as reference without triggering the companion.";
       },
-      keywords: "native shortcut bridge companion host launch popup local rust nativeMessaging",
+      keywords:
+        "native shortcut bridge companion host launch popup local rust nativeMessaging uia automation zero shortcut",
       onBeforeChange: (nextChecked, checkbox) => {
         if (nextChecked && !nativeBridgePermissionGranted) {
           requestNativeMessagingSync({ enableSettingOnGrant: true, revertCheckbox: checkbox });
@@ -3123,13 +3124,28 @@ export function createExtensionsStudioPanel(
         bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0"} connected on Wayland (synthetic keys require X11; Wayland/XWayland sessions are blocked for security).${latency}`;
         extBridgeDot.dataset.status = "warn";
       } else {
+        const versionParts = (lastBridgePing.hostVersion ?? "0.0.0")
+          .split(".")
+          .map((n) => Number.parseInt(n, 10) || 0);
+        const [maj = 0, min = 0, pat = 0] = versionParts;
+        const supportsWinUia =
+          plat === "windows" && (maj > 2 || (maj === 2 && (min > 0 || pat >= 1)));
+
         bridgeStep2El.dataset.completed = "true";
         bridgeStep3El.dataset.completed = "true";
         bridgePingBtn.className = "btn btn-sm";
         bridgeBanner.dataset.state = "granted";
         bridgeHealthPill.dataset.state = "granted";
-        bridgeHealthLabel.textContent = "Bridge Connected";
-        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0"} · ${plat} (${ds}) · Ready${latency}`;
+        if (supportsWinUia) {
+          bridgeHealthLabel.textContent = "Zero-Shortcut UIA Ready";
+          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.1"} · ${plat} (${ds}) · Zero-Shortcut UI Automation + Shortcuts Ready${latency}`;
+        } else if (plat === "windows") {
+          bridgeHealthLabel.textContent = "Bridge Connected (Update Available)";
+          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.0"} · ${plat} (${ds}) · Re-run Step 2 installer for v2.0.1 Zero-Shortcut UI Automation${latency}`;
+        } else {
+          bridgeHealthLabel.textContent = "Bridge Connected";
+          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.1"} · ${plat} (${ds}) · Ready${latency}`;
+        }
         extBridgeDot.dataset.status = "connected";
       }
       return;

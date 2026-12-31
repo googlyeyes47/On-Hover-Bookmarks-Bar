@@ -12,6 +12,7 @@ import type {
   BarLayout,
   BaseNonMetalThemeId,
   BrowserThemePresetId,
+  CornerResizeIconStyle,
   CustomStylePreset,
   DefaultClickAction,
   DensityMode,
@@ -116,6 +117,10 @@ export const DEFAULT_SETTINGS: Settings = {
   barHeightPx: 34,
   barMaxWidthPct: 100,
   allowCornerResize: true,
+  showCornerResizeIcon: true,
+  cornerResizeStyle: "bracket",
+  cornerResizeOpacityPct: 45,
+  cornerResizeThicknessPx: 1.5,
   barPaddingXPx: 8,
   fontSizePx: 12,
   iconSizePx: 16,
@@ -131,7 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showFavicons: true,
   folderIconStyle: "chrome",
   barBorderStyle: "subtle",
-  barBorderWidthPx: 1,
+  barBorderWidthPx: 0,
   barBorderCustomHex: "",
   showBarBottomOutline: false,
   showLegacyThemes: false,
@@ -176,6 +181,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bulkOpenWarnThreshold: 10,
   tooltipMode: "title-and-url",
   frecencyRanking: true,
+  globalSearchShortcut: true,
   quickBookmarkMode: "instant",
 
   // Per-Site Rules
@@ -236,7 +242,7 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassTint: false,
       showHairlineBorder: true,
       barBorderStyle: "subtle",
-      barBorderWidthPx: 1,
+      barBorderWidthPx: 0,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 7,
@@ -523,18 +529,33 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   {
     id: "kyoto-obsidian",
     name: "Kyoto Ink & Gold",
-    tagline: "Mirror-polished Wajima urushi lacquer & 24K kinpun gold",
+    tagline: "Obsidian Nero Portoro marble & high-res 24K kintsugi gold veins",
     category: "dark",
-    barHex: "#0b0d12",
-    menuHex: "#141820",
+    barHex: "#0b0c11",
+    menuHex: "#15161e",
     surfaceTexture: "lacquer",
     suggestedAccent: "amber",
     isDark: true,
     familyId: "kyoto-obsidian",
-    editionName: "Wajima Urushi Lacquer & 24K Kinpun",
+    editionName: "Obsidian Nero Portoro & 24K Gold Marble",
     pbrFinishId: "kyoto-obsidian",
     nonMetalJuryRank: 3,
     juryScore: 97,
+  },
+  {
+    id: "wajima-lacquer",
+    name: "Wajima Lacquer",
+    tagline: "20-coat Japanese roiro-urushi black lacquer & sumi ink washes",
+    category: "dark",
+    barHex: "#0b0d12",
+    menuHex: "#141820",
+    surfaceTexture: "lacquer",
+    suggestedAccent: "slate",
+    isDark: true,
+    familyId: "wajima-lacquer",
+    editionName: "Wajima Roiro-Urushi Lacquer & Sumi Silk",
+    pbrFinishId: "wajima-lacquer",
+    juryScore: 96,
   },
 
   // ── 3 Curated Daylight Themes ─────────────────────────────────────────────
@@ -1741,6 +1762,30 @@ export function sanitizeSettings(raw: unknown): Settings {
       Object.hasOwn(input, "allowCornerResize") && typeof input.allowCornerResize === "boolean"
         ? input.allowCornerResize
         : DEFAULT_SETTINGS.allowCornerResize,
+    showCornerResizeIcon:
+      Object.hasOwn(input, "showCornerResizeIcon") &&
+      typeof input.showCornerResizeIcon === "boolean"
+        ? input.showCornerResizeIcon
+        : DEFAULT_SETTINGS.showCornerResizeIcon,
+    cornerResizeStyle:
+      Object.hasOwn(input, "cornerResizeStyle") &&
+      typeof input.cornerResizeStyle === "string" &&
+      (input.cornerResizeStyle === "bracket" ||
+        input.cornerResizeStyle === "diagonal" ||
+        input.cornerResizeStyle === "chevron" ||
+        input.cornerResizeStyle === "dots" ||
+        input.cornerResizeStyle === "arc")
+        ? (input.cornerResizeStyle as CornerResizeIconStyle)
+        : DEFAULT_SETTINGS.cornerResizeStyle,
+    cornerResizeOpacityPct: Object.hasOwn(input, "cornerResizeOpacityPct")
+      ? clampInt(input.cornerResizeOpacityPct, 0, 100, DEFAULT_SETTINGS.cornerResizeOpacityPct)
+      : DEFAULT_SETTINGS.cornerResizeOpacityPct,
+    cornerResizeThicknessPx:
+      Object.hasOwn(input, "cornerResizeThicknessPx") &&
+      typeof input.cornerResizeThicknessPx === "number" &&
+      Number.isFinite(input.cornerResizeThicknessPx)
+        ? Math.max(1, Math.min(4, Math.round(input.cornerResizeThicknessPx * 2) / 2))
+        : DEFAULT_SETTINGS.cornerResizeThicknessPx,
     barPaddingXPx: clampInt(input.barPaddingXPx, 4, 24, DEFAULT_SETTINGS.barPaddingXPx),
     fontSizePx: clampInt(input.fontSizePx, 10, 18, DEFAULT_SETTINGS.fontSizePx),
     iconSizePx: clampInt(input.iconSizePx, 12, 32, DEFAULT_SETTINGS.iconSizePx),
@@ -1818,7 +1863,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? clampInt(input.shadowIntensityPct, 50, 150, DEFAULT_SETTINGS.shadowIntensityPct)
       : DEFAULT_SETTINGS.shadowIntensityPct,
     tooltipDelayMs: Object.hasOwn(input, "tooltipDelayMs")
-      ? clampInt(input.tooltipDelayMs, 150, 800, DEFAULT_SETTINGS.tooltipDelayMs)
+      ? clampInt(input.tooltipDelayMs, 150, 5000, DEFAULT_SETTINGS.tooltipDelayMs)
       : DEFAULT_SETTINGS.tooltipDelayMs,
     menuItemDensity:
       Object.hasOwn(input, "menuItemDensity") &&
@@ -1938,6 +1983,11 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.frecencyRanking === "boolean"
         ? input.frecencyRanking
         : DEFAULT_SETTINGS.frecencyRanking,
+    globalSearchShortcut:
+      Object.hasOwn(input, "globalSearchShortcut") &&
+      typeof input.globalSearchShortcut === "boolean"
+        ? input.globalSearchShortcut
+        : DEFAULT_SETTINGS.globalSearchShortcut,
     quickBookmarkMode:
       typeof input.quickBookmarkMode === "string" &&
       QUICK_BOOKMARK_MODES.has(input.quickBookmarkMode as QuickBookmarkMode)
