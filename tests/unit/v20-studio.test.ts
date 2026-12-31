@@ -101,9 +101,16 @@ describe("v2.0 Chrome manifest hygiene", () => {
     expect(manifest.version).toBe("2.0.0");
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.description.length).toBeLessThanOrEqual(132);
-    expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
+    expect(manifest.permissions).toEqual([
+      "bookmarks",
+      "favicon",
+      "storage",
+      "scripting",
+      "management",
+      "offscreen",
+    ]);
     expect(manifest.permissions).not.toContain("tabs");
-    expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
+    expect(manifest.optional_permissions).toEqual(["nativeMessaging"]);
     expect(manifest.web_accessible_resources).toBeUndefined();
   });
 });
