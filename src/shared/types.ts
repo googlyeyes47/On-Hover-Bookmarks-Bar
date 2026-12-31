@@ -255,6 +255,7 @@ export interface Settings {
   overflowMode: OverflowMode;
   barHeightPx: number;
   barMaxWidthPct: number;
+  allowCornerResize: boolean;
   barPaddingXPx: number;
   fontSizePx: number;
   iconSizePx: number;
@@ -711,6 +712,19 @@ export type BgRequest =
       type: "SET_EXTENSIONS_UI_PREF";
       extensionsViewMode?: ExtensionsViewMode;
       showExtensionsButton?: boolean;
+    }
+  | {
+      type: "SET_BAR_GEOMETRY";
+      barHeightPx?: number;
+      barMaxWidthPct?: number;
+    }
+  | {
+      type: "SET_QUICK_BAR_PREF";
+      barLayout?: BarLayout;
+      depth3d?: Depth3DMode;
+      allowCornerResize?: boolean;
+      folderIconStyle?: FolderIconStyle;
+      themeMode?: ThemeMode;
     }
   | { type: "TOGGLE_PIN_EXTENSION"; id: string; pinned?: boolean }
   | { type: "CLEAR_PINNED_EXTENSIONS" }

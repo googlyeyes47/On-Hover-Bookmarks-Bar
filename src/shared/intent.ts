@@ -49,14 +49,16 @@ export function hasModifier(sample: PointerSample, key: ModifierKey): boolean {
 
 /**
  * Pure, testable Hover Intent State Machine.
- * - Zero heap allocations on pointermove hot-path (uses primitive lastClientY/lastTimestamp).
+ * - Zero heap allocations on pointermove hot-path.
  * - Scales triggerZonePx accurately across browser zoom levels (50%-300%).
  * - Properly tracks pointerInsideBar so releasing menu/search/modal locks closes cleanly.
  * - Hard-suppresses in fullscreen/pointer-lock even when pinned, restoring on exit.
+ * - Keeps keyboard-command-opened bars (`commandOpen`) solidly open until hover-enter, click outside, or toggle.
  */
 export class HoverIntentController {
   private state: BarVisibilityState = "hidden";
   private pinned = false;
+  private commandOpen = false;
   private suppressed = false;
   private pointerInsideBar = false;
   private zoom = 1;
@@ -64,8 +66,6 @@ export class HoverIntentController {
   private armTimer: number | null = null;
   private armZone: RevealTriggerZone = "bar";
   private closeTimer: number | null = null;
-  private lastClientY = Number.NaN;
-  private lastTimestamp = 0;
   private settings: Settings;
   private siteRule: SiteRuleMode;
   private readonly callbacks: IntentCallbacks;
@@ -93,6 +93,10 @@ export class HoverIntentController {
 
   isPinned(): boolean {
     return this.pinned;
+  }
+
+  isCommandOpen(): boolean {
+    return this.commandOpen;
   }
 
   isVisible(): boolean {
@@ -136,6 +140,7 @@ export class HoverIntentController {
     if (this.suppressed === suppressed) return;
     this.suppressed = suppressed;
     if (suppressed) {
+      this.commandOpen = false;
       this.clearArmTimer();
       this.clearCloseTimer();
       if (this.isVisible()) {
@@ -161,6 +166,7 @@ export class HoverIntentController {
         !this.hasActiveLocks() &&
         !this.pointerInsideBar &&
         !this.pinned &&
+        !this.commandOpen &&
         this.state === "visible"
       ) {
         this.scheduleClose();
@@ -210,6 +216,7 @@ export class HoverIntentController {
   forceHide(): void {
     this.clearArmTimer();
     this.clearCloseTimer();
+    this.commandOpen = false;
     if (this.pinned && this.siteRule !== "disabled" && !this.suppressed) {
       return;
     }
@@ -233,12 +240,24 @@ export class HoverIntentController {
     }
   }
 
-  onPointerMove(sample: PointerSample): void {
-    const prevY = this.lastClientY;
-    const prevTs = this.lastTimestamp;
-    this.lastClientY = sample.clientY;
-    this.lastTimestamp = sample.timestamp;
+  toggleByCommand(): boolean {
+    if (this.isVisible()) {
+      this.commandOpen = false;
+      if (this.pinned) {
+        this.pinned = false;
+        this.callbacks.onPinChange?.(false);
+      }
+      this.forceHide();
+      return false;
+    }
+    const shown = this.forceShow();
+    if (shown) {
+      this.commandOpen = true;
+    }
+    return shown;
+  }
 
+  onPointerMove(sample: PointerSample): void {
     if (this.suppressed || this.siteRule === "disabled") {
       this.clearArmTimer();
       return;
@@ -268,7 +287,12 @@ export class HoverIntentController {
         if (inTopRightCorner) {
           this.callbacks.onCornerHover?.();
         }
-      } else if (this.state === "visible" && !this.pinned && !this.hasActiveLocks()) {
+      } else if (
+        this.state === "visible" &&
+        !this.pinned &&
+        !this.commandOpen &&
+        !this.hasActiveLocks()
+      ) {
         if (sample.clientY > this.effectiveBarBand()) {
           // Self-heal stale pointerInsideBar (e.g. when HTML5 DnD suppressed pointerleave)
           this.pointerInsideBar = false;
@@ -298,17 +322,11 @@ export class HoverIntentController {
       return;
     }
 
-    let fastUpwardSweep = false;
-    if (!Number.isNaN(prevY) && sample.timestamp > prevTs) {
-      const dt = sample.timestamp - prevTs;
-      const vy = (sample.clientY - prevY) / dt;
-      if (vy < -0.9) {
-        fastUpwardSweep = true;
-      }
-    }
-
     const zone: RevealTriggerZone = inTopRightCorner ? "extensions-corner" : "bar";
-    if (this.settings.triggerMode === "edge-bump" && !needsModifier) {
+    if (
+      (this.settings.triggerMode === "edge-bump" && !needsModifier) ||
+      this.settings.dwellMs <= 0
+    ) {
       this.forceShow(zone);
       return;
     }
@@ -316,9 +334,7 @@ export class HoverIntentController {
     this.armZone = zone;
     if (this.state !== "arming") {
       this.state = "arming";
-      const delay = fastUpwardSweep
-        ? Math.max(this.settings.dwellMs + 70, 220)
-        : this.settings.dwellMs;
+      const delay = this.settings.dwellMs;
       this.armTimer = this.timers.setTimeout(() => {
         this.armTimer = null;
         if (this.state !== "arming") return;
@@ -344,6 +360,7 @@ export class HoverIntentController {
       this.state === "visible" &&
       !this.pointerInsideBar &&
       !this.pinned &&
+      !this.commandOpen &&
       !this.hasActiveLocks()
     ) {
       this.scheduleClose();
@@ -357,7 +374,7 @@ export class HoverIntentController {
       this.forceShow();
       return;
     }
-    if (this.state === "visible" && !this.pinned && !this.hasActiveLocks()) {
+    if (this.state === "visible" && !this.pinned && !this.commandOpen && !this.hasActiveLocks()) {
       if (clientY > Math.max(this.effectiveBarBand(), band)) {
         this.pointerInsideBar = false;
         this.scheduleClose();
@@ -367,6 +384,7 @@ export class HoverIntentController {
 
   onBarEnter(): void {
     this.pointerInsideBar = true;
+    this.commandOpen = false;
     this.clearCloseTimer();
     if (this.state === "closing") {
       this.state = "visible";
@@ -397,7 +415,8 @@ export class HoverIntentController {
     this.clearCloseTimer();
     this.closeTimer = this.timers.setTimeout(() => {
       this.closeTimer = null;
-      if (this.state === "closing" && !this.pinned && !this.hasActiveLocks()) {
+      if (this.state === "closing" && !this.pinned && !this.commandOpen && !this.hasActiveLocks()) {
+        this.commandOpen = false;
         this.state = "hidden";
         this.callbacks.onHide();
       }

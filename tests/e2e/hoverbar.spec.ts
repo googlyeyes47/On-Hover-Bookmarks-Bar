@@ -308,9 +308,12 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     });
     expect(brushedState.texture).toBe("brushed-metal");
     expect(brushedState.matchDropdown).toBe("true");
-    expect(brushedState.barBgImg).toContain("repeating-linear-gradient");
+    expect(brushedState.barBgImg).toContain("linear-gradient");
+    expect(brushedState.barBgImg).not.toContain("repeating-linear-gradient");
     expect(brushedState.menuVisible).toBe(true);
-    expect(brushedState.menuBgImg).toContain("repeating-linear-gradient");
+    expect(brushedState.menuBgImg).toContain("linear-gradient");
+    expect(brushedState.menuBgImg).not.toContain("repeating-linear-gradient");
+    expect(brushedState.menuBgImg).not.toBe(brushedState.barBgImg);
 
     // Verify Size Scale preset ("Large") applies harmonious bar height, icon, font & gap cleanly
     await optionsPage.getByRole("radio", { name: /^Large/i }).click();
@@ -816,46 +819,50 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(kbdCtx.ctxItems.some((i) => /Hover Bar Settings|Bar controls/i.test(i.text))).toBe(true);
     await v15Page.keyboard.press("Escape");
 
-    // 8. v1.6–v1.7 Least-Privilege Manifest & Ungranted Extensions List Hover-Expand Verification
+    // 8. v2.0 Least-Privilege Manifest & Immediate Extensions List Verification
+    // ("management" and "offscreen" are required so Chrome's MV3 SW initializes chrome.management.getAll
+    // immediately on load; "nativeMessaging" stays strictly optional until user opts into the Native Bridge.)
     const builtManifest = JSON.parse(readFileSync(join(EXT_PATH, "manifest.json"), "utf8")) as {
       permissions?: string[];
       optional_permissions?: string[];
       web_accessible_resources?: unknown;
     };
-    expect(builtManifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
-    expect(builtManifest.optional_permissions).toEqual([
+    expect(builtManifest.permissions).toEqual([
+      "bookmarks",
+      "favicon",
+      "storage",
+      "scripting",
       "management",
       "offscreen",
-      "nativeMessaging",
     ]);
+    expect(builtManifest.optional_permissions).toEqual(["nativeMessaging"]);
     expect(builtManifest.web_accessible_resources).toBeUndefined();
 
-    // Ungranted RPCs must fail closed cleanly (GET_EXTENSIONS_STATE returns permissionGranted: false)
-    const ungrantedExtCheck = await optionsPage.evaluate(async () => {
+    // Unmodified dist/chrome must return real installed extensions immediately (zero "All 0" bug),
+    // while optional nativeMessaging stays ungranted and fails closed cleanly.
+    const extStateCheck = await optionsPage.evaluate(async () => {
       const state = await chrome.runtime.sendMessage({ type: "GET_EXTENSIONS_STATE" });
-      const blockedToggle = await chrome.runtime.sendMessage({
+      const blockedSelfToggle = await chrome.runtime.sendMessage({
         type: "SET_EXTENSION_ENABLED",
         id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         enabled: false,
       });
-      const blockedProfile = await chrome.runtime.sendMessage({
-        type: "APPLY_EXTENSION_PROFILE",
-        preset: "minimal",
-      });
       const pingUnpermitted = await chrome.runtime.sendMessage({
         type: "PING_NATIVE_BRIDGE",
       });
-      return { state, blockedToggle, blockedProfile, pingUnpermitted };
+      return { state, blockedSelfToggle, pingUnpermitted };
     });
-    expect(ungrantedExtCheck.state.ok).toBe(true);
-    expect(ungrantedExtCheck.state.data.permissionGranted).toBe(false);
-    expect(ungrantedExtCheck.state.data.nativeBridgePermissionGranted).toBe(false);
-    expect(ungrantedExtCheck.state.data.items).toEqual([]);
-    expect(ungrantedExtCheck.blockedToggle.ok).toBe(false);
-    expect(ungrantedExtCheck.blockedProfile.ok).toBe(false);
-    expect(ungrantedExtCheck.pingUnpermitted.ok).toBe(true);
-    expect(ungrantedExtCheck.pingUnpermitted.data.connected).toBe(false);
-    expect(ungrantedExtCheck.pingUnpermitted.data.permissionGranted).toBe(false);
+    expect(extStateCheck.state.ok).toBe(true);
+    expect(extStateCheck.state.data.permissionGranted).toBe(true);
+    expect(extStateCheck.state.data.nativeBridgePermissionGranted).toBe(false);
+    expect(extStateCheck.state.data.items.length).toBeGreaterThanOrEqual(1);
+    expect(
+      extStateCheck.state.data.items.some((item: { isSelf?: boolean }) => item.isSelf === true),
+    ).toBe(true);
+    expect(extStateCheck.blockedSelfToggle.ok).toBe(false);
+    expect(extStateCheck.pingUnpermitted.ok).toBe(true);
+    expect(extStateCheck.pingUnpermitted.data.connected).toBe(false);
+    expect(extStateCheck.pingUnpermitted.data.permissionGranted).toBe(false);
 
     // Re-show Extensions button in Options (on dedicated Extensions tab), verify Sticky Live Preview Extensions dropdown, and hover on strict-CSP page
     await optionsPage.bringToFront();
@@ -926,14 +933,21 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
           return {
             open: Boolean(panel),
             hasOnboard: Boolean(panel?.querySelector(".hb-ext-onboard")),
+            rowCount: panel ? panel.querySelectorAll(".hb-ext-row, .hb-ext-tile").length : 0,
             text: (panel?.textContent || "").trim(),
           };
         }`,
       });
-      const val = panelInfo.result.value as { open: boolean; hasOnboard: boolean; text: string };
+      const val = panelInfo.result.value as {
+        open: boolean;
+        hasOnboard: boolean;
+        rowCount: number;
+        text: string;
+      };
       expect(val.open).toBe(true);
-      expect(val.hasOnboard).toBe(true);
-      expect(val.text).toMatch(/Enable Extensions List/i);
+      expect(val.hasOnboard).toBe(false);
+      expect(val.rowCount).toBeGreaterThanOrEqual(1);
+      expect(val.text).toMatch(/Hover Bar/i);
     }
 
     // Zero CSP violations & zero page errors on strict-CSP page & Options
@@ -1199,11 +1213,24 @@ test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed e
     // 3. Real 1-click disable & re-enable toggle via chrome.management.setEnabled()!
     if (!targetRow) throw new Error("Missing targetRow");
     await page.bringToFront();
-    await page.mouse.click(targetRow.switchCx, targetRow.switchCy);
-    await page.waitForTimeout(250);
-    expect(
-      await sw.evaluate(async (id) => (await chrome.management.get(id)).enabled, targetId),
-    ).toBe(false);
+    const enabledSwitchPos = await evalShadow<{ cx: number; cy: number } | null>(
+      `function() {
+        const sw = this.querySelector('.hb-ext-row[data-id="${targetId}"] .hb-ext-switch');
+        if (!sw) return null;
+        const r = sw.getBoundingClientRect();
+        return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
+      }`,
+    );
+    expect(enabledSwitchPos).not.toBeNull();
+    if (enabledSwitchPos) {
+      await page.mouse.click(enabledSwitchPos.cx, enabledSwitchPos.cy);
+    }
+    await expect
+      .poll(
+        async () => sw.evaluate(async (id) => (await chrome.management.get(id)).enabled, targetId),
+        { timeout: 3000 },
+      )
+      .toBe(false);
     // Re-read row switch coords (sort order may move disabled row down) and re-enable
     const disabledSwitchPos = await evalShadow<{ cx: number; cy: number } | null>(
       `function() {
@@ -1216,11 +1243,13 @@ test("Hover Bar v1.6 Hover-Expanding Extensions List works with real installed e
     expect(disabledSwitchPos).not.toBeNull();
     if (disabledSwitchPos) {
       await page.mouse.click(disabledSwitchPos.cx, disabledSwitchPos.cy);
-      await page.waitForTimeout(250);
     }
-    expect(
-      await sw.evaluate(async (id) => (await chrome.management.get(id)).enabled, targetId),
-    ).toBe(true);
+    await expect
+      .poll(
+        async () => sw.evaluate(async (id) => (await chrome.management.get(id)).enabled, targetId),
+        { timeout: 3000 },
+      )
+      .toBe(true);
 
     // 4. Switch List -> Compact Grid view live
     await page.mouse.click(extPanel.viewBtnCx, extPanel.viewBtnCy);
@@ -1369,6 +1398,8 @@ test("Hover Bar v1.7 Pinned Bar Pills, Shortcut Badges, Multi-Extension Profile 
       "true",
     );
     await expect(optionsPage.locator("#hb-bridge-ext-id")).toHaveText(extId);
+    await expect(optionsPage.locator("#hb-bridge-setup-wizard")).toBeVisible();
+    await expect(optionsPage.locator("#hb-bridge-download-installer-btn")).toBeVisible();
 
     const setupResult = await optionsPage.evaluate(
       async ({ alphaId, betaId, selfId }) => {
@@ -1615,8 +1646,15 @@ test("Hover Bar v1.8 Chrome-native Shadow DOM tooltips, native right-click Cut/C
     web_accessible_resources?: unknown;
   };
   expect(manifest.version).toBe("2.0.0");
-  expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
-  expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
+  expect(manifest.permissions).toEqual([
+    "bookmarks",
+    "favicon",
+    "storage",
+    "scripting",
+    "management",
+    "offscreen",
+  ]);
+  expect(manifest.optional_permissions).toEqual(["nativeMessaging"]);
   expect(manifest.web_accessible_resources).toBeUndefined();
 
   const { server, baseUrl } = await startTortureServer();
@@ -2373,6 +2411,13 @@ test("Hover Bar v2.0 Design, Layout & Organization Pass (P0-1..P0-7, P1-1..P1-6)
     await expect(
       popupPage.locator('#hb-pop-drawer-panel-tune [data-drawer-row="folders"]'),
     ).toBeVisible();
+    const popSizeRow = popupPage.locator('#hb-pop-drawer-panel-tune [data-drawer-row="size"]');
+    await popSizeRow.scrollIntoViewIfNeeded();
+    await expect(popSizeRow).toBeVisible();
+    const popSizeLabels = await popSizeRow
+      .locator(".seg-btn")
+      .evaluateAll((btns) => btns.map((b) => (b.textContent ?? "").trim()));
+    expect(popSizeLabels).toEqual(["Compact", "Standard", "Comfortable", "Large"]);
     await popupPage
       .locator("#hb-pop-drawer-panel-tune #hb-pop-saved-looks")
       .scrollIntoViewIfNeeded();
@@ -2608,6 +2653,136 @@ test("Hover Bar v2.0 Design, Layout & Organization Pass (P0-1..P0-7, P1-1..P1-6)
       )
       .toBe("linen");
 
+    // PC feedback polish: Bar Height (24–540), Bar Width (10–100), Icon Size (12–32), and Corner Resize toggle directly visible on Appearance (NOT inside collapsed fine-tune drawer)
+    const barHeightSlider = optionsPage.locator('input[data-setting-key="barHeightPx"]');
+    const barWidthSlider = optionsPage.locator('input[data-setting-key="barMaxWidthPct"]');
+    const iconSizeSlider = optionsPage.locator('input[data-setting-key="iconSizePx"]');
+    const cornerResizeToggle = optionsPage.locator("#hb-corner-resize-toggle");
+    await barHeightSlider.scrollIntoViewIfNeeded();
+    await expect(barHeightSlider).toBeVisible();
+    await expect(barHeightSlider).toHaveAttribute("min", "24");
+    await expect(barHeightSlider).toHaveAttribute("max", "540");
+    await expect(barWidthSlider).toBeVisible();
+    await expect(barWidthSlider).toHaveAttribute("min", "10");
+    await expect(barWidthSlider).toHaveAttribute("max", "100");
+    await expect(iconSizeSlider).toBeVisible();
+    await expect(iconSizeSlider).toHaveAttribute("min", "12");
+    await expect(iconSizeSlider).toHaveAttribute("max", "32");
+    await expect(cornerResizeToggle).toBeVisible();
+    await expect(cornerResizeToggle).toBeChecked();
+    const sizingOutsideDetails = await optionsPage.evaluate(() => {
+      const barEl = document.querySelector('input[data-setting-key="barHeightPx"]');
+      const widthEl = document.querySelector('input[data-setting-key="barMaxWidthPct"]');
+      const iconEl = document.querySelector('input[data-setting-key="iconSizePx"]');
+      const cornerEl = document.querySelector("#hb-corner-resize-toggle");
+      return {
+        barOutsideDetails: Boolean(barEl) && !barEl?.closest("details"),
+        widthOutsideDetails: Boolean(widthEl) && !widthEl?.closest("details"),
+        iconOutsideDetails: Boolean(iconEl) && !iconEl?.closest("details"),
+        cornerOutsideDetails: Boolean(cornerEl) && !cornerEl?.closest("details"),
+      };
+    });
+    expect(sizingOutsideDetails.barOutsideDetails).toBe(true);
+    expect(sizingOutsideDetails.widthOutsideDetails).toBe(true);
+    expect(sizingOutsideDetails.iconOutsideDetails).toBe(true);
+    expect(sizingOutsideDetails.cornerOutsideDetails).toBe(true);
+
+    // PC feedback polish: Behavior & Motion shows Hover Reveal Delay (Immediate (0.00s), 0–2000ms, step=10), +0.01s stepper, and Top Trigger Zone (4–32px, default 14px)
+    await optionsPage.locator("#tab-behavior").click();
+    await expect(optionsPage.locator("#panel-behavior")).toBeVisible();
+    const dwellRow = optionsPage
+      .locator("#panel-behavior .row")
+      .filter({ has: optionsPage.locator('input[data-setting-key="dwellMs"]') });
+    await expect(dwellRow.locator(".row-label")).toHaveText("Hover Reveal Delay");
+    const dwellSlider = dwellRow.locator('input[data-setting-key="dwellMs"]');
+    await expect(dwellSlider).toHaveAttribute("min", "0");
+    await expect(dwellSlider).toHaveAttribute("max", "2000");
+    await expect(dwellSlider).toHaveAttribute("step", "10");
+    await expect(dwellRow.locator(".range-val")).toHaveText("Immediate (0.00s)");
+    const dwellIncBtn = optionsPage.locator(
+      'button[data-range-step="inc"][data-setting-key="dwellMs"]',
+    );
+    await expect(dwellIncBtn).toBeVisible();
+    await dwellIncBtn.click();
+    await expect(dwellRow.locator(".range-val")).toHaveText("0.01s");
+    await expect
+      .poll(async () =>
+        optionsPage.evaluate(async () => {
+          const r = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+          return r.data?.settings?.dwellMs;
+        }),
+      )
+      .toBe(10);
+    // Decrement back to Immediate (0.00s) before testing live top-edge hover reveal on options.html
+    await optionsPage.locator('button[data-range-step="dec"][data-setting-key="dwellMs"]').click();
+    await expect(dwellRow.locator(".range-val")).toHaveText("Immediate (0.00s)");
+    await expect
+      .poll(async () =>
+        optionsPage.evaluate(async () => {
+          const r = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+          return r.data?.settings?.dwellMs;
+        }),
+      )
+      .toBe(0);
+
+    const triggerZoneRow = optionsPage
+      .locator("#panel-behavior .row")
+      .filter({ has: optionsPage.locator('input[data-setting-key="triggerZonePx"]') });
+    await expect(triggerZoneRow.locator(".row-label")).toHaveText("Top Trigger Zone");
+    const triggerZoneSlider = triggerZoneRow.locator('input[data-setting-key="triggerZonePx"]');
+    await expect(triggerZoneSlider).toHaveAttribute("min", "4");
+    await expect(triggerZoneSlider).toHaveAttribute("max", "32");
+    await expect(triggerZoneSlider).toHaveValue("14");
+    await expect(triggerZoneRow.locator(".range-val")).toHaveText("14px");
+
+    // PC feedback polish: Hovering y = 12 on options.html (chrome-extension://) reveals the live top-edge Hover Bar immediately!
+    await optionsPage.mouse.move(400, 320);
+    await optionsPage.mouse.move(400, 12);
+    await expect
+      .poll(async () => optionsPage.locator("hoverbar-root").count(), { timeout: 3000 })
+      .toBe(1);
+    const optionsCdp = await context.newCDPSession(optionsPage);
+    const readOptionsLiveBar = async () => {
+      const doc = await optionsCdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!sbId) return { open: false, barHeight: 0 };
+      const resolved = await optionsCdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const res = await optionsCdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const bar = this.querySelector(".hb-bar");
+          const r = bar ? bar.getBoundingClientRect() : null;
+          return {
+            open: bar?.getAttribute("data-open") === "true",
+            barHeight: r ? Math.round(r.height) : 0,
+          };
+        }`,
+      });
+      return res.result.value as { open: boolean; barHeight: number };
+    };
+    await expect.poll(async () => (await readOptionsLiveBar()).open, { timeout: 3000 }).toBe(true);
+    const optionsLiveBar = await readOptionsLiveBar();
+    expect(optionsLiveBar.barHeight).toBeGreaterThan(20);
+    await optionsCdp.detach();
+    await optionsPage.mouse.move(400, 320);
+    await optionsPage.waitForTimeout(350);
+
     // Dedicated 7th left-rail #tab-extensions tab switches to #panel-extensions with all 4 subtabs
     await optionsPage.locator("#tab-extensions").click();
     await expect(optionsPage.locator("#tab-extensions")).toHaveAttribute("aria-selected", "true");
@@ -2770,6 +2945,142 @@ test("Hover Bar v2.0 Design, Layout & Organization Pass (P0-1..P0-7, P1-1..P1-6)
     expect(state4.dividerHidden).toBe(false);
     expect(state4.dividerDisplay).not.toBe("none");
     expect(state4.dividerHeight).toBeGreaterThan(0);
+
+    // 4. Closed-bar folderIconStyle live sync + Sculpted 3D tilt on Edge layout + Corner-Drag Resize & Reset
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: {
+          folderIconStyle: "filled",
+          depth3d: "sculpted",
+          barLayout: "edge",
+          allowCornerResize: true,
+        },
+      });
+    });
+    await contentPage.bringToFront();
+    await contentPage.mouse.move(400, 4);
+    await contentPage.waitForTimeout(220);
+
+    const readBarDynamicState = async () => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const res = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const root = this.querySelector(".hb-root");
+          const bar = this.querySelector(".hb-bar");
+          const se = this.querySelector('.hb-resize-handle[data-corner="se"]');
+          const folderPath = this.querySelector('.hb-item-icon[data-folder="true"] svg path');
+          const barRect = bar ? bar.getBoundingClientRect() : null;
+          const seRect = se && !se.hidden ? se.getBoundingClientRect() : null;
+          return {
+            open: bar?.dataset.open === "true",
+            tilting: bar?.dataset.tilting === "true",
+            tiltX: bar?.style.getPropertyValue("--hb-tilt-x") || "",
+            multiline: root?.dataset.multiline === "true",
+            cornerResize: root?.dataset.cornerResize === "true",
+            seHidden: !se || se.hidden,
+            folderStroke: folderPath?.getAttribute("stroke") || "",
+            barHeight: barRect ? Math.round(barRect.height) : 0,
+            barWidth: barRect ? Math.round(barRect.width) : 0,
+            seCx: seRect ? Math.round(seRect.left + seRect.width / 2) : 0,
+            seCy: seRect ? Math.round(seRect.top + seRect.height / 2) : 0,
+          };
+        }`,
+      });
+      return res.result.value as {
+        open: boolean;
+        tilting: boolean;
+        tiltX: string;
+        multiline: boolean;
+        cornerResize: boolean;
+        seHidden: boolean;
+        folderStroke: string;
+        barHeight: number;
+        barWidth: number;
+        seCx: number;
+        seCy: number;
+      };
+    };
+
+    // Sweep pointer across Edge-layout Sculpted bar to verify 3D tilt + closed-bar filled folder rebuild
+    await contentPage.mouse.move(240, 14);
+    await contentPage.waitForTimeout(80);
+    const dynamic1 = await readBarDynamicState();
+    expect(dynamic1.open).toBe(true);
+    expect(dynamic1.tilting).toBe(true);
+    expect(dynamic1.tiltX).toMatch(/deg$/);
+    expect(dynamic1.cornerResize).toBe(true);
+    expect(dynamic1.seHidden).toBe(false);
+    if (dynamic1.folderStroke) {
+      expect(dynamic1.folderStroke).toBe("none");
+    }
+
+    // Drag bottom-right corner handle inward & downward to resize vertically into multi-row + horizontally < 100%
+    await contentPage.mouse.move(dynamic1.seCx, dynamic1.seCy);
+    await contentPage.waitForTimeout(140);
+    const settledSe = await readBarDynamicState();
+    await contentPage.mouse.move(settledSe.seCx, settledSe.seCy);
+    await contentPage.mouse.down();
+    await contentPage.mouse.move(960, 140, { steps: 8 });
+    await contentPage.mouse.up();
+    await contentPage.waitForTimeout(260);
+
+    const resizedSettings = await optionsPage.evaluate(async () => {
+      const r = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+      return r.data?.settings as { barHeightPx: number; barMaxWidthPct: number };
+    });
+    expect(resizedSettings.barHeightPx).toBeGreaterThanOrEqual(100);
+    expect(resizedSettings.barMaxWidthPct).toBeLessThan(100);
+
+    const dynamicResized = await readBarDynamicState();
+    expect(dynamicResized.multiline).toBe(true);
+    expect(dynamicResized.barHeight).toBeGreaterThanOrEqual(100);
+
+    // Double-click corner handle to reset back to 34px x 100%
+    await contentPage.mouse.dblclick(dynamicResized.seCx, dynamicResized.seCy);
+    await expect
+      .poll(
+        async () =>
+          optionsPage.evaluate(async () => {
+            const r = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+            return {
+              h: r.data?.settings?.barHeightPx,
+              w: r.data?.settings?.barMaxWidthPct,
+            };
+          }),
+        { timeout: 3000 },
+      )
+      .toEqual({ h: 34, w: 100 });
+
+    // Disable allowCornerResize -> handles hide cleanly
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { allowCornerResize: false },
+      });
+    });
+    await expect
+      .poll(async () => (await readBarDynamicState()).seHidden, { timeout: 3000 })
+      .toBe(true);
 
     const cspViolations = await contentPage.evaluate(
       () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],

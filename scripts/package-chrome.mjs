@@ -10,7 +10,6 @@ import { deflateRawSync } from "node:zlib";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = resolve(root, "dist");
 const chromeDir = resolve(distDir, "chrome");
-const ARCHIVE_ROOT_PREFIX = "hover-bar-chrome";
 
 // Fixed deterministic DOS timestamp (2026-01-01 00:00:00) for reproducible ZIP outputs.
 const DOS_TIME = 0x0000;
@@ -231,7 +230,7 @@ function main() {
     if (data.length === 0) {
       throw new Error(`Refusing to package empty file inside dist/chrome: ${file.relPath}`);
     }
-    const zipPath = posix.join(ARCHIVE_ROOT_PREFIX, file.relPath);
+    const zipPath = file.relPath;
     zipEntries.push({ zipPath, data });
     fileChecksums.push(`${sha256Hex(data)}  ${zipPath}`);
   }

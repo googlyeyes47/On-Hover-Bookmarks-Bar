@@ -101,9 +101,16 @@ describe("v2.0 Chrome manifest hygiene", () => {
     expect(manifest.version).toBe("2.0.0");
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.description.length).toBeLessThanOrEqual(132);
-    expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
+    expect(manifest.permissions).toEqual([
+      "bookmarks",
+      "favicon",
+      "storage",
+      "scripting",
+      "management",
+      "offscreen",
+    ]);
     expect(manifest.permissions).not.toContain("tabs");
-    expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
+    expect(manifest.optional_permissions).toEqual(["nativeMessaging"]);
     expect(manifest.web_accessible_resources).toBeUndefined();
   });
 });
@@ -3204,13 +3211,13 @@ describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/E
       id: "aerospace-carbon",
     });
 
-    expect(primaryMatch?.name).toBe("Aerospace Carbon");
-    expect(primaryMatch?.editionName).toBe("UD Aerospace Prepreg Carbon");
-    expect(primaryMatch?.barHex).toBe("#161b22");
+    expect(primaryMatch?.name).toBe("Aerospace Carbon 2");
+    expect(primaryMatch?.editionName).toBe("Autoclave 3K 2×2 Twill Carbon");
+    expect(primaryMatch?.barHex).toBe("#12151b");
     expect(primaryMatch?.category).toBe("classic");
     expect(primaryMatch?.surfaceTexture).toBe("carbon");
     expect(primaryMatch?.isDark).toBe(true);
-    expect(primaryMatch?.juryScore).toBe(95);
+    expect(primaryMatch?.juryScore).toBe(98);
     expect(primaryMatch?.pbrFinishId).toBe("aerospace-carbon");
     expect(primaryMatch?.metalFinishId).toBeUndefined();
     expect(primaryMatch?.isLegacy).toBeUndefined();

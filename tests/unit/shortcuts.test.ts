@@ -63,9 +63,13 @@ describe("v1.7 shared shortcut chord parser, formatter & safety validator", () =
     expect(defToggle.safe).toBe(false);
     if (!defToggle.safe) expect(defToggle.reason).toBe("reserved-hoverbar");
 
-    const defPin = isSafeExtensionShortcut("Alt+Shift+P");
+    const defPin = isSafeExtensionShortcut("Alt+Shift+L");
     expect(defPin.safe).toBe(false);
     if (!defPin.safe) expect(defPin.reason).toBe("reserved-hoverbar");
+
+    const defSearch = isSafeExtensionShortcut("Alt+/");
+    expect(defSearch.safe).toBe(false);
+    if (!defSearch.safe) expect(defSearch.reason).toBe("reserved-hoverbar");
 
     const customOwn = isSafeExtensionShortcut("Alt+Shift+K", ["Alt+Shift+K"]);
     expect(customOwn.safe).toBe(false);

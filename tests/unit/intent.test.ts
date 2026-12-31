@@ -20,7 +20,10 @@ describe("HoverIntentController", () => {
     vi.useFakeTimers();
     const onShow = vi.fn();
     const onHide = vi.fn();
-    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", { onShow, onHide });
+    const ctrl = new HoverIntentController({ ...DEFAULT_SETTINGS, dwellMs: 180 }, "default", {
+      onShow,
+      onHide,
+    });
 
     ctrl.onPointerMove(sample({ clientY: 2, timestamp: 100 }));
     expect(ctrl.getState()).toBe("arming");
@@ -140,7 +143,7 @@ describe("HoverIntentController", () => {
 
     const modShow = vi.fn();
     const mod = new HoverIntentController(
-      { ...DEFAULT_SETTINGS, triggerMode: "modifier-hover", modifierKey: "alt" },
+      { ...DEFAULT_SETTINGS, triggerMode: "modifier-hover", modifierKey: "alt", dwellMs: 180 },
       "default",
       { onShow: modShow, onHide: vi.fn() },
     );
@@ -168,7 +171,7 @@ describe("HoverIntentController", () => {
     let modalOpen = true;
     const onShow = vi.fn();
     const onHide = vi.fn();
-    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", {
+    const ctrl = new HoverIntentController({ ...DEFAULT_SETTINGS, dwellMs: 180 }, "default", {
       onShow,
       onHide,
       canShow: () => !modalOpen,
@@ -244,14 +247,14 @@ describe("HoverIntentController", () => {
     const onShow = vi.fn();
     const onCornerHover = vi.fn();
     const ctrl = new HoverIntentController(
-      { ...DEFAULT_SETTINGS, extensionsCornerHover: true },
+      { ...DEFAULT_SETTINGS, extensionsCornerHover: true, dwellMs: 180 },
       "default",
       { onShow, onHide: vi.fn(), onCornerHover },
     );
 
     // Top-center dwell triggers standard "bar" zone
     ctrl.onPointerMove(sample({ clientY: 2, clientX: 640, viewportWidth: 1280, timestamp: 100 }));
-    vi.advanceTimersByTime(DEFAULT_SETTINGS.dwellMs + 20);
+    vi.advanceTimersByTime(200);
     expect(onShow).toHaveBeenCalledWith("bar");
 
     // Sliding into top-right corner while visible triggers onCornerHover
@@ -261,14 +264,17 @@ describe("HoverIntentController", () => {
     // Hide and dwell directly in top-right 120px corner -> triggers "extensions-corner"
     ctrl.forceHide();
     ctrl.onPointerMove(sample({ clientY: 2, clientX: 1210, viewportWidth: 1280, timestamp: 500 }));
-    vi.advanceTimersByTime(DEFAULT_SETTINGS.dwellMs + 20);
+    vi.advanceTimersByTime(200);
     expect(onShow).toHaveBeenLastCalledWith("extensions-corner");
 
     // When disabled (default), top-right corner behaves as normal "bar"
-    ctrl.updateConfig({ ...DEFAULT_SETTINGS, extensionsCornerHover: false }, "default");
+    ctrl.updateConfig(
+      { ...DEFAULT_SETTINGS, extensionsCornerHover: false, dwellMs: 180 },
+      "default",
+    );
     ctrl.forceHide();
     ctrl.onPointerMove(sample({ clientY: 2, clientX: 1210, viewportWidth: 1280, timestamp: 900 }));
-    vi.advanceTimersByTime(DEFAULT_SETTINGS.dwellMs + 20);
+    vi.advanceTimersByTime(200);
     expect(onShow).toHaveBeenLastCalledWith("bar");
 
     vi.useRealTimers();
@@ -308,6 +314,110 @@ describe("HoverIntentController", () => {
     ctrl.onPointerMove(sample({ clientY: 90, timestamp: 500 }));
     vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs + 50);
     expect(onHide).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
+  });
+
+  it("reveals immediately (0ms) by default when pointer enters default 14px top trigger zone", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    expect(DEFAULT_SETTINGS.dwellMs).toBe(0);
+    expect(DEFAULT_SETTINGS.triggerZonePx).toBe(14);
+
+    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", { onShow, onHide });
+
+    // Just outside default 14px trigger zone must NOT reveal
+    ctrl.onPointerMove(sample({ clientY: 15, timestamp: 100 }));
+    expect(ctrl.getState()).toBe("hidden");
+    expect(onShow).not.toHaveBeenCalled();
+
+    // At clientY === 14 (inclusive boundary) reveals synchronously with zero timer wait
+    ctrl.onPointerMove(sample({ clientY: 14, timestamp: 120 }));
+    expect(ctrl.getState()).toBe("visible");
+    expect(onShow).toHaveBeenCalledTimes(1);
+    expect(onShow).toHaveBeenCalledWith("bar");
+
+    vi.useRealTimers();
+  });
+
+  it("honors custom dwellMs (0.01s = 10ms and 2.00s = 2000ms) with exact timer precision", () => {
+    vi.useFakeTimers();
+
+    // 0.01s (10ms) precision dwell
+    const onShow10 = vi.fn();
+    const ctrl10 = new HoverIntentController({ ...DEFAULT_SETTINGS, dwellMs: 10 }, "default", {
+      onShow: onShow10,
+      onHide: vi.fn(),
+    });
+    ctrl10.onPointerMove(sample({ clientY: 10, timestamp: 100 }));
+    expect(ctrl10.getState()).toBe("arming");
+    vi.advanceTimersByTime(9);
+    expect(onShow10).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onShow10).toHaveBeenCalledTimes(1);
+    expect(ctrl10.getState()).toBe("visible");
+
+    // 2.00s (2000ms) upper-bound dwell
+    const onShow2000 = vi.fn();
+    const ctrl2000 = new HoverIntentController({ ...DEFAULT_SETTINGS, dwellMs: 2000 }, "default", {
+      onShow: onShow2000,
+      onHide: vi.fn(),
+    });
+    ctrl2000.onPointerMove(sample({ clientY: 10, timestamp: 200 }));
+    expect(ctrl2000.getState()).toBe("arming");
+    vi.advanceTimersByTime(1999);
+    expect(onShow2000).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onShow2000).toHaveBeenCalledTimes(1);
+    expect(ctrl2000.getState()).toBe("visible");
+
+    vi.useRealTimers();
+  });
+
+  it("keeps toggleByCommand() open across pointer moves and top exits until bar enter or second toggle", () => {
+    vi.useFakeTimers();
+    const onShow = vi.fn();
+    const onHide = vi.fn();
+    const ctrl = new HoverIntentController(DEFAULT_SETTINGS, "default", { onShow, onHide });
+
+    // First toggleByCommand() opens with commandOpen === true
+    expect(ctrl.toggleByCommand()).toBe(true);
+    expect(ctrl.isVisible()).toBe(true);
+    expect(ctrl.isCommandOpen()).toBe(true);
+    expect(onShow).toHaveBeenCalledTimes(1);
+
+    // Moving mouse well below the bar or exiting viewport top must NOT auto-close while commandOpen
+    ctrl.onPointerMove(sample({ clientY: 400, timestamp: 100 }));
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs + 200);
+    expect(ctrl.isVisible()).toBe(true);
+    expect(ctrl.isCommandOpen()).toBe(true);
+    expect(onHide).not.toHaveBeenCalled();
+
+    ctrl.onViewportExitTop();
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.closeDelayMs + 200);
+    expect(ctrl.isVisible()).toBe(true);
+    expect(ctrl.isCommandOpen()).toBe(true);
+    expect(onHide).not.toHaveBeenCalled();
+
+    // Entering the bar hands control back to normal hover lifecycle (clears commandOpen)
+    ctrl.onBarEnter();
+    expect(ctrl.isCommandOpen()).toBe(false);
+    expect(ctrl.isVisible()).toBe(true);
+
+    // Second toggleByCommand() hides cleanly
+    expect(ctrl.toggleByCommand()).toBe(false);
+    expect(ctrl.isVisible()).toBe(false);
+    expect(ctrl.isCommandOpen()).toBe(false);
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    // Also verify hiding directly from commandOpen state via second toggleByCommand()
+    expect(ctrl.toggleByCommand()).toBe(true);
+    expect(ctrl.isCommandOpen()).toBe(true);
+    expect(ctrl.toggleByCommand()).toBe(false);
+    expect(ctrl.isVisible()).toBe(false);
+    expect(ctrl.isCommandOpen()).toBe(false);
+    expect(onHide).toHaveBeenCalledTimes(2);
 
     vi.useRealTimers();
   });

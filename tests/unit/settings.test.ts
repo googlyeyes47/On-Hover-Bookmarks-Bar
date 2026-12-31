@@ -39,8 +39,8 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       triggerMode: "bogus",
       dwellMs: 99999,
       closeDelayMs: -50,
-      barHeightPx: 90,
-      barMaxWidthPct: 12,
+      barHeightPx: 900,
+      barMaxWidthPct: 4,
       barPaddingXPx: 99,
       visualStyle: "glass",
       density: "icon-only",
@@ -70,10 +70,10 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     });
 
     expect(clean.triggerMode).toBe(DEFAULT_SETTINGS.triggerMode);
-    expect(clean.dwellMs).toBe(1000);
+    expect(clean.dwellMs).toBe(2000);
     expect(clean.closeDelayMs).toBe(80);
-    expect(clean.barHeightPx).toBe(56);
-    expect(clean.barMaxWidthPct).toBe(50);
+    expect(clean.barHeightPx).toBe(540);
+    expect(clean.barMaxWidthPct).toBe(10);
     expect(clean.barPaddingXPx).toBe(24);
     expect(clean.visualStyle).toBe("glass");
     expect(clean.density).toBe("icon-only");
@@ -843,5 +843,68 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     expect(existsSync(gitattributesPath)).toBe(true);
     const gitattributes = readFileSync(gitattributesPath, "utf8");
     expect(gitattributes).toMatch(/^\*\.sh\s+.*\beol=lf\b/m);
+  });
+
+  it("enforces PC-feedback defaults, expanded clamps (10ms dwellMs, 4..32px triggerZone, 24..64px barHeight, 12..32px iconSize), and scanline-free brushed-metal menu CSS", () => {
+    // 1. New defaults: immediate reveal (0ms) and generous 14px top trigger zone
+    expect(DEFAULT_SETTINGS.dwellMs).toBe(0);
+    expect(DEFAULT_SETTINGS.triggerZonePx).toBe(14);
+
+    // 2. dwellMs clamps to 0..2000 rounded to 10ms (0.01s) increments
+    expect(sanitizeSettings({ dwellMs: -50 }).dwellMs).toBe(0);
+    expect(sanitizeSettings({ dwellMs: 0 }).dwellMs).toBe(0);
+    expect(sanitizeSettings({ dwellMs: 14 }).dwellMs).toBe(10);
+    expect(sanitizeSettings({ dwellMs: 15 }).dwellMs).toBe(20);
+    expect(sanitizeSettings({ dwellMs: 185 }).dwellMs).toBe(190);
+    expect(sanitizeSettings({ dwellMs: 2000 }).dwellMs).toBe(2000);
+    expect(sanitizeSettings({ dwellMs: 2500 }).dwellMs).toBe(2000);
+
+    // 3. triggerZonePx clamps to 4..32 px
+    expect(sanitizeSettings({ triggerZonePx: 1 }).triggerZonePx).toBe(4);
+    expect(sanitizeSettings({ triggerZonePx: 4 }).triggerZonePx).toBe(4);
+    expect(sanitizeSettings({ triggerZonePx: 14 }).triggerZonePx).toBe(14);
+    expect(sanitizeSettings({ triggerZonePx: 32 }).triggerZonePx).toBe(32);
+    expect(sanitizeSettings({ triggerZonePx: 60 }).triggerZonePx).toBe(32);
+
+    // 4. barHeightPx clamps to 24..540 px, barMaxWidthPct clamps to 10..100%, iconSizePx clamps to 12..32 px, and allowCornerResize defaults true
+    expect(DEFAULT_SETTINGS.allowCornerResize).toBe(true);
+    expect(sanitizeSettings({ allowCornerResize: false }).allowCornerResize).toBe(false);
+    expect(
+      sanitizeSettings({ allowCornerResize: "yes" as unknown as boolean }).allowCornerResize,
+    ).toBe(true);
+    expect(sanitizeSettings({ barHeightPx: 10 }).barHeightPx).toBe(24);
+    expect(sanitizeSettings({ barHeightPx: 64 }).barHeightPx).toBe(64);
+    expect(sanitizeSettings({ barHeightPx: 300 }).barHeightPx).toBe(300);
+    expect(sanitizeSettings({ barHeightPx: 900 }).barHeightPx).toBe(540);
+    expect(sanitizeSettings({ barMaxWidthPct: 4 }).barMaxWidthPct).toBe(10);
+    expect(sanitizeSettings({ barMaxWidthPct: 10 }).barMaxWidthPct).toBe(10);
+    expect(sanitizeSettings({ barMaxWidthPct: 140 }).barMaxWidthPct).toBe(100);
+    expect(sanitizeSettings({ iconSizePx: 8 }).iconSizePx).toBe(12);
+    expect(sanitizeSettings({ iconSizePx: 32 }).iconSizePx).toBe(32);
+    expect(sanitizeSettings({ iconSizePx: 64 }).iconSizePx).toBe(32);
+
+    // 5. Brushed-metal CSS blocks contain ZERO repeating-linear-gradient scanlines and define decoupled --hb-menu-texture
+    const shadowCss = readFileSync(
+      resolve(process.cwd(), "src/content/styles.shadow.css"),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const lightBrushedMatch = shadowCss.match(
+      /\.hb-root\[data-texture="brushed-metal"\]\s*\{([\s\S]*?)\}/,
+    );
+    expect(lightBrushedMatch).not.toBeNull();
+    const lightBrushedBody = lightBrushedMatch?.[1] ?? "";
+    expect(lightBrushedBody).not.toMatch(/repeating-linear-gradient/i);
+    expect(lightBrushedBody).toContain("--hb-menu-texture:");
+    expect(lightBrushedBody).toContain("--hb-surface-texture:");
+
+    const darkBrushedMatch = shadowCss.match(
+      /\.hb-root\[data-theme="dark"\]\[data-texture="brushed-metal"\]\s*\{([\s\S]*?)\}/,
+    );
+    expect(darkBrushedMatch).not.toBeNull();
+    const darkBrushedBody = darkBrushedMatch?.[1] ?? "";
+    expect(darkBrushedBody).not.toMatch(/repeating-linear-gradient/i);
+    expect(darkBrushedBody).toContain("--hb-menu-texture:");
+    expect(darkBrushedBody).toContain("--hb-surface-texture:");
   });
 });

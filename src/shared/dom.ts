@@ -117,10 +117,10 @@ export function folderIconShapes(style: FolderIconStyle): SvgPathSpec[] {
     return [
       {
         attrs: {
-          d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
+          d: "M2.5 6.8A2.3 2.3 0 0 1 4.8 4.5h4.3c.55 0 1.07.24 1.43.66l1.17 1.34h7.5a2.3 2.3 0 0 1 2.3 2.3v8.4a2.3 2.3 0 0 1-2.3 2.3H4.8a2.3 2.3 0 0 1-2.3-2.3V6.8z",
           fill: "currentColor",
-          "fill-opacity": "0.86",
-          "stroke-width": "1.5",
+          "fill-opacity": "0.96",
+          stroke: "none",
         },
       },
     ];
@@ -129,19 +129,28 @@ export function folderIconShapes(style: FolderIconStyle): SvgPathSpec[] {
     return [
       {
         attrs: {
-          d: "M3 7.5A1.5 1.5 0 0 1 4.5 6h4.1l1.8 1.8h9.1A1.5 1.5 0 0 1 21 9.3v8.2a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10z",
+          d: "M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.6 1.8h9.4A1.5 1.5 0 0 1 21 9.3v8.2a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10z",
           fill: "none",
-          "stroke-width": "1.6",
+          "stroke-width": "1.2",
         },
       },
     ];
   }
+  // Classic two-tone Chrome bookmark folder with distinct upper tab crease line
   return [
     {
       attrs: {
         d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
         fill: "currentColor",
-        "fill-opacity": "0.14",
+        "fill-opacity": "0.24",
+        "stroke-width": "1.75",
+      },
+    },
+    {
+      attrs: {
+        d: "M3 10 L21 10",
+        fill: "none",
+        "stroke-width": "1.4",
       },
     },
   ];

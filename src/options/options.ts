@@ -126,6 +126,7 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "overflowMode",
     "barHeightPx",
     "barMaxWidthPct",
+    "allowCornerResize",
     "barPaddingXPx",
     "fontSizePx",
     "fontWeight",
@@ -1322,6 +1323,11 @@ async function initOptions(): Promise<void> {
       fromSlider?: (sliderVal: number) => number;
       formatValue?: (settingVal: number) => string;
       extSubPanel?: ExtSubTabId;
+      stepButtons?: {
+        step: number;
+        decAriaLabel: string;
+        incAriaLabel: string;
+      };
     },
   ) => {
     const id = `hb-opt-${++controlCounter}`;
@@ -1333,6 +1339,7 @@ async function initOptions(): Promise<void> {
     const input = el("input", {
       id,
       type: "range",
+      dataset: { settingKey: String(key) },
       attrs: {
         min: String(min),
         max: String(max),
@@ -1343,12 +1350,72 @@ async function initOptions(): Promise<void> {
     input.value = String(toSlider(currentSettingVal));
     const valEl = el("span", { className: "range-val", text: formatValue(currentSettingVal) });
 
+    let syncStepButtons = (_val: number) => {};
+    let rangeWrap: HTMLElement;
+
+    if (opts?.stepButtons) {
+      const { step: btnStep, decAriaLabel, incAriaLabel } = opts.stepButtons;
+      const decBtn = el(
+        "button",
+        {
+          className: "range-step-btn",
+          type: "button",
+          dataset: { rangeStep: "dec", settingKey: String(key) },
+          attrs: { "aria-label": decAriaLabel },
+        },
+        el("span", { className: "ui-label", text: "−", attrs: { "aria-hidden": "true" } }),
+      );
+      const incBtn = el(
+        "button",
+        {
+          className: "range-step-btn",
+          type: "button",
+          dataset: { rangeStep: "inc", settingKey: String(key) },
+          attrs: { "aria-label": incAriaLabel },
+        },
+        el("span", { className: "ui-label", text: "+", attrs: { "aria-hidden": "true" } }),
+      );
+
+      syncStepButtons = (val: number) => {
+        decBtn.disabled = val <= min;
+        incBtn.disabled = val >= max;
+      };
+      syncStepButtons(currentSettingVal);
+
+      const applyStep = (delta: number) => {
+        const cur = fromSlider(Number(input.value));
+        const snapped = Math.round((cur + delta) / btnStep) * btnStep;
+        const next = Math.max(min, Math.min(max, snapped));
+        if (next === cur) return;
+        input.value = String(toSlider(next));
+        const formatted = formatValue(next);
+        valEl.textContent = formatted;
+        input.setAttribute("aria-valuetext", formatted);
+        syncStepButtons(next);
+        const draft: Settings = { ...settings, [key]: next };
+        preview.update(draft);
+        syncPresetCards(draft);
+        syncSizePresetChips(draft);
+        syncGeometryRulerFn(draft);
+        void patch({ [key]: next } as Partial<Settings>);
+      };
+
+      decBtn.addEventListener("click", () => applyStep(-btnStep));
+      incBtn.addEventListener("click", () => applyStep(btnStep));
+
+      const stepper = el("div", { className: "range-stepper" }, decBtn, valEl, incBtn);
+      rangeWrap = el("div", { className: "range-wrap range-wrap-stepper" }, input, stepper);
+    } else {
+      rangeWrap = el("div", { className: "range-wrap" }, input, valEl);
+    }
+
     // 60fps live preview scrubbing on `input` (zero RPC overhead while dragging!)
     input.addEventListener("input", () => {
       const mapped = fromSlider(Number(input.value));
       const formatted = formatValue(mapped);
       valEl.textContent = formatted;
       input.setAttribute("aria-valuetext", formatted);
+      syncStepButtons(mapped);
       const draft: Settings = { ...settings, [key]: mapped };
       preview.update(draft);
       syncPresetCards(draft);
@@ -1369,7 +1436,7 @@ async function initOptions(): Promise<void> {
       "div",
       { className: "row" },
       el("div", { className: "row-info" }, labelEl, descEl),
-      el("div", { className: "range-wrap" }, input, valEl),
+      rangeWrap,
     );
 
     const searchEntry: SearchableRow = {
@@ -1393,6 +1460,7 @@ async function initOptions(): Promise<void> {
       const formatted = formatValue(val);
       valEl.textContent = formatted;
       input.setAttribute("aria-valuetext", formatted);
+      syncStepButtons(val);
       if (opts?.isDimmed) {
         rowEl.dataset.dimmed = opts.isDimmed(s) ? "true" : "false";
       }
@@ -1990,14 +2058,17 @@ async function initOptions(): Promise<void> {
       "appearance",
       surfaceCard,
       "3D Depth Finish",
-      "Add specular bevels, perspective unfold, and sculpted tactile elevation.",
+      "Add specular bevels, perspective unfold, and mouse-reactive 3D tilt (choose Sculpted for interactive 3D tilt).",
       "depth3d",
       [
         ["flat", "Flat"],
         ["subtle", "Subtle"],
         ["sculpted", "Sculpted"],
       ],
-      { keywords: "3d depth bevel finish flat subtle sculpted ceramic perspective tilt" },
+      {
+        keywords:
+          "3d depth bevel finish flat subtle sculpted ceramic perspective tilt wobble hover",
+      },
     ),
   );
   appearancePanel.appendChild(surfaceCard);
@@ -2803,7 +2874,7 @@ async function initOptions(): Promise<void> {
   // 3D. Bookmark Bar & Item Sizing Card (v1.4 Complete Sizing & Spacing Studio)
   const sizingCard = el(
     "section",
-    { className: "card" },
+    { className: "card", id: "hb-sizing-card" },
     el(
       "div",
       { className: "card-head" },
@@ -2933,7 +3004,7 @@ async function initOptions(): Promise<void> {
   );
   const rulerSpecH = el("span", {
     className: "geometry-spec-v",
-    text: `${settings.barHeightPx}px`,
+    text: `${settings.barMaxWidthPct}% × ${settings.barHeightPx}px`,
   });
   const rulerSpecR = el("span", {
     className: "geometry-spec-v",
@@ -2962,7 +3033,7 @@ async function initOptions(): Promise<void> {
       el(
         "div",
         { className: "geometry-spec-cell" },
-        el("span", { className: "geometry-spec-k", text: "Bar Height" }),
+        el("span", { className: "geometry-spec-k", text: "Bar Size" }),
         rulerSpecH,
       ),
       el(
@@ -2986,25 +3057,98 @@ async function initOptions(): Promise<void> {
     ),
   );
   syncGeometryRulerFn = (s: Settings) => {
-    const h = Math.max(24, Math.min(56, s.barHeightPx));
-    geometryRuler.style.setProperty("--ruler-bar-h", `${h}px`);
+    const visualH = Math.max(24, Math.min(72, s.barHeightPx));
+    geometryRuler.style.setProperty("--ruler-bar-h", `${visualH}px`);
     geometryRuler.style.setProperty("--ruler-item-r", `${s.itemRadiusPx}px`);
     geometryRuler.style.setProperty("--ruler-font", `${s.fontSizePx}px`);
     geometryRuler.style.setProperty("--ruler-weight", FONT_WEIGHT_CSS_VALUES[s.fontWeight]);
-    geometryRuler.style.setProperty("--ruler-icon", `${Math.min(20, s.iconSizePx)}px`);
+    geometryRuler.style.setProperty("--ruler-icon", `${Math.min(26, s.iconSizePx)}px`);
     geometryRuler.style.setProperty("--ruler-gap", `${s.itemGapPx}px`);
     geometryRuler.style.setProperty(
       "--ruler-border-w",
       `${s.barBorderStyle === "none" || !s.showHairlineBorder ? 0 : s.barBorderWidthPx}px`,
     );
-    rulerHeightGuide.textContent = `${h}px`;
-    rulerSpecH.textContent = `${h}px`;
+    rulerHeightGuide.textContent = `${s.barHeightPx}px`;
+    rulerSpecH.textContent = `${s.barMaxWidthPct}% × ${s.barHeightPx}px`;
     rulerSpecR.textContent = `${s.itemRadiusPx}px`;
     rulerSpecFi.textContent = `${s.fontSizePx} / ${s.iconSizePx}px`;
     rulerSpecGap.textContent = `${s.itemGapPx}px`;
   };
   syncControlFns.push((s) => syncGeometryRulerFn(s));
   sizingCard.appendChild(geometryRuler);
+
+  // Primary Bar & Icon Dimensions (front-and-center directly below Geometry Ruler)
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Bar Height",
+      "24px – half screen (up to 540px); 64px+ wraps bookmarks into multiple rows.",
+      "barHeightPx",
+      24,
+      540,
+      1,
+      "px",
+      {
+        keywords:
+          "bar height thickness vertical size tall compact large multiline multi-row wrap shelf",
+        stepButtons: {
+          step: 2,
+          decAriaLabel: "Decrease bar height by 2px",
+          incAriaLabel: "Increase bar height by 2px",
+        },
+      },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Bar Width",
+      "Shrink down to 1 bookmark (10%) or span full screen edge-to-edge (100%).",
+      "barMaxWidthPct",
+      10,
+      100,
+      1,
+      "%",
+      {
+        keywords: "bar width max width percentage inset narrow full screen span horizontal resize",
+        formatValue: (v) => (v >= 100 ? "100% (Full)" : `${v}%`),
+        stepButtons: {
+          step: 1,
+          decAriaLabel: "Decrease bar width by 1%",
+          incAriaLabel: "Increase bar width by 1%",
+        },
+      },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Icon Size",
+      "Favicon and folder icon dimensions inside the bar and menus.",
+      "iconSizePx",
+      12,
+      32,
+      1,
+      "px",
+      { keywords: "favicon icon size dimensions bookmarks" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      sizingCard,
+      "Drag Corners to Resize Bar",
+      "Click and drag the bottom-left or bottom-right corner of the hover bar to resize its width and height live. Double-click either corner to reset.",
+      "allowCornerResize",
+      {
+        inputId: "hb-corner-resize-toggle",
+        keywords: "corner drag resize size width height handle stretch shrink expand bookmark bar",
+      },
+    ),
+  );
 
   // Typography & Items Group (v2.0)
   sizingCard.appendChild(el("div", { className: "group-label", text: "Typography & Items" }));
@@ -3195,36 +3339,8 @@ async function initOptions(): Promise<void> {
   // Fine-Tuning Drawer: Granular Bar & Bookmark Dimensions
   const sizingFineDrawer = makeDisclosureDrawer(
     "Fine-Tune Bar & Bookmark Dimensions",
-    "Height · Width · Font · Icon · Padding · Gap",
+    "Edge Padding · Font · Bookmark Padding · Gap",
     false,
-  );
-  sizingFineDrawer.innerEl.appendChild(
-    makeRangeRow(
-      "appearance",
-      sizingCard,
-      "Bar Height",
-      "Vertical thickness of the bookmarks bar.",
-      "barHeightPx",
-      24,
-      56,
-      1,
-      "px",
-      { keywords: "bar height thickness vertical size" },
-    ),
-  );
-  sizingFineDrawer.innerEl.appendChild(
-    makeRangeRow(
-      "appearance",
-      sizingCard,
-      "Bar Width",
-      "Maximum horizontal width of the bar relative to the viewport.",
-      "barMaxWidthPct",
-      50,
-      100,
-      1,
-      "%",
-      { keywords: "bar width max width percentage inset narrow" },
-    ),
   );
   sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
@@ -3252,20 +3368,6 @@ async function initOptions(): Promise<void> {
       1,
       "px",
       { keywords: "font text typography label size" },
-    ),
-  );
-  sizingFineDrawer.innerEl.appendChild(
-    makeRangeRow(
-      "appearance",
-      sizingCard,
-      "Icon Size",
-      "Favicon and folder icon dimensions inside the bar and menus.",
-      "iconSizePx",
-      12,
-      24,
-      1,
-      "px",
-      { keywords: "favicon icon size dimensions" },
     ),
   );
   sizingFineDrawer.innerEl.appendChild(
@@ -3318,7 +3420,7 @@ async function initOptions(): Promise<void> {
     ),
   );
   sizingCard.appendChild(sizingFineDrawer.drawerEl);
-  appearancePanel.appendChild(sizingCard);
+  appearancePanel.insertBefore(sizingCard, themeGallerySection.customSurfaceCard);
   appearancePanel.appendChild(studioThemeDisclosure);
 
   // ============================================================================
@@ -3585,20 +3687,26 @@ async function initOptions(): Promise<void> {
     makeRangeRow(
       "behavior",
       triggerCard,
-      "Dwell Delay",
-      "Time cursor rests at the top edge before revealing.",
+      "Hover Reveal Delay",
+      "Delay after hovering the top edge before revealing (0.00s = immediate, up to 2.00s in 0.01s steps).",
       "dwellMs",
       0,
-      1000,
+      2000,
       10,
       "ms",
       {
-        keywords: "hover dwell delay timing",
+        keywords: "hover reveal dwell delay timing seconds immediate",
+        formatValue: (v) => (v === 0 ? "Immediate (0.00s)" : `${(v / 1000).toFixed(2)}s`),
+        stepButtons: {
+          step: 10,
+          decAriaLabel: "Decrease delay by 0.01s",
+          incAriaLabel: "Increase delay by 0.01s",
+        },
         isDimmed: (s) => s.triggerMode === "edge-bump",
         dynamicDesc: (s) =>
           s.triggerMode === "edge-bump"
             ? "Not used in instant Edge Bump mode."
-            : "Time cursor rests at the top edge before revealing.",
+            : "Delay after hovering the top edge before revealing (0.00s = immediate, up to 2.00s in 0.01s steps).",
       },
     ),
   );
@@ -3621,13 +3729,13 @@ async function initOptions(): Promise<void> {
       "behavior",
       triggerCard,
       "Top Trigger Zone",
-      "Height of the passive top-edge detection strip.",
+      "Height of the passive hover strip directly below Chrome's address bar (default 14px).",
       "triggerZonePx",
-      2,
-      16,
+      4,
+      32,
       1,
       "px",
-      { keywords: "trigger zone edge strip height" },
+      { keywords: "trigger zone edge strip height address bar hover" },
     ),
   );
   triggerCard.appendChild(

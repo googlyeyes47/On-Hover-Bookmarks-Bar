@@ -10,8 +10,8 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["bookmarks", "favicon", "storage", "scripting"],
-  "optional_permissions": ["management", "offscreen", "nativeMessaging"],
+  "permissions": ["bookmarks", "favicon", "storage", "scripting", "management", "offscreen"],
+  "optional_permissions": ["nativeMessaging"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: chrome:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';"
@@ -51,8 +51,8 @@
     },
     "toggle-pin": {
       "suggested_key": {
-        "default": "Alt+Shift+P",
-        "mac": "Alt+Shift+P"
+        "default": "Alt+Shift+L",
+        "mac": "Alt+Shift+L"
       },
       "description": "Pin or unpin Hover Bar on the active tab"
     }

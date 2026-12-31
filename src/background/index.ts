@@ -971,8 +971,17 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   lastTabNormUrl.delete(tabId);
 });
 
-// Keyboard shortcuts (Alt+B toggle bar OR openPopup fallback on restricted pages; Alt+Shift+P pin)
+// Keyboard shortcuts (Alt+B toggle bar OR openPopup fallback on restricted pages; Alt+Shift+L pin)
+const COMMAND_REPEAT_SUPPRESS_MS = 550;
+const lastCommandEventAt = new Map<string, number>();
+
 chrome.commands.onCommand.addListener(async (command) => {
+  const now = Date.now();
+  const prevAt = lastCommandEventAt.get(command) ?? 0;
+  lastCommandEventAt.set(command, now);
+  if (now - prevAt < COMMAND_REPEAT_SUPPRESS_MS) {
+    return;
+  }
   try {
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!activeTab?.id) {
@@ -2198,6 +2207,98 @@ async function handleRequest(
           request.showExtensionsButton !== current.showExtensionsButton
         ) {
           nextPatch.showExtensionsButton = request.showExtensionsButton;
+          changed = true;
+        }
+        if (!changed) {
+          return current;
+        }
+        const merged = sanitizeSettings({ ...current, ...nextPatch });
+        await saveAndBroadcastSettings(merged);
+        return merged;
+      });
+    }
+
+    case "SET_BAR_GEOMETRY": {
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender, false);
+      }
+      return withSettingsLock(async () => {
+        const current = await getSettings();
+        if (!current.allowCornerResize && !isExtPage) {
+          return current;
+        }
+        const nextPatch: Partial<Settings> = {};
+        let changed = false;
+        if (typeof request.barHeightPx === "number" && Number.isFinite(request.barHeightPx)) {
+          const clampedH = Math.max(24, Math.min(540, Math.round(request.barHeightPx)));
+          if (clampedH !== current.barHeightPx) {
+            nextPatch.barHeightPx = clampedH;
+            changed = true;
+          }
+        }
+        if (typeof request.barMaxWidthPct === "number" && Number.isFinite(request.barMaxWidthPct)) {
+          const clampedW = Math.max(10, Math.min(100, Math.round(request.barMaxWidthPct)));
+          if (clampedW !== current.barMaxWidthPct) {
+            nextPatch.barMaxWidthPct = clampedW;
+            changed = true;
+          }
+        }
+        if (!changed) {
+          return current;
+        }
+        const merged = sanitizeSettings({ ...current, ...nextPatch });
+        await saveAndBroadcastSettings(merged);
+        return merged;
+      });
+    }
+
+    case "SET_QUICK_BAR_PREF": {
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender, false);
+      }
+      return withSettingsLock(async () => {
+        const current = await getSettings();
+        const nextPatch: Partial<Settings> = {};
+        let changed = false;
+        if (
+          (request.barLayout === "edge" || request.barLayout === "floating") &&
+          request.barLayout !== current.barLayout
+        ) {
+          nextPatch.barLayout = request.barLayout;
+          changed = true;
+        }
+        if (
+          (request.depth3d === "flat" ||
+            request.depth3d === "subtle" ||
+            request.depth3d === "sculpted") &&
+          request.depth3d !== current.depth3d
+        ) {
+          nextPatch.depth3d = request.depth3d;
+          changed = true;
+        }
+        if (
+          typeof request.allowCornerResize === "boolean" &&
+          request.allowCornerResize !== current.allowCornerResize
+        ) {
+          nextPatch.allowCornerResize = request.allowCornerResize;
+          changed = true;
+        }
+        if (
+          (request.folderIconStyle === "chrome" ||
+            request.folderIconStyle === "filled" ||
+            request.folderIconStyle === "minimal") &&
+          request.folderIconStyle !== current.folderIconStyle
+        ) {
+          nextPatch.folderIconStyle = request.folderIconStyle;
+          changed = true;
+        }
+        if (
+          (request.themeMode === "auto" ||
+            request.themeMode === "light" ||
+            request.themeMode === "dark") &&
+          request.themeMode !== current.themeMode
+        ) {
+          nextPatch.themeMode = request.themeMode;
           changed = true;
         }
         if (!changed) {

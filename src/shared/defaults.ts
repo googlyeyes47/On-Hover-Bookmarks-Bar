@@ -80,9 +80,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Reveal & Pinning
   triggerMode: "smart-dwell",
   showMicroHandle: false,
-  dwellMs: 180,
+  dwellMs: 0,
   closeDelayMs: 280,
-  triggerZonePx: 4,
+  triggerZonePx: 14,
   modifierKey: "alt",
   doubleClickPin: true,
   pinScope: "tab",
@@ -115,6 +115,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overflowMode: "menu",
   barHeightPx: 34,
   barMaxWidthPct: 100,
+  allowCornerResize: true,
   barPaddingXPx: 8,
   fontSizePx: 12,
   iconSizePx: 16,
@@ -522,15 +523,15 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   {
     id: "kyoto-obsidian",
     name: "Kyoto Ink & Gold",
-    tagline: "Woven sumi-ink Kyoto silk & brushed gold bevel",
+    tagline: "Mirror-polished Wajima urushi lacquer & 24K kinpun gold",
     category: "dark",
-    barHex: "#10181b",
-    menuHex: "#172327",
+    barHex: "#0b0d12",
+    menuHex: "#141820",
     surfaceTexture: "lacquer",
     suggestedAccent: "amber",
     isDark: true,
     familyId: "kyoto-obsidian",
-    editionName: "Sumi-Ink Silk & Gold Horizon",
+    editionName: "Wajima Urushi Lacquer & 24K Kinpun",
     pbrFinishId: "kyoto-obsidian",
     nonMetalJuryRank: 3,
     juryScore: 97,
@@ -899,18 +900,18 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   },
   {
     id: "aerospace-carbon",
-    name: "Aerospace Carbon",
-    tagline: "Longitudinal 12K UD aerospace prepreg plies under smoked clear coat",
+    name: "Aerospace Carbon 2",
+    tagline: "High-resolution 3K 2×2 diagonal twill carbon weave under smoked clear coat",
     category: "classic",
-    barHex: "#161b22",
-    menuHex: "#1d242e",
+    barHex: "#12151b",
+    menuHex: "#191e26",
     surfaceTexture: "carbon",
     suggestedAccent: "blue",
     isDark: true,
     familyId: "aerospace-carbon",
-    editionName: "UD Aerospace Prepreg Carbon",
+    editionName: "Autoclave 3K 2×2 Twill Carbon",
     pbrFinishId: "aerospace-carbon",
-    juryScore: 95,
+    juryScore: 98,
   },
 ];
 
@@ -1623,9 +1624,9 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.showMicroHandle === "boolean"
         ? input.showMicroHandle
         : DEFAULT_SETTINGS.showMicroHandle,
-    dwellMs: clampInt(input.dwellMs, 0, 1000, DEFAULT_SETTINGS.dwellMs),
+    dwellMs: Math.round(clampInt(input.dwellMs, 0, 2000, DEFAULT_SETTINGS.dwellMs) / 10) * 10,
     closeDelayMs: clampInt(input.closeDelayMs, 80, 1500, DEFAULT_SETTINGS.closeDelayMs),
-    triggerZonePx: clampInt(input.triggerZonePx, 2, 16, DEFAULT_SETTINGS.triggerZonePx),
+    triggerZonePx: clampInt(input.triggerZonePx, 4, 32, DEFAULT_SETTINGS.triggerZonePx),
     modifierKey:
       typeof input.modifierKey === "string" && MODIFIER_KEYS.has(input.modifierKey as ModifierKey)
         ? (input.modifierKey as ModifierKey)
@@ -1719,11 +1720,15 @@ export function sanitizeSettings(raw: unknown): Settings {
       OVERFLOW_MODES.has(input.overflowMode as OverflowMode)
         ? (input.overflowMode as OverflowMode)
         : DEFAULT_SETTINGS.overflowMode,
-    barHeightPx: clampInt(input.barHeightPx, 24, 56, DEFAULT_SETTINGS.barHeightPx),
-    barMaxWidthPct: clampInt(input.barMaxWidthPct, 50, 100, DEFAULT_SETTINGS.barMaxWidthPct),
+    barHeightPx: clampInt(input.barHeightPx, 24, 540, DEFAULT_SETTINGS.barHeightPx),
+    barMaxWidthPct: clampInt(input.barMaxWidthPct, 10, 100, DEFAULT_SETTINGS.barMaxWidthPct),
+    allowCornerResize:
+      Object.hasOwn(input, "allowCornerResize") && typeof input.allowCornerResize === "boolean"
+        ? input.allowCornerResize
+        : DEFAULT_SETTINGS.allowCornerResize,
     barPaddingXPx: clampInt(input.barPaddingXPx, 4, 24, DEFAULT_SETTINGS.barPaddingXPx),
     fontSizePx: clampInt(input.fontSizePx, 10, 18, DEFAULT_SETTINGS.fontSizePx),
-    iconSizePx: clampInt(input.iconSizePx, 12, 24, DEFAULT_SETTINGS.iconSizePx),
+    iconSizePx: clampInt(input.iconSizePx, 12, 32, DEFAULT_SETTINGS.iconSizePx),
     itemPaddingXPx: clampInt(input.itemPaddingXPx, 2, 18, DEFAULT_SETTINGS.itemPaddingXPx),
     itemMaxWidthPx: clampInt(input.itemMaxWidthPx, 80, 320, DEFAULT_SETTINGS.itemMaxWidthPx),
     itemGapPx: clampInt(input.itemGapPx, 0, 20, DEFAULT_SETTINGS.itemGapPx),

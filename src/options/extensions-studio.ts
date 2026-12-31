@@ -6,10 +6,12 @@ import {
   MIN_PINNED_BAR_COUNT,
   NATIVE_BRIDGE_HOST_NAME,
 } from "../shared/defaults";
-import { clearNode, el } from "../shared/dom";
+import { clearNode, el, svgIcon } from "../shared/dom";
 import {
   makeArrowDownSvg,
   makeArrowUpSvg,
+  makeCheckSvg,
+  makeChevronDownSvg,
   makeCloseSvg,
   makeCopySvg,
   makeExternalLinkSvg,
@@ -50,6 +52,297 @@ import {
 } from "./live-preview";
 
 type BridgeOsTab = "macos" | "linux" | "windows";
+
+const BRIDGE_REPO_GIT_URL = "https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar.git";
+
+function makeDownloadSvg(size = 14): SVGSVGElement {
+  return svgIcon(
+    [
+      { attrs: { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" } },
+      { tag: "polyline", attrs: { points: "7 10 12 15 17 10" } },
+      { tag: "line", attrs: { x1: "12", y1: "15", x2: "12", y2: "3" } },
+    ],
+    size,
+  );
+}
+
+function sanitizeBridgeExtensionId(rawId: string): string {
+  return rawId.replace(/[^a-zA-Z0-9_-]/g, "");
+}
+
+function buildWindowsInstallerScript(rawExtId: string): string {
+  const safeId = sanitizeBridgeExtensionId(rawExtId);
+  const lines = [
+    "@echo off",
+    "setlocal EnableExtensions EnableDelayedExpansion",
+    "title Hover Bar - Native Shortcut Bridge Installer",
+    "",
+    `set "HOVERBAR_EXT_ID=${safeId}"`,
+    `set "REPO_URL=${BRIDGE_REPO_GIT_URL}"`,
+    'set "INSTALL_SCRIPT="',
+    "",
+    "echo ============================================================",
+    "echo  Hover Bar - 1-Click Native Shortcut Bridge Installer",
+    "echo ============================================================",
+    "echo Extension ID: %HOVERBAR_EXT_ID%",
+    "echo.",
+    "",
+    'set "SCRIPT_DIR=%~dp0"',
+    'if exist "%SCRIPT_DIR%scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%SCRIPT_DIR%scripts\\install-bridge.ps1"',
+    'if not defined INSTALL_SCRIPT if exist "%SCRIPT_DIR%..\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%SCRIPT_DIR%..\\scripts\\install-bridge.ps1"',
+    'if not defined INSTALL_SCRIPT if exist "%CD%\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%CD%\\scripts\\install-bridge.ps1"',
+    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
+    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\Desktop\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\Desktop\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
+    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\Documents\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\Documents\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
+    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\Downloads\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\Downloads\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
+    "",
+    "if not defined INSTALL_SCRIPT (",
+    '  for /d %%D in ("%USERPROFILE%\\Downloads\\On-Hover-Bookmarks-Bar*") do (',
+    '    if not defined INSTALL_SCRIPT if exist "%%~fD\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%%~fD\\scripts\\install-bridge.ps1"',
+    '    if not defined INSTALL_SCRIPT for /d %%S in ("%%~fD\\On-Hover-Bookmarks-Bar*") do (',
+    '      if not defined INSTALL_SCRIPT if exist "%%~fS\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%%~fS\\scripts\\install-bridge.ps1"',
+    "    )",
+    "  )",
+    ")",
+    "",
+    "if not defined INSTALL_SCRIPT (",
+    '  for /d %%D in ("%SCRIPT_DIR%On-Hover-Bookmarks-Bar*") do (',
+    '    if not defined INSTALL_SCRIPT if exist "%%~fD\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%%~fD\\scripts\\install-bridge.ps1"',
+    "  )",
+    ")",
+    "",
+    "if not defined INSTALL_SCRIPT (",
+    "  echo Could not automatically locate scripts\\install-bridge.ps1.",
+    "  echo.",
+    "  echo Options:",
+    "  echo   1^) Paste or drag-and-drop your On-Hover-Bookmarks-Bar folder path below",
+    "  echo   2^) Type  clone  to download it automatically into %USERPROFILE%\\On-Hover-Bookmarks-Bar",
+    '  echo   3^) Or clone manually: git clone %REPO_URL% "%USERPROFILE%\\On-Hover-Bookmarks-Bar"',
+    "  echo.",
+    '  set "USER_INPUT="',
+    '  set /p "USER_INPUT=Folder path or type clone (Enter to cancel): "',
+    "  if not defined USER_INPUT goto :cancelled",
+    '  set "USER_INPUT=!USER_INPUT:"=!"',
+    '  if /I "!USER_INPUT!"=="clone" (',
+    "    where git >nul 2>&1",
+    "    if errorlevel 1 (",
+    "      echo.",
+    "      echo [ERROR] git was not found in PATH.",
+    "      echo Download the repository ZIP from https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar",
+    "      echo or install Git, then run this installer again.",
+    "      goto :failed",
+    "    )",
+    '    set "CLONE_DIR=%USERPROFILE%\\On-Hover-Bookmarks-Bar"',
+    '    if not exist "!CLONE_DIR!\\scripts\\install-bridge.ps1" (',
+    "      echo Cloning On-Hover-Bookmarks-Bar into !CLONE_DIR! ...",
+    '      git clone --depth 1 "%REPO_URL%" "!CLONE_DIR!"',
+    "      if errorlevel 1 goto :failed",
+    "    )",
+    '    if exist "!CLONE_DIR!\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=!CLONE_DIR!\\scripts\\install-bridge.ps1"',
+    "  ) else (",
+    '    if exist "!USER_INPUT!\\scripts\\install-bridge.ps1" (',
+    '      set "INSTALL_SCRIPT=!USER_INPUT!\\scripts\\install-bridge.ps1"',
+    '    ) else if exist "!USER_INPUT!" (',
+    '      if /I "!USER_INPUT:~-18!"=="install-bridge.ps1" set "INSTALL_SCRIPT=!USER_INPUT!"',
+    "    )",
+    "  )",
+    ")",
+    "",
+    "if not defined INSTALL_SCRIPT (",
+    "  echo.",
+    "  echo [ERROR] scripts\\install-bridge.ps1 was not found at the provided location.",
+    "  goto :failed",
+    ")",
+    "",
+    "where cargo >nul 2>&1",
+    "if errorlevel 1 (",
+    '  if exist "%USERPROFILE%\\.cargo\\bin\\cargo.exe" set "PATH=%USERPROFILE%\\.cargo\\bin;%PATH%"',
+    ")",
+    "",
+    'echo Using installer: "!INSTALL_SCRIPT!"',
+    "echo Building and registering Native Messaging Host (per-user, no admin required)...",
+    "echo.",
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "!INSTALL_SCRIPT!" -Build -ExtensionId "%HOVERBAR_EXT_ID%"',
+    "if errorlevel 1 goto :failed",
+    "",
+    "echo.",
+    "echo ============================================================",
+    "echo  Installation complete!",
+    "echo  Return to Chrome -^> Hover Bar Settings -^> Native Bridge",
+    'echo  and click "Test Bridge Connection" to verify.',
+    "echo ============================================================",
+    "echo.",
+    "pause",
+    "exit /b 0",
+    "",
+    ":cancelled",
+    "echo.",
+    "echo Installation cancelled.",
+    "echo.",
+    "pause",
+    "exit /b 1",
+    "",
+    ":failed",
+    "echo.",
+    "echo ============================================================",
+    "echo  Installation did not complete.",
+    "echo  If cargo was not found, install Rust from https://rustup.rs",
+    "echo  then double-click this file again.",
+    "echo ============================================================",
+    "echo.",
+    "pause",
+    "exit /b 1",
+    "",
+  ];
+  return lines.join("\r\n");
+}
+
+function buildUnixInstallerScript(rawExtId: string, os: "macos" | "linux"): string {
+  const safeId = sanitizeBridgeExtensionId(rawExtId);
+  const isMac = os === "macos";
+  const pauseLines = isMac
+    ? ["  echo", '  read -r -p "Press Enter to close this window..." _ || true'].join("\n")
+    : "";
+  const footerNote = isMac
+    ? [
+        "echo ' Next step on macOS:'",
+        "echo '   Allow hoverbar-bridge in System Settings -> Privacy & Security -> Accessibility'",
+        "echo '   if macOS prompts on first launch.'",
+      ].join("\n")
+    : "echo ' Note: Synthetic shortcuts work on X11 sessions (Wayland is intentionally blocked).'";
+
+  return `#!/usr/bin/env bash
+set -euo pipefail
+
+HOVERBAR_EXT_ID="${safeId}"
+REPO_URL="${BRIDGE_REPO_GIT_URL}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ -d "\${HOME}/.cargo/bin" ]]; then
+  export PATH="\${HOME}/.cargo/bin:\${PATH}"
+fi
+
+pause_exit() {
+  local code="$1"
+${pauseLines ? `${pauseLines}\n` : ""}  exit "$code"
+}
+
+echo '============================================================'
+echo ' Hover Bar - 1-Click Native Shortcut Bridge Installer (${isMac ? "macOS" : "Linux"})'
+echo '============================================================'
+echo "Extension ID: \${HOVERBAR_EXT_ID}"
+echo
+
+INSTALL_SCRIPT=""
+for candidate in \\
+  "\${SCRIPT_DIR}/scripts/install-bridge.sh" \\
+  "\${SCRIPT_DIR}/../scripts/install-bridge.sh" \\
+  "\${PWD}/scripts/install-bridge.sh" \\
+  "\${HOME}/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh" \\
+  "\${HOME}/Desktop/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh" \\
+  "\${HOME}/Documents/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh" \\
+  "\${HOME}/Downloads/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh"; do
+  if [[ -f "$candidate" ]]; then
+    INSTALL_SCRIPT="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$INSTALL_SCRIPT" ]]; then
+  for dir in "\${HOME}/Downloads"/On-Hover-Bookmarks-Bar* "\${SCRIPT_DIR}"/On-Hover-Bookmarks-Bar*; do
+    if [[ -f "\${dir}/scripts/install-bridge.sh" ]]; then
+      INSTALL_SCRIPT="\${dir}/scripts/install-bridge.sh"
+      break
+    fi
+    for nested in "\${dir}"/On-Hover-Bookmarks-Bar*; do
+      if [[ -f "\${nested}/scripts/install-bridge.sh" ]]; then
+        INSTALL_SCRIPT="\${nested}/scripts/install-bridge.sh"
+        break 2
+      fi
+    done
+  done
+fi
+
+if [[ -z "$INSTALL_SCRIPT" ]]; then
+  echo "Could not automatically locate scripts/install-bridge.sh."
+  echo
+  echo 'Options:'
+  echo '  1) Paste or drag-and-drop your On-Hover-Bookmarks-Bar folder path below'
+  echo "  2) Type  clone  to download it into \${HOME}/On-Hover-Bookmarks-Bar"
+  echo "  3) Or clone manually: git clone \${REPO_URL} \\"\${HOME}/On-Hover-Bookmarks-Bar\\""
+  echo
+  read -r -p "Folder path or type clone (Enter to cancel): " USER_INPUT || true
+  USER_INPUT="\${USER_INPUT#"\${USER_INPUT%%[![:space:]]*}"}"
+  USER_INPUT="\${USER_INPUT%"\${USER_INPUT##*[![:space:]]}"}"
+  USER_INPUT="\${USER_INPUT#\\"}"
+  USER_INPUT="\${USER_INPUT%\\"}"
+  USER_INPUT="\${USER_INPUT#\\'}"
+  USER_INPUT="\${USER_INPUT%\\'}"
+  USER_INPUT="\${USER_INPUT//\\\\ / }"
+  if [[ -z "$USER_INPUT" ]]; then
+    echo "Installation cancelled."
+    pause_exit 1
+  fi
+  if [[ "$USER_INPUT" == "clone" || "$USER_INPUT" == "CLONE" ]]; then
+    if ! command -v git >/dev/null 2>&1; then
+      echo "[ERROR] git was not found in PATH."
+      echo "Download the repository ZIP from https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar and re-run."
+      pause_exit 1
+    fi
+    CLONE_DIR="\${HOME}/On-Hover-Bookmarks-Bar"
+    if [[ ! -f "\${CLONE_DIR}/scripts/install-bridge.sh" ]]; then
+      echo "Cloning On-Hover-Bookmarks-Bar into \${CLONE_DIR}..."
+      git clone --depth 1 "$REPO_URL" "$CLONE_DIR"
+    fi
+    INSTALL_SCRIPT="\${CLONE_DIR}/scripts/install-bridge.sh"
+  elif [[ -f "\${USER_INPUT}/scripts/install-bridge.sh" ]]; then
+    INSTALL_SCRIPT="\${USER_INPUT}/scripts/install-bridge.sh"
+  elif [[ -f "\${USER_INPUT}" && "$(basename -- "\${USER_INPUT}")" == "install-bridge.sh" ]]; then
+    INSTALL_SCRIPT="\${USER_INPUT}"
+  fi
+fi
+
+if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
+  echo "[ERROR] scripts/install-bridge.sh was not found at the provided location."
+  pause_exit 1
+fi
+
+echo "Using installer: \${INSTALL_SCRIPT}"
+echo "Building and registering Native Messaging Host..."
+echo
+if ! bash "$INSTALL_SCRIPT" --build --extension-id "$HOVERBAR_EXT_ID"; then
+  echo
+  echo "[ERROR] Installation failed. If cargo is missing, install Rust from https://rustup.rs and re-run."
+  pause_exit 1
+fi
+
+echo
+echo '============================================================'
+echo ' Installation complete!'
+${footerNote}
+echo ' Return to Chrome -> Hover Bar Settings -> Native Bridge'
+echo ' and click "Test Bridge Connection" to verify.'
+echo '============================================================'
+pause_exit 0
+`;
+}
+
+function downloadInstallerFile(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const blobUrl = URL.createObjectURL(blob);
+  const link = el("a", {
+    attrs: {
+      href: blobUrl,
+      download: filename,
+    },
+  });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(blobUrl);
+  }, 1000);
+}
 
 export const EXT_SUBTAB_ORDER: readonly ExtSubTabId[] = ["general", "pinned", "profiles", "bridge"];
 
@@ -167,7 +460,7 @@ export function createExtensionsStudioPanel(
   let bridgePingBusy = false;
   let lastBridgePing: NativeBridgePingResult | null = null;
   let extensionsState: ExtensionsStatePayload | null = null;
-  let ownHoverBarChords: string[] = ["Alt+B", "Alt+Shift+P"];
+  let ownHoverBarChords: string[] = ["Alt+B", "Alt+Shift+L"];
   let activeExtSubTab: ExtSubTabId = initialSubTab ?? "general";
   let activeShortcutRecorderBtn: HTMLButtonElement | null = null;
 
@@ -176,7 +469,7 @@ export function createExtensionsStudioPanel(
     try {
       if (typeof chrome.commands?.getAll === "function") {
         const cmds = await chrome.commands.getAll();
-        const chords = new Set<string>(["Alt+B", "Alt+Shift+P"]);
+        const chords = new Set<string>(["Alt+B", "Alt+Shift+L"]);
         for (const cmd of cmds) {
           if (cmd.shortcut) chords.add(cmd.shortcut);
         }
@@ -187,16 +480,36 @@ export function createExtensionsStudioPanel(
     }
   })();
 
-  const extPermPillLabel = uiLabel("Optional Permission Required");
+  const isManagementPermissionOptional = (): boolean => {
+    try {
+      const manifest = chrome.runtime.getManifest?.();
+      const optional = Array.isArray(manifest?.optional_permissions)
+        ? manifest.optional_permissions
+        : [];
+      return optional.includes("management");
+    } catch {
+      return false;
+    }
+  };
+
+  const initialMgmtOptional = isManagementPermissionOptional();
+  const extPermPillLabel = uiLabel(
+    initialMgmtOptional ? "Optional Permission Required" : "Extensions Access Active",
+  );
   const extPermPill = el(
     "span",
-    { className: "ext-perm-pill", dataset: { state: "required" } },
+    {
+      className: "ext-perm-pill",
+      dataset: { state: initialMgmtOptional ? "required" : "granted" },
+    },
     el("span", { className: "ext-perm-dot", attrs: { "aria-hidden": "true" } }),
     extPermPillLabel,
   );
   const extPermSummary = el("span", {
     className: "ext-perm-summary",
-    text: "Grant optional Chrome extension access to pin, toggle, and switch extension profiles from Hover Bar.",
+    text: initialMgmtOptional
+      ? "Grant optional Chrome extension access to pin, toggle, and switch extension profiles from Hover Bar."
+      : "Hover Bar has built-in access to list and toggle your installed extensions locally.",
     attrs: { "aria-live": "polite" },
   });
   const extPermBtn = el(
@@ -207,16 +520,23 @@ export function createExtensionsStudioPanel(
     },
     uiLabel("Enable Extensions Access"),
   ) as HTMLButtonElement;
+  extPermBtn.hidden = !initialMgmtOptional;
+
+  const extPermActions = el("div", { className: "ext-perm-actions" }, extPermBtn);
+  extPermActions.hidden = !initialMgmtOptional;
 
   const extPermBanner = el(
     "div",
     {
       className: "ext-perm-banner",
       id: "hb-ext-perm-banner",
-      dataset: { state: "required" },
+      dataset: {
+        state: initialMgmtOptional ? "required" : "granted",
+        ...(initialMgmtOptional ? {} : { builtin: "true" }),
+      },
     },
     el("div", { className: "ext-perm-info" }, extPermPill, extPermSummary),
-    el("div", { className: "ext-perm-actions" }, extPermBtn),
+    extPermActions,
   );
 
   let refreshExtensionPermissionState = async () => {};
@@ -253,6 +573,9 @@ export function createExtensionsStudioPanel(
     if (extPermBusy) return;
     if (!extPermissionGranted) {
       requestManagementPermissionSync();
+      return;
+    }
+    if (!isManagementPermissionOptional()) {
       return;
     }
 
@@ -2170,6 +2493,7 @@ export function createExtensionsStudioPanel(
     }
     bridgePermBusy = true;
     bridgePermBtn.disabled = true;
+    bridgeRevokeBtn.disabled = true;
     const reqPromise = chrome.permissions.request({ permissions: ["nativeMessaging"] });
     void reqPromise
       .then(async (granted) => {
@@ -2226,7 +2550,7 @@ export function createExtensionsStudioPanel(
   );
   extBridgePanel.appendChild(bridgeEnableRow);
 
-  const bridgeHealthLabel = uiLabel("Permission Required");
+  const bridgeHealthLabel = uiLabel("Permission Needed");
   const bridgeHealthPill = el(
     "span",
     { className: "ext-perm-pill", id: "hb-bridge-health-pill", dataset: { state: "required" } },
@@ -2237,17 +2561,44 @@ export function createExtensionsStudioPanel(
     className: "ext-perm-summary",
     id: "hb-bridge-diag",
     attrs: { "aria-live": "polite" },
-    text: "Grant optional Native Messaging permission, then run the companion installer below.",
+    text: "Complete the 3 quick steps below to enable 1-click extension popup launching.",
   });
+  const bridgeRevokeBtn = el(
+    "button",
+    {
+      className: "btn btn-sm btn-danger",
+      id: "hb-bridge-revoke-btn",
+      type: "button",
+      attrs: { hidden: "" },
+    },
+    uiLabel("Revoke Permission"),
+  ) as HTMLButtonElement;
+  const bridgeBannerActions = el("div", { className: "ext-perm-actions" }, bridgeRevokeBtn);
+  bridgeBannerActions.hidden = true;
+
+  const bridgeBanner = el(
+    "div",
+    {
+      className: "ext-perm-banner ext-bridge-banner",
+      id: "hb-bridge-banner",
+      dataset: { state: "required" },
+    },
+    el("div", { className: "ext-perm-info" }, bridgeHealthPill, bridgeDiagEl),
+    bridgeBannerActions,
+  );
+  extBridgePanel.appendChild(bridgeBanner);
+
   const bridgePermBtn = el(
     "button",
     {
       className: "btn btn-primary btn-sm",
       id: "hb-bridge-perm-btn",
       type: "button",
+      dataset: { state: "required" },
     },
-    uiLabel("Grant Native Messaging"),
+    uiLabel("Enable Native Messaging"),
   ) as HTMLButtonElement;
+
   const bridgePingBtn = el(
     "button",
     {
@@ -2259,31 +2610,22 @@ export function createExtensionsStudioPanel(
     uiLabel("Test Bridge Connection"),
   ) as HTMLButtonElement;
 
-  const bridgeBanner = el(
-    "div",
-    {
-      className: "ext-perm-banner ext-bridge-banner",
-      id: "hb-bridge-banner",
-      dataset: { state: "required" },
-    },
-    el("div", { className: "ext-perm-info" }, bridgeHealthPill, bridgeDiagEl),
-    el("div", { className: "ext-perm-actions" }, bridgePermBtn, bridgePingBtn),
-  );
-  extBridgePanel.appendChild(bridgeBanner);
-
-  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request/remove synchronously
+  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.request synchronously
   bridgePermBtn.addEventListener("click", () => {
-    if (bridgePermBusy) return;
-    if (!nativeBridgePermissionGranted) {
-      requestNativeMessagingSync();
-      return;
-    }
+    if (bridgePermBusy || nativeBridgePermissionGranted) return;
+    requestNativeMessagingSync({ enableSettingOnGrant: true });
+  });
+
+  // CRITICAL MV3 USER-GESTURE CONTRACT: invoke chrome.permissions.remove synchronously
+  bridgeRevokeBtn.addEventListener("click", () => {
+    if (bridgePermBusy || !nativeBridgePermissionGranted) return;
     if (typeof chrome.permissions?.remove !== "function") {
       flash("Optional permissions API is unavailable");
       return;
     }
     bridgePermBusy = true;
     bridgePermBtn.disabled = true;
+    bridgeRevokeBtn.disabled = true;
     const removePromise = chrome.permissions.remove({ permissions: ["nativeMessaging"] });
     void removePromise
       .then(async (removed) => {
@@ -2344,7 +2686,7 @@ export function createExtensionsStudioPanel(
     void runBridgePing(true);
   });
 
-  // OS-Tabbed Companion Installer Card
+  // 3-Step Guided Native Bridge Setup Card
   const extensionId = chrome.runtime.id;
   let activeBridgeOs: BridgeOsTab =
     uiPlatform === "mac" ? "macos" : uiPlatform === "win" ? "windows" : "linux";
@@ -2352,6 +2694,9 @@ export function createExtensionsStudioPanel(
   const bridgeOsDefs: ReadonlyArray<{
     id: BridgeOsTab;
     label: string;
+    installerFilename: string;
+    downloadToast: string;
+    buildScript: (extId: string) => string;
     installCmd: string;
     uninstallCmd: string;
     note: string;
@@ -2359,6 +2704,9 @@ export function createExtensionsStudioPanel(
     {
       id: "macos",
       label: "macOS",
+      installerFilename: "Install-HoverBar-Bridge.command",
+      downloadToast: "Downloaded Install-HoverBar-Bridge.command — double-click to install",
+      buildScript: (extId) => buildUnixInstallerScript(extId, "macos"),
       installCmd: `./scripts/install-bridge.sh --build --extension-id ${extensionId}`,
       uninstallCmd: "./scripts/install-bridge.sh --uninstall",
       note: "Pass --build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary. Allow hoverbar-bridge in System Settings › Privacy & Security › Accessibility if macOS prompts on first launch.",
@@ -2366,6 +2714,10 @@ export function createExtensionsStudioPanel(
     {
       id: "linux",
       label: "Linux",
+      installerFilename: "install-hoverbar-bridge.sh",
+      downloadToast:
+        "Downloaded install-hoverbar-bridge.sh — run with bash ~/Downloads/install-hoverbar-bridge.sh",
+      buildScript: (extId) => buildUnixInstallerScript(extId, "linux"),
       installCmd: `./scripts/install-bridge.sh --build --extension-id ${extensionId}`,
       uninstallCmd: "./scripts/install-bridge.sh --uninstall",
       note: "Works on X11 sessions (Wayland/XWayland sessions are intentionally blocked for security). Pass --build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary before installing.",
@@ -2373,6 +2725,9 @@ export function createExtensionsStudioPanel(
     {
       id: "windows",
       label: "Windows",
+      installerFilename: "Install-HoverBar-Bridge.cmd",
+      downloadToast: "Downloaded Install-HoverBar-Bridge.cmd — double-click to install",
+      buildScript: (extId) => buildWindowsInstallerScript(extId),
       installCmd: `.\\scripts\\install-bridge.ps1 -Build -ExtensionId ${extensionId}`,
       uninstallCmd: ".\\scripts\\install-bridge.ps1 -Uninstall",
       note: "Pass -Build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary. Registers a per-user HKCU Native Messaging Host manifest for Chrome/Edge/Brave (no Administrator elevation needed).",
@@ -2387,6 +2742,14 @@ export function createExtensionsStudioPanel(
   const bridgeCmdCode = el("code", { className: "ext-bridge-cmd-code" });
   const bridgeOsNoteEl = el("p", { className: "ext-bridge-os-note" });
   const bridgeUninstallCode = el("code", { className: "ext-bridge-uninstall-code" });
+  const bridgeInstallerFilePill = el(
+    "code",
+    {
+      className: "bridge-installer-filename",
+      id: "hb-bridge-installer-filename",
+    },
+    "Install-HoverBar-Bridge.cmd",
+  );
 
   const copyToClipboard = async (text: string, okMsg: string) => {
     try {
@@ -2428,13 +2791,100 @@ export function createExtensionsStudioPanel(
     uiLabel("Copy Command"),
   );
 
-  const bridgeOsPanel = el(
+  const bridgeCopyUninstallBtn = el(
+    "button",
+    {
+      className: "btn btn-sm",
+      type: "button",
+      on: {
+        click: () => {
+          const def = bridgeOsDefs.find((d) => d.id === activeBridgeOs) ?? bridgeOsDefs[0];
+          if (def) void copyToClipboard(def.uninstallCmd, `Copied ${def.label} uninstall command`);
+        },
+      },
+    },
+    makeCopySvg(12),
+    uiLabel("Copy"),
+  );
+
+  const bridgeDownloadBtn = el(
+    "button",
+    {
+      className: "btn btn-primary btn-sm bridge-download-btn",
+      id: "hb-bridge-download-installer-btn",
+      type: "button",
+      on: {
+        click: () => {
+          const def = bridgeOsDefs.find((d) => d.id === activeBridgeOs) ?? bridgeOsDefs[0];
+          if (!def) return;
+          const scriptContent = def.buildScript(extensionId);
+          downloadInstallerFile(def.installerFilename, scriptContent);
+          flash(def.downloadToast);
+        },
+      },
+    },
+    makeDownloadSvg(14),
+    uiLabel("Download 1-Click Installer"),
+  ) as HTMLButtonElement;
+
+  const makeWizardStepBadge = (stepNum: string) => {
+    const numSpan = el("span", { className: "bridge-step-num-text" }, uiLabel(stepNum));
+    const checkIcon = el(
+      "span",
+      { className: "bridge-step-check-icon", attrs: { "aria-hidden": "true" } },
+      makeCheckSvg(12),
+    );
+    const badge = el(
+      "span",
+      { className: "bridge-step-badge", attrs: { "aria-hidden": "true" } },
+      numSpan,
+      checkIcon,
+    );
+    return badge;
+  };
+
+  const bridgeStep1El = el(
+    "li",
+    {
+      className: "bridge-step",
+      id: "hb-bridge-step-1",
+      dataset: { completed: "false" },
+    },
+    makeWizardStepBadge("1"),
+    el(
+      "div",
+      { className: "bridge-step-body" },
+      el(
+        "div",
+        { className: "bridge-step-head" },
+        el("strong", { className: "bridge-step-title", text: "Enable Native Messaging" }),
+        bridgePermBtn,
+      ),
+      el("p", {
+        className: "bridge-step-desc",
+        text: "Grant Chrome's local Native Messaging permission so Hover Bar can trigger allowlisted shortcuts.",
+      }),
+    ),
+  );
+
+  const bridgeStep2Content = el(
     "div",
     {
-      className: "ext-bridge-os-panel",
+      className: "bridge-step-body ext-bridge-os-panel",
       id: "hb-bridge-os-panel",
       attrs: { role: "tabpanel", "aria-labelledby": `hb-bridge-os-${activeBridgeOs}` },
     },
+    el(
+      "div",
+      { className: "bridge-step-head" },
+      el("strong", { className: "bridge-step-title", text: "Download 1-Click Installer" }),
+      bridgeInstallerFilePill,
+    ),
+    el("div", { className: "bridge-download-row" }, bridgeDownloadBtn),
+    el("p", {
+      className: "bridge-step-desc",
+      text: "Your Extension ID is already filled in — just download and double-click to install.",
+    }),
     el(
       "div",
       { className: "ext-bridge-id-row" },
@@ -2442,13 +2892,81 @@ export function createExtensionsStudioPanel(
       el("code", { id: "hb-bridge-ext-id", className: "ext-bridge-id-code", text: extensionId }),
       bridgeCopyIdBtn,
     ),
+  );
+
+  const bridgeStep2El = el(
+    "li",
+    {
+      className: "bridge-step",
+      id: "hb-bridge-step-2",
+      dataset: { completed: "false" },
+    },
+    makeWizardStepBadge("2"),
+    bridgeStep2Content,
+  );
+
+  const bridgeStep3El = el(
+    "li",
+    {
+      className: "bridge-step",
+      id: "hb-bridge-step-3",
+      dataset: { completed: "false" },
+    },
+    makeWizardStepBadge("3"),
     el(
       "div",
-      { className: "ext-bridge-cmd-box" },
-      el("pre", { className: "ext-bridge-cmd-pre" }, bridgeCmdCode),
-      bridgeCopyCmdBtn,
+      { className: "bridge-step-body" },
+      el(
+        "div",
+        { className: "bridge-step-head" },
+        el("strong", { className: "bridge-step-title", text: "Verify Connection" }),
+        bridgePingBtn,
+      ),
+      el("p", {
+        className: "bridge-step-desc",
+        text: "Run a quick local ping to confirm Chrome can reach your companion host.",
+      }),
     ),
-    bridgeOsNoteEl,
+  );
+
+  const bridgeManualDisclosure = el(
+    "details",
+    {
+      className: "bridge-advanced-disclosure",
+      id: "hb-bridge-manual-disclosure",
+    },
+    el(
+      "summary",
+      { className: "bridge-advanced-summary" },
+      uiLabel("Manual / Terminal Command"),
+      el(
+        "span",
+        { className: "bridge-advanced-chevron", attrs: { "aria-hidden": "true" } },
+        makeChevronDownSvg(13),
+      ),
+    ),
+    el(
+      "div",
+      { className: "bridge-advanced-body" },
+      el(
+        "div",
+        { className: "ext-bridge-cmd-box" },
+        el("pre", { className: "ext-bridge-cmd-pre" }, bridgeCmdCode),
+        bridgeCopyCmdBtn,
+      ),
+      bridgeOsNoteEl,
+      el(
+        "div",
+        { className: "ext-bridge-uninstall-row" },
+        el("span", { className: "ext-bridge-meta-label", text: "Uninstall:" }),
+        bridgeUninstallCode,
+        bridgeCopyUninstallBtn,
+      ),
+      el("p", {
+        className: "ext-bridge-security-note",
+        text: `Host manifest ID: ${NATIVE_BRIDGE_HOST_NAME}. The companion communicates strictly over Chrome's local stdin/stdout Native Messaging pipe, opens zero network sockets, stores no logs, and enforces the exact same dangerous-shortcut denylist as Hover Bar.`,
+      }),
+    ),
   );
 
   const setActiveBridgeOs = (osId: BridgeOsTab) => {
@@ -2458,9 +2976,11 @@ export function createExtensionsStudioPanel(
       btn.setAttribute("aria-selected", selected ? "true" : "false");
       btn.tabIndex = selected ? 0 : -1;
     }
-    bridgeOsPanel.setAttribute("aria-labelledby", `hb-bridge-os-${osId}`);
+    bridgeStep2Content.setAttribute("aria-labelledby", `hb-bridge-os-${osId}`);
     const def = bridgeOsDefs.find((d) => d.id === osId) ?? bridgeOsDefs[0];
     if (def) {
+      bridgeInstallerFilePill.textContent = def.installerFilename;
+      bridgeDownloadBtn.title = `Download ${def.installerFilename} pre-filled with your Extension ID`;
       bridgeCmdCode.textContent = def.installCmd;
       bridgeOsNoteEl.textContent = def.note;
       bridgeUninstallCode.textContent = def.uninstallCmd;
@@ -2508,66 +3028,70 @@ export function createExtensionsStudioPanel(
   }
   setActiveBridgeOs(activeBridgeOs);
 
-  const bridgeDetails = el(
-    "details",
-    { className: "ext-bridge-details" },
-    el("summary", { text: "Uninstall command & local-only security model" }),
+  const bridgeSetupWizard = el(
+    "div",
+    { className: "bridge-wizard-card ext-bridge-installer", id: "hb-bridge-setup-wizard" },
     el(
       "div",
-      { className: "ext-bridge-details-body" },
+      { className: "ext-bridge-installer-head bridge-wizard-head" },
       el(
         "div",
-        { className: "ext-bridge-uninstall-row" },
-        el("span", { className: "ext-bridge-meta-label", text: "Uninstall:" }),
-        bridgeUninstallCode,
+        { className: "bridge-wizard-title-group" },
+        el("span", { className: "row-label", text: "Optional: Native Shortcut Bridge Setup" }),
+        el("span", {
+          className: "bridge-wizard-sub",
+          text: "3 quick steps — runs locally with zero network access",
+        }),
       ),
-      el("p", {
-        text: `Host manifest ID: ${NATIVE_BRIDGE_HOST_NAME}. The companion communicates strictly over Chrome's local stdin/stdout Native Messaging pipe, opens zero network sockets, stores no logs, and enforces the exact same dangerous-shortcut denylist as Hover Bar.`,
-      }),
-    ),
-  );
-
-  const bridgeInstallerCard = el(
-    "div",
-    { className: "ext-bridge-installer" },
-    el(
-      "div",
-      { className: "ext-bridge-installer-head" },
-      el("span", { className: "row-label", text: "Companion Installer" }),
       bridgeOsTablist,
     ),
-    bridgeOsPanel,
-    bridgeDetails,
+    el("ol", { className: "bridge-wizard-steps" }, bridgeStep1El, bridgeStep2El, bridgeStep3El),
+    bridgeManualDisclosure,
   );
-  extBridgePanel.appendChild(bridgeInstallerCard);
+  extBridgePanel.appendChild(bridgeSetupWizard);
 
   syncBridgeUi = () => {
     const settings = getSettings();
-    bridgePermBtn.disabled = bridgePermBusy;
-    bridgePingBtn.disabled = bridgePingBusy || !nativeBridgePermissionGranted;
     bridgeEnableRow.dataset.dimmed = !nativeBridgePermissionGranted ? "true" : "false";
+    bridgeRevokeBtn.hidden = !nativeBridgePermissionGranted;
+    bridgeBannerActions.hidden = !nativeBridgePermissionGranted;
+    bridgeRevokeBtn.disabled = bridgePermBusy;
 
     if (!nativeBridgePermissionGranted) {
       bridgePermBtn.className = "btn btn-primary btn-sm";
-      setUiLabelText(bridgePermBtn, "Grant Native Messaging");
+      bridgePermBtn.dataset.state = "required";
+      bridgePermBtn.disabled = bridgePermBusy;
+      setUiLabelText(bridgePermBtn, "Enable Native Messaging");
+      bridgeStep1El.dataset.completed = "false";
+      bridgeStep2El.dataset.completed = "false";
+      bridgeStep3El.dataset.completed = "false";
+      bridgePingBtn.className = "btn btn-sm";
+      bridgePingBtn.disabled = true;
       bridgeBanner.dataset.state = "required";
       bridgeHealthPill.dataset.state = "required";
       bridgeHealthLabel.textContent = "Permission Needed";
       bridgeDiagEl.textContent =
-        "Grant optional Native Messaging permission, then run the companion installer below.";
+        "Complete the 3 quick steps below to enable 1-click extension popup launching.";
       extBridgeDot.dataset.status = settings.nativeBridgeEnabled ? "warn" : "idle";
       return;
     }
 
-    bridgePermBtn.className = "btn btn-sm btn-danger";
-    setUiLabelText(bridgePermBtn, "Revoke Permission");
+    bridgePermBtn.className = "btn btn-sm bridge-step-done-btn";
+    bridgePermBtn.dataset.state = "granted";
+    bridgePermBtn.disabled = true;
+    setUiLabelText(bridgePermBtn, "Enabled ✓");
+    bridgeStep1El.dataset.completed = "true";
+    bridgePingBtn.disabled = bridgePingBusy;
 
     if (!lastBridgePing) {
+      bridgeStep2El.dataset.completed = "false";
+      bridgeStep3El.dataset.completed = "false";
+      bridgePingBtn.className = "btn btn-primary btn-sm";
       bridgeBanner.dataset.state = "idle";
       bridgeHealthPill.dataset.state = "idle";
       bridgeHealthLabel.textContent = "Permission Granted";
       bridgeDiagEl.textContent =
-        'Click "Test Bridge Connection" to verify the local companion host.';
+        'Download and run the 1-click installer in Step 2, then click "Test Bridge Connection".';
       extBridgeDot.dataset.status = settings.nativeBridgeEnabled ? "ready" : "idle";
       return;
     }
@@ -2581,34 +3105,46 @@ export function createExtensionsStudioPanel(
         typeof lastBridgePing.latencyMs === "number" ? ` · ${lastBridgePing.latencyMs}ms` : "";
 
       if (!a11yOk) {
+        bridgeStep2El.dataset.completed = "true";
+        bridgeStep3El.dataset.completed = "false";
+        bridgePingBtn.className = "btn btn-primary btn-sm";
         bridgeBanner.dataset.state = "required";
         bridgeHealthPill.dataset.state = "required";
         bridgeHealthLabel.textContent = "Accessibility Needed";
-        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} (${plat}/${ds}) connected, but macOS Accessibility access is not yet granted.${latency}`;
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0"} (${plat}/${ds}) connected, but macOS Accessibility access is not yet granted.${latency}`;
         extBridgeDot.dataset.status = "warn";
       } else if (isWayland) {
+        bridgeStep2El.dataset.completed = "true";
+        bridgeStep3El.dataset.completed = "false";
+        bridgePingBtn.className = "btn btn-sm";
         bridgeBanner.dataset.state = "required";
         bridgeHealthPill.dataset.state = "required";
         bridgeHealthLabel.textContent = "Wayland Notice";
-        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} connected on Wayland (synthetic keys require X11; Wayland/XWayland sessions are blocked for security).${latency}`;
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0"} connected on Wayland (synthetic keys require X11; Wayland/XWayland sessions are blocked for security).${latency}`;
         extBridgeDot.dataset.status = "warn";
       } else {
+        bridgeStep2El.dataset.completed = "true";
+        bridgeStep3El.dataset.completed = "true";
+        bridgePingBtn.className = "btn btn-sm";
         bridgeBanner.dataset.state = "granted";
         bridgeHealthPill.dataset.state = "granted";
         bridgeHealthLabel.textContent = "Bridge Connected";
-        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "1.7"} · ${plat} (${ds}) · Ready${latency}`;
+        bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0"} · ${plat} (${ds}) · Ready${latency}`;
         extBridgeDot.dataset.status = "connected";
       }
       return;
     }
 
+    bridgeStep2El.dataset.completed = "false";
+    bridgeStep3El.dataset.completed = "false";
+    bridgePingBtn.className = "btn btn-primary btn-sm";
     bridgeBanner.dataset.state = "required";
     bridgeHealthPill.dataset.state = "required";
     bridgeHealthLabel.textContent =
       lastBridgePing.errorCode === "HOST_NOT_FOUND" ? "Host Not Installed" : "Bridge Disconnected";
     bridgeDiagEl.textContent =
       lastBridgePing.error ||
-      "Companion host not found. Run the installer command below and click Test Bridge Connection.";
+      "Companion host not found. Download and run the 1-click installer in Step 2, then test again.";
     extBridgeDot.dataset.status = "warn";
   };
 
@@ -2624,26 +3160,49 @@ export function createExtensionsStudioPanel(
   ) => {
     extPermissionGranted = granted;
     const state = granted ? "granted" : "required";
+    const isOptional = isManagementPermissionOptional();
     extPermBanner.dataset.state = state;
     extPermPill.dataset.state = state;
-    extPermPillLabel.textContent = granted ? "Permission Granted" : "Optional Permission Required";
 
     if (granted) {
-      extPermBtn.className = "btn btn-sm btn-danger";
-      setUiLabelText(extPermBtn, "Revoke Access");
+      const enabledCount = counts?.enabled ?? 0;
+      const disabledCount = counts?.disabled ?? 0;
+      setUiLabelText(extTabBadge, String(enabledCount));
       if (counts) {
-        const total = counts.enabled + counts.disabled;
+        extTabBadge.title = `${enabledCount} enabled · ${disabledCount} disabled extensions`;
+      }
+
+      if (!isOptional) {
+        extPermBtn.hidden = true;
+        extPermActions.hidden = true;
+        extPermBanner.dataset.builtin = "true";
+        extPermPillLabel.textContent = counts
+          ? `Extensions Access Active · ${enabledCount} enabled, ${disabledCount} disabled`
+          : "Extensions Access Active";
         extPermSummary.textContent =
-          total === 0
-            ? "No other extensions installed"
-            : `${counts.enabled} enabled · ${counts.disabled} disabled installed extensions`;
-        setUiLabelText(extTabBadge, String(counts.enabled));
-        extTabBadge.title = `${counts.enabled} enabled · ${counts.disabled} disabled extensions`;
+          "Hover Bar has built-in access to list and toggle your installed extensions locally.";
       } else {
-        extPermSummary.textContent = "Extensions access active";
-        setUiLabelText(extTabBadge, "0");
+        delete extPermBanner.dataset.builtin;
+        extPermBtn.hidden = false;
+        extPermActions.hidden = false;
+        extPermPillLabel.textContent = "Permission Granted";
+        extPermBtn.className = "btn btn-sm btn-danger";
+        setUiLabelText(extPermBtn, "Revoke Access");
+        if (counts) {
+          const total = enabledCount + disabledCount;
+          extPermSummary.textContent =
+            total === 0
+              ? "No other extensions installed"
+              : `${enabledCount} enabled · ${disabledCount} disabled installed extensions`;
+        } else {
+          extPermSummary.textContent = "Extensions access active";
+        }
       }
     } else {
+      delete extPermBanner.dataset.builtin;
+      extPermBtn.hidden = false;
+      extPermActions.hidden = false;
+      extPermPillLabel.textContent = "Optional Permission Required";
       extPermBtn.className = "btn btn-primary btn-sm";
       setUiLabelText(extPermBtn, "Enable Extensions Access");
       extPermSummary.textContent =
@@ -2723,7 +3282,10 @@ export function createExtensionsStudioPanel(
         behavior: getReducedMotion() || getSettings().motionStyle === "off" ? "auto" : "smooth",
         block: "start",
       });
-      const focusTarget = subTab ? (extSubTabBtns.get(subTab) ?? extPermBtn) : extPermBtn;
+      const fallbackFocus = extPermBtn.hidden
+        ? (extSubTabBtns.get(activeExtSubTab) ?? extSubTabBtns.get("general") ?? extensionsCard)
+        : extPermBtn;
+      const focusTarget = subTab ? (extSubTabBtns.get(subTab) ?? fallbackFocus) : fallbackFocus;
       focusTarget.focus({ preventScroll: true });
     });
   };
@@ -2742,7 +3304,7 @@ export function createExtensionsStudioPanel(
       case "profiles":
         return `extensions profiles groups workspace capture active switch exact additive minimal all off restore all on undo ${profNames}`.toLowerCase();
       case "bridge":
-        return "extensions native shortcut bridge companion host rust nativeMessaging ping health diagnostics installer macos linux windows powershell uninstall wayland x11 accessibility";
+        return "extensions native shortcut bridge companion host rust nativeMessaging ping health diagnostics installer download 1-click guided setup cmd command script macos linux windows powershell uninstall wayland x11 accessibility";
     }
   };
 

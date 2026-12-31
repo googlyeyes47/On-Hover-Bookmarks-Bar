@@ -60,7 +60,10 @@ function bootstrap(): void {
     if (!ui) {
       ui = new HoverBarUI(settings, {
         onBarEnter: () => intent.onBarEnter(),
-        onBarLeave: () => intent.onBarLeave(),
+        onBarLeave: () => {
+          if (ui?.isResizing()) return;
+          intent.onBarLeave();
+        },
         onLockChange: (reason, active) => intent.setLock(reason, active),
         onTogglePin: () => {
           const prev = intent.isPinned();
@@ -80,7 +83,14 @@ function bootstrap(): void {
           const pinned = intent.togglePin();
           if (pinned !== prev) persistGlobalPinIfNeeded(pinned);
         },
-        onRequestHide: () => intent.forceHide(),
+        onRequestHide: () => {
+          if (ui?.isResizing()) return;
+          intent.forceHide();
+        },
+        onGeometryChange: ({ barHeightPx, barMaxWidthPct }) => {
+          settings = sanitizeSettings({ ...settings, barHeightPx, barMaxWidthPct });
+          intent.updateConfig(settings, siteRule);
+        },
       });
       ui.setZoom(currentZoom, false);
       if (currentBrowserTheme !== null) {
@@ -133,7 +143,7 @@ function bootstrap(): void {
   window.addEventListener(
     "pointermove",
     (e: PointerEvent) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || ui?.isResizing()) return;
       ptrScratch.clientY = e.clientY;
       ptrScratch.clientX = e.clientX;
       ptrScratch.viewportWidth = window.innerWidth;
@@ -148,12 +158,47 @@ function bootstrap(): void {
     { passive: true },
   );
 
+  const COMMAND_REPEAT_SUPPRESS_MS = 550;
+  let lastToggleCmdAt = 0;
+
+  window.addEventListener(
+    "pointerdown",
+    (e: PointerEvent) => {
+      if (!e.isTrusted || ui?.isResizing()) return;
+      if (!intent.isCommandOpen()) return;
+      if (e.target instanceof Element && e.target.tagName.toLowerCase() === "hoverbar-root") {
+        return;
+      }
+      intent.forceHide();
+    },
+    { passive: true },
+  );
+
   document.documentElement.addEventListener(
     "mouseout",
     (e: MouseEvent) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || ui?.isResizing()) return;
       const topExitThreshold = Math.max(settings.triggerZonePx + 4, 12);
       if (e.relatedTarget === null && e.clientY <= topExitThreshold) {
+        if (
+          intent.getState() === "hidden" &&
+          settings.dwellMs === 0 &&
+          settings.triggerMode !== "micro-handle" &&
+          siteRule !== "disabled" &&
+          !isSuppressedNow()
+        ) {
+          ptrScratch.clientY = 0;
+          ptrScratch.clientX = e.clientX;
+          ptrScratch.viewportWidth = window.innerWidth;
+          ptrScratch.buttons = e.buttons;
+          ptrScratch.altKey = e.altKey;
+          ptrScratch.ctrlKey = e.ctrlKey;
+          ptrScratch.shiftKey = e.shiftKey;
+          ptrScratch.metaKey = e.metaKey;
+          ptrScratch.timestamp = e.timeStamp || performance.now();
+          intent.onPointerMove(ptrScratch);
+          return;
+        }
         intent.onViewportExitTop();
       }
     },
@@ -218,19 +263,27 @@ function bootstrap(): void {
         intent.setZoom(currentZoom);
         ui?.setZoom(currentZoom, true);
         break;
-      case "COMMAND_TOGGLE_BAR":
-        if (intent.isVisible()) {
-          const wasPinned = intent.isPinned();
-          intent.toggleVisibility();
-          if (wasPinned) persistGlobalPinIfNeeded(false);
-        } else {
-          // Respect disabled, suppressed, and host dialog:modal via intent.forceShow() — single show() call!
+      case "COMMAND_TOGGLE_BAR": {
+        const now = Date.now();
+        const elapsed = now - lastToggleCmdAt;
+        lastToggleCmdAt = now;
+        if (elapsed < COMMAND_REPEAT_SUPPRESS_MS) {
+          break;
+        }
+        const wasVisible = intent.isVisible();
+        const wasPinned = intent.isPinned();
+        if (!wasVisible) {
+          // Respect disabled, suppressed, and host dialog:modal via intent.toggleByCommand() — single show() call!
           pendingFocusFirst = true;
-          if (!intent.forceShow()) {
-            pendingFocusFirst = false;
-          }
+        }
+        const opened = intent.toggleByCommand();
+        if (wasVisible && !opened && wasPinned) {
+          persistGlobalPinIfNeeded(false);
+        } else if (!opened) {
+          pendingFocusFirst = false;
         }
         break;
+      }
       case "COMMAND_TOGGLE_PIN": {
         if (siteRule === "disabled") {
           sendResponse({ pinned: false, supported: false });

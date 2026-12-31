@@ -34,8 +34,15 @@ describe("v1.8 Chrome Web Store manifest hygiene", () => {
       web_accessible_resources?: unknown;
     };
     expect(manifest.description.length).toBeLessThanOrEqual(132);
-    expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
-    expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
+    expect(manifest.permissions).toEqual([
+      "bookmarks",
+      "favicon",
+      "storage",
+      "scripting",
+      "management",
+      "offscreen",
+    ]);
+    expect(manifest.optional_permissions).toEqual(["nativeMessaging"]);
     expect(manifest.web_accessible_resources).toBeUndefined();
   });
 });

@@ -54,7 +54,7 @@ function makeMockAdapter(initialExtensions: RawInstalledExtension[]) {
     saveExtensionProfileUndoRecords: vi.fn(async (records: ExtensionProfileUndoRecord[]) => {
       storedUndo = records.map((r) => ({ ...r }));
     }),
-    getOwnCommandShortcuts: vi.fn(async () => ["Alt+B", "Alt+Shift+P"]),
+    getOwnCommandShortcuts: vi.fn(async () => ["Alt+B", "Alt+Shift+L"]),
     pingNativeBridge: vi.fn(async () => ({
       connected: nativeGranted,
       permissionGranted: nativeGranted,
