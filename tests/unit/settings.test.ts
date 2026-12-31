@@ -318,7 +318,7 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     }
   });
 
-  it("guarantees WCAG 2.1 AA/AAA surface, dropdown & accent contrast across all 10 browser themes, mid-gray & 512 RGB colors", () => {
+  it("guarantees WCAG 2.1 AA/AAA surface, dropdown & accent contrast across all 50 browser themes, mid-gray & 512 RGB colors", () => {
     for (const preset of BROWSER_THEME_PRESETS) {
       const t = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
       expect(t.barTextContrast).toBeGreaterThanOrEqual(7.0);
@@ -404,7 +404,12 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       const l2 = relLum(b);
       return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     };
-    for (const id of ["brushed-chrome", "brushed-titanium", "cobalt-steel"] as const) {
+    for (const id of [
+      "natural-titanium",
+      "daylight-brushed-metal",
+      "brushed-titanium",
+      "cobalt-steel",
+    ] as const) {
       const preset = BROWSER_THEME_PRESETS.find((p) => p.id === id);
       expect(preset).toBeDefined();
       if (!preset) continue;
@@ -442,6 +447,7 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     // Static CSP check: zero url(...) or data:image/ in Shadow DOM & extension stylesheets
     for (const rel of [
       "src/content/styles.shadow.css",
+      "src/content/theme-effects.shadow.css",
       "src/options/preview.shadow.css",
       "src/options/options.css",
       "src/popup/popup.css",
@@ -451,8 +457,21 @@ describe("Settings sanitization, security validators & per-site rules", () => {
         /\/\*[\s\S]*?\*\//g,
         "",
       );
-      expect(css).not.toMatch(/data:image\//i);
-      expect(css).not.toMatch(/\burl\(/i);
+      expect(css, `${rel} must not contain data:image/`).not.toMatch(/data:image\//i);
+      expect(css, `${rel} must not contain url(`).not.toMatch(/\burl\(/i);
+    }
+
+    // Shadow DOM stylesheets must stay strictly px-only (zero rem/em host font-size leakage)
+    for (const rel of [
+      "src/content/styles.shadow.css",
+      "src/content/theme-effects.shadow.css",
+      "src/options/preview.shadow.css",
+    ]) {
+      const css = readFileSync(resolve(process.cwd(), rel), "utf8").replace(
+        /\/\*[\s\S]*?\*\//g,
+        "",
+      );
+      expect(css, `${rel} must not use rem or em units`).not.toMatch(/\d+(?:\.\d+)?(?:rem|em)\b/i);
     }
   });
 
@@ -529,6 +548,7 @@ describe("Settings sanitization, security validators & per-site rules", () => {
       showSearchButton: false,
       showQuickBookmarkButton: false,
     });
+    expect(migrated.themePresetId).toBe("daylight-brushed-metal");
     expect(migrated.showSearchButton).toBe(false);
     expect(migrated.showQuickBookmarkButton).toBe(false);
     expect(migrated.showPinButton).toBe(true);

@@ -242,9 +242,9 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
       waitUntil: "networkidle",
     });
     await expect(optionsPage.locator("h1")).toContainText("Hover Bar");
-    await expect(optionsPage.locator(".pill")).toContainText("Rust/WASM Background Engine Active");
+    await expect(optionsPage.locator(".pill")).toContainText("Rust/WASM Engine · Active");
     await expect(optionsPage.locator('.tab-list[role="tablist"]')).toBeVisible();
-    await expect(optionsPage.locator('.tab-list [role="tab"]')).toHaveCount(6);
+    await expect(optionsPage.locator('.tab-list [role="tab"]')).toHaveCount(7);
     await expect(optionsPage.locator(".preset-card")).toHaveCount(6);
 
     // Click "Tactile 3D Studio" preset and verify Live Preview sync + crisp resting transform: none
@@ -285,9 +285,11 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(reducedState.animationName).toBe("none");
     await optionsPage.emulateMedia({ reducedMotion: "no-preference" });
 
-    // v1.4: Verify 10 Browser Theme swatches, Brushed Chrome Metal + pinned dropdown Menu match, and Size Presets
-    await expect(optionsPage.locator(".theme-chip")).toHaveCount(10);
-    await optionsPage.getByRole("radio", { name: /Brushed Chrome/i }).click();
+    // v1.4 + v2.0: Verify 33 perfected Hover Bar theme swatches (15 Luxury Metals + 18 Non-Metal PBR Surfaces), Satin Silver Aluminum (daylight-brushed-metal) + pinned dropdown Menu match, and Size Presets
+    await expect(optionsPage.locator(".theme-chip")).toHaveCount(33);
+    await optionsPage
+      .locator('.theme-chip[role="radio"][data-theme-id="daylight-brushed-metal"]')
+      .click();
     await optionsPage.locator(".preview-menu-btn").click();
     await optionsPage.waitForTimeout(200);
     const brushedState = await optionsPage.evaluate(() => {
@@ -332,6 +334,15 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
         }
       };
     });
+    // Expand collapsible Custom Colors & Pure-CSS Textures disclosure before clicking Eyedropper
+    const customSurfaceSummary = optionsPage.locator(
+      "#hb-custom-surface-card .custom-surface-summary",
+    );
+    if (
+      !(await optionsPage.getByRole("button", { name: /Pick from Chrome Toolbar/i }).isVisible())
+    ) {
+      await customSurfaceSummary.click();
+    }
     await optionsPage.getByRole("button", { name: /Pick from Chrome Toolbar/i }).click();
     await optionsPage.waitForTimeout(150);
     const afterSample = await optionsPage.evaluate(async () => {
@@ -716,10 +727,11 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     }
     expect((await readClosedBar()).barPinned).toBe(false);
 
-    // Hide ALL 4 right icons via Options "Hide All" + hide Extensions icon -> verify Live Preview collapses .hb-actions to 0px
+    // Hide ALL 4 right icons via Options "Hide All" + hide Extensions icon on dedicated Extensions tab -> verify Live Preview collapses .hb-actions to 0px
     await optionsPage.bringToFront();
     await optionsPage.getByRole("tab", { name: /Bookmarks & Actions/i }).click();
     await optionsPage.getByRole("button", { name: "Hide All" }).click();
+    await optionsPage.locator("#tab-extensions").click();
     await optionsPage.getByRole("switch", { name: /Show Extensions Icon on Bar/i }).click();
     await optionsPage.waitForTimeout(180);
     const previewAllHidden = await optionsPage.evaluate(() => {
@@ -845,8 +857,9 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(ungrantedExtCheck.pingUnpermitted.data.connected).toBe(false);
     expect(ungrantedExtCheck.pingUnpermitted.data.permissionGranted).toBe(false);
 
-    // Re-show Extensions button in Options, verify Sticky Live Preview Extensions dropdown, and hover on strict-CSP page
+    // Re-show Extensions button in Options (on dedicated Extensions tab), verify Sticky Live Preview Extensions dropdown, and hover on strict-CSP page
     await optionsPage.bringToFront();
+    await optionsPage.locator("#tab-extensions").click();
     await optionsPage.getByRole("switch", { name: /^Show Extensions Icon on Bar/i }).click();
     await optionsPage.waitForTimeout(160);
     await v15Page.bringToFront();
@@ -1599,7 +1612,7 @@ test("Hover Bar v1.8 Chrome-native Shadow DOM tooltips, native right-click Cut/C
     optional_permissions?: string[];
     web_accessible_resources?: unknown;
   };
-  expect(manifest.version).toBe("1.8.0");
+  expect(manifest.version).toBe("2.0.0");
   expect(manifest.permissions).toEqual(["bookmarks", "favicon", "storage", "scripting"]);
   expect(manifest.optional_permissions).toEqual(["management", "offscreen", "nativeMessaging"]);
   expect(manifest.web_accessible_resources).toBeUndefined();
@@ -2169,6 +2182,599 @@ test("Hover Bar v1.8 Chrome-native Shadow DOM tooltips, native right-click Cut/C
     expect(pageErrors).toEqual([]);
     expect(optionsErrors).toEqual([]);
     expect(popupErrors).toEqual([]);
+  } finally {
+    await context.close();
+    server.close();
+    rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test("Hover Bar v2.0 Design, Layout & Organization Pass (P0-1..P0-7, P1-1..P1-6): 2-tab Popup drawer, 3-col PBR Gallery & 2x3 Effects bento, Live Preview parity, 7th Extensions tab, Welcome order & Shadow DOM divider", async () => {
+  const { server, baseUrl } = await startTortureServer();
+  const userDataDir = mkdtempSync(join(tmpdir(), "hoverbar-v20-design-pass-"));
+
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    headless: false,
+    args: [
+      `--disable-extensions-except=${EXT_PATH}`,
+      `--load-extension=${EXT_PATH}`,
+      "--no-sandbox",
+      "--disable-gpu",
+    ],
+  });
+
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent("serviceworker", { timeout: 15_000 });
+    const extId = new URL(sw.url()).host;
+    expect(extId).toBeTruthy();
+
+    // Seed clean bookmarks so Live Preview and Popup list display real legible labels
+    await sw.evaluate(async () => {
+      const existing = await chrome.bookmarks.getChildren("1");
+      for (const node of existing) {
+        await chrome.bookmarks.removeTree(node.id);
+      }
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "GitHub",
+        url: "https://github.com/",
+      });
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Figma",
+        url: "https://www.figma.com/",
+      });
+      const work = await chrome.bookmarks.create({
+        parentId: "1",
+        title: "Work",
+      });
+      await chrome.bookmarks.create({
+        parentId: work.id,
+        title: "Linear",
+        url: "https://linear.app/",
+      });
+      await chrome.bookmarks.create({
+        parentId: "1",
+        title: "MDN Docs",
+        url: "https://developer.mozilla.org/",
+      });
+    });
+
+    // =========================================================================
+    // 1. POPUP (P0-1, P0-2, P1-3): 2-tab Themes|Tune drawer, height preservation,
+    //    no duplicate Theme row, Polarity clarity, PBR native/Restore PBR & Escape focus
+    // =========================================================================
+    const popupPage = await context.newPage();
+    const popupErrors: string[] = [];
+    popupPage.on("pageerror", (err) => popupErrors.push(err.message));
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: "networkidle" });
+
+    // Ensure default PBR preset (natural-titanium) is active
+    await popupPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: {
+          themeSurfaceMode: "preset",
+          themePresetId: "natural-titanium",
+          surfaceTexture: "brushed-metal",
+          visualStyle: "native",
+          themeMode: "auto",
+        },
+      });
+    });
+    await popupPage.waitForTimeout(120);
+
+    const styleToggleBtn = popupPage.locator('[aria-controls="hb-pop-style-drawer"]').first();
+    await expect(styleToggleBtn).toBeVisible();
+    await styleToggleBtn.click();
+    await expect(popupPage.locator("#hb-pop-drawer-tab-themes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(popupPage.locator("#hb-pop-drawer-tab-tune")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    await expect(popupPage.locator("#hb-pop-drawer-panel-themes")).toBeVisible();
+    await expect(popupPage.locator("#hb-pop-drawer-panel-tune")).toBeHidden();
+    await popupPage.waitForTimeout(260);
+
+    // Active theme header shows active theme, NO duplicate "Theme" rows, and .browser-tabpanel keeps >= 150px visible height
+    await expect(popupPage.locator("#hb-pop-active-theme-header")).toContainText(
+      /Active:\s*Raw Grade-5 Titanium/i,
+    );
+    const popupLayoutCheck = await popupPage.evaluate(() => {
+      const drawerLabels = Array.from(
+        document.querySelectorAll("#hb-pop-style-drawer .drawer-label"),
+      ).map((el) => (el.textContent ?? "").trim());
+      const tabpanel = document.querySelector(".browser-tabpanel");
+      const tabpanelHeight = tabpanel ? Math.round(tabpanel.getBoundingClientRect().height) : 0;
+      return {
+        drawerLabels,
+        duplicateThemeRows: drawerLabels.filter((l) => /^theme$/i.test(l)),
+        tabpanelHeight,
+      };
+    });
+    expect(popupLayoutCheck.duplicateThemeRows).toEqual([]);
+    expect(popupLayoutCheck.drawerLabels).toContain("Polarity");
+    expect(popupLayoutCheck.tabpanelHeight).toBeGreaterThanOrEqual(150);
+
+    // Switch to Tune tab via click, then exercise keyboard ArrowLeft / ArrowRight navigation
+    await popupPage.locator("#hb-pop-drawer-tab-tune").click();
+    await expect(popupPage.locator("#hb-pop-drawer-tab-tune")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(popupPage.locator("#hb-pop-drawer-panel-tune")).toBeVisible();
+    await expect(popupPage.locator("#hb-pop-drawer-panel-themes")).toBeHidden();
+
+    await popupPage.locator("#hb-pop-drawer-tab-tune").focus();
+    await popupPage.keyboard.press("ArrowLeft");
+    await expect(popupPage.locator("#hb-pop-drawer-tab-themes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(popupPage.locator("#hb-pop-drawer-tab-themes")).toBeFocused();
+    await expect(popupPage.locator("#hb-pop-drawer-panel-themes")).toBeVisible();
+
+    await popupPage.keyboard.press("ArrowRight");
+    await expect(popupPage.locator("#hb-pop-drawer-tab-tune")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(popupPage.locator("#hb-pop-drawer-tab-tune")).toBeFocused();
+    await expect(popupPage.locator("#hb-pop-drawer-panel-tune")).toBeVisible();
+
+    // Polarity row: all 3 buttons aria-pressed="false" while a preset theme controls the surface (no contradictory Auto highlight)
+    const polarityPressed = await popupPage
+      .locator('[data-drawer-row="polarity"] .seg-btn')
+      .evaluateAll((btns) => btns.map((b) => b.getAttribute("aria-pressed")));
+    expect(polarityPressed).toEqual(["false", "false", "false"]);
+
+    // Material row: shows "PBR native" -> pure-CSS override flips to "Restore PBR" -> click restores native PBR
+    const pbrHint = popupPage.locator('[data-drawer-row="material"] .drawer-pbr-hint');
+    const pbrRestore = popupPage.locator('[data-drawer-row="material"] .drawer-pbr-restore');
+    await expect(pbrHint).toBeVisible();
+    await expect(pbrHint).toContainText("PBR native");
+    await expect(pbrRestore).toBeHidden();
+
+    await popupPage.locator('[data-drawer-row="material"] [data-pop-material="carbon"]').click();
+    await expect(pbrHint).toBeHidden();
+    await expect(pbrRestore).toBeVisible();
+    await expect(pbrRestore).toContainText("Restore PBR");
+
+    await pbrRestore.click();
+    await expect(pbrHint).toBeVisible();
+    await expect(pbrRestore).toBeHidden();
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(async () => {
+          const r = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+          return r.data?.settings?.surfaceTexture;
+        }),
+      )
+      .toBe("brushed-metal");
+
+    // Depth, Folders, and Saved Looks are reachable inside Tune tabpanel
+    await popupPage
+      .locator('#hb-pop-drawer-panel-tune [data-drawer-row="depth"]')
+      .scrollIntoViewIfNeeded();
+    await expect(
+      popupPage.locator('#hb-pop-drawer-panel-tune [data-drawer-row="depth"]'),
+    ).toBeVisible();
+    await popupPage
+      .locator('#hb-pop-drawer-panel-tune [data-drawer-row="folders"]')
+      .scrollIntoViewIfNeeded();
+    await expect(
+      popupPage.locator('#hb-pop-drawer-panel-tune [data-drawer-row="folders"]'),
+    ).toBeVisible();
+    await popupPage
+      .locator("#hb-pop-drawer-panel-tune #hb-pop-saved-looks")
+      .scrollIntoViewIfNeeded();
+    await expect(popupPage.locator("#hb-pop-drawer-panel-tune #hb-pop-saved-looks")).toBeVisible();
+
+    // Escape closes the drawer and returns focus cleanly to the Style toggle button
+    await popupPage.locator("#hb-pop-drawer-tab-tune").focus();
+    await popupPage.keyboard.press("Escape");
+    await expect(styleToggleBtn).toHaveAttribute("aria-expanded", "false");
+    await expect(styleToggleBtn).toBeFocused();
+    await expect(popupPage.locator(".collapse-shell")).toHaveAttribute("data-open", "false");
+    expect(popupErrors).toEqual([]);
+    await popupPage.close();
+
+    // =========================================================================
+    // 2. SETTINGS (P0-3, P0-4, P0-5, P0-6, P1-1..P1-5): 3-col gallery, 52px PBR
+    //    canvases, zero dots on PBR cards, single-row category bar + divider,
+    //    Live Preview labels & PBR tag, 2x3 Effects bento, #hb-restore-pbr-btn,
+    //    7th left-rail Extensions tab & #extensions/profiles deep-link
+    // =========================================================================
+    const optionsPage = await context.newPage();
+    const optionsErrors: string[] = [];
+    optionsPage.on("pageerror", (err) => optionsErrors.push(err.message));
+    await optionsPage.setViewportSize({ width: 1280, height: 860 });
+    await optionsPage.goto(`chrome-extension://${extId}/options.html`, {
+      waitUntil: "networkidle",
+    });
+
+    // Left-rail engine status pill & 7 tabs
+    await expect(optionsPage.locator(".pill")).toContainText("Rust/WASM Engine · Active");
+    await expect(optionsPage.locator('.tab-list[role="tablist"] [role="tab"]')).toHaveCount(7);
+    await expect(optionsPage.locator("#tab-extensions")).toBeVisible();
+
+    // Appearance structural audit: 3-column grid, 52px canvases, zero .theme-chip-dots on PBR cards,
+    // single-row category bar at 1280px with .theme-cat-divider right before Metals, collapsible studio disclosure at bottom
+    const galleryAudit = await optionsPage.evaluate(() => {
+      const grid = document.querySelector("#hb-theme-swatch-grid");
+      const chips = Array.from(
+        document.querySelectorAll<HTMLElement>("#hb-theme-swatch-grid .theme-chip"),
+      );
+      const firstFourTops = chips.slice(0, 4).map((c) => Math.round(c.getBoundingClientRect().top));
+      const previewHeights = chips.map((c) => {
+        const preview = c.querySelector<HTMLElement>(".theme-chip-preview");
+        return preview ? Math.round(preview.getBoundingClientRect().height) : 0;
+      });
+      const swatchDpr = Math.min(2, window.devicePixelRatio || 1);
+      const canvasLogicalHeights = chips.map((c) => {
+        const cv = c.querySelector<HTMLCanvasElement>(".theme-chip-metal-canvas");
+        return cv ? Math.round(cv.height / swatchDpr) : 0;
+      });
+      const dotsOnPbrCount = document.querySelectorAll(
+        "#hb-theme-swatch-grid .theme-chip .theme-chip-dots",
+      ).length;
+
+      const filterBtns = Array.from(
+        document.querySelectorAll<HTMLElement>(".theme-cat-filter-bar .theme-cat-filter-btn"),
+      );
+      const filterTops = filterBtns.map((b) => Math.round(b.getBoundingClientRect().top));
+      const metalsBtn = document.querySelector<HTMLElement>(
+        '.theme-cat-filter-bar [data-theme-cat-filter="metals"]',
+      );
+      const prevSiblingIsDivider = Boolean(
+        metalsBtn?.previousElementSibling?.classList.contains("theme-cat-divider"),
+      );
+
+      const galleryCard = document.querySelector("#hb-theme-gallery-card");
+      const effectsCard = document.querySelector("#hb-theme-effects-card");
+      const customCard = document.querySelector("#hb-custom-surface-card");
+      const studioDisclosure = document.querySelector("#hb-studio-theme-disclosure");
+      const hasColocatedPolarity = Boolean(
+        galleryCard &&
+          Array.from(galleryCard.querySelectorAll(".row-label")).some(
+            (el) => (el.textContent ?? "").trim() === "Theme",
+          ),
+      );
+
+      return {
+        gridCols: grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0,
+        chipCount: chips.length,
+        firstFourTops,
+        minPreviewHeight: Math.min(...previewHeights),
+        maxPreviewHeight: Math.max(...previewHeights),
+        minCanvasLogicalHeight: Math.min(...canvasLogicalHeights),
+        maxCanvasLogicalHeight: Math.max(...canvasLogicalHeights),
+        dotsOnPbrCount,
+        filterCount: filterBtns.length,
+        filterTopSpread:
+          filterTops.length > 0 ? Math.max(...filterTops) - Math.min(...filterTops) : 999,
+        prevSiblingIsDivider,
+        hasColocatedPolarity,
+        studioDisclosureCollapsed:
+          studioDisclosure instanceof HTMLDetailsElement && !studioDisclosure.open,
+        studioBelowEffects:
+          Boolean(effectsCard && studioDisclosure) &&
+          (studioDisclosure?.getBoundingClientRect().top ?? 0) >
+            (effectsCard?.getBoundingClientRect().top ?? 0),
+        customCardPresent: Boolean(customCard),
+      };
+    });
+
+    expect(galleryAudit.gridCols).toBe(3);
+    expect(galleryAudit.chipCount).toBe(33);
+    // First 3 cards share row 1, 4th card wraps to row 2
+    expect(
+      Math.abs((galleryAudit.firstFourTops[0] ?? 0) - (galleryAudit.firstFourTops[1] ?? 0)),
+    ).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs((galleryAudit.firstFourTops[0] ?? 0) - (galleryAudit.firstFourTops[2] ?? 0)),
+    ).toBeLessThanOrEqual(2);
+    expect(
+      (galleryAudit.firstFourTops[3] ?? 0) - (galleryAudit.firstFourTops[0] ?? 0),
+    ).toBeGreaterThan(40);
+    // 52px PBR canvas previews (.theme-chip-preview 52px + 52px logical backing buffer) & zero .theme-chip-dots on PBR cards
+    expect(galleryAudit.minPreviewHeight).toBe(52);
+    expect(galleryAudit.maxPreviewHeight).toBe(52);
+    expect(galleryAudit.minCanvasLogicalHeight).toBe(52);
+    expect(galleryAudit.maxCanvasLogicalHeight).toBe(52);
+    expect(galleryAudit.dotsOnPbrCount).toBe(0);
+    // Single-row category filter bar at 1280px with .theme-cat-divider before Metals
+    expect(galleryAudit.filterCount).toBe(7);
+    expect(galleryAudit.filterTopSpread).toBeLessThanOrEqual(4);
+    expect(galleryAudit.prevSiblingIsDivider).toBe(true);
+    expect(galleryAudit.hasColocatedPolarity).toBe(true);
+    expect(galleryAudit.studioDisclosureCollapsed).toBe(true);
+    expect(galleryAudit.studioBelowEffects).toBe(true);
+    expect(galleryAudit.customCardPresent).toBe(true);
+
+    // Select Sage Porcelain (botanical-porcelain) -> verify Live Preview legible labels, PBR stage tag (NOT Linen), and concise Live Preview summary
+    await optionsPage
+      .locator('#hb-theme-swatch-grid .theme-chip[data-theme-id="botanical-porcelain"]')
+      .click();
+    await optionsPage.waitForTimeout(220);
+
+    const previewCheck = await optionsPage.evaluate(() => {
+      const stageTag = (document.querySelector(".preview-stage-tag")?.textContent ?? "").trim();
+      const summary = (document.querySelector(".preview-summary")?.textContent ?? "").trim();
+      const sr = document.querySelector(".preview-shadow-host")?.shadowRoot;
+      const itemLabels = Array.from(
+        sr?.querySelectorAll<HTMLElement>(".hb-items .hb-item:not([hidden])") ?? [],
+      ).map((item) => {
+        const labelEl = item.querySelector<HTMLElement>(".hb-item-label") ?? item;
+        const r = labelEl.getBoundingClientRect();
+        return {
+          text: (labelEl.textContent ?? "").trim(),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+        };
+      });
+      return { stageTag, summary, itemLabels };
+    });
+
+    expect(previewCheck.stageTag).toMatch(/\bPBR\b/);
+    expect(previewCheck.stageTag).not.toMatch(/\bLinen\b/i);
+    expect(previewCheck.summary).toBe("Live Preview · Sage Porcelain");
+    // Legible bookmark labels with non-zero width (not collapsed!)
+    for (const expectedLabel of ["GitHub", "Figma", "Work"]) {
+      const found = previewCheck.itemLabels.find((i) => i.text === expectedLabel);
+      expect(found, `Live Preview label "${expectedLabel}" visible`).toBeDefined();
+      expect(
+        found?.width ?? 0,
+        `Live Preview label "${expectedLabel}" non-zero width`,
+      ).toBeGreaterThan(10);
+      expect(
+        found?.height ?? 0,
+        `Live Preview label "${expectedLabel}" non-zero height`,
+      ).toBeGreaterThan(8);
+    }
+
+    // Theme Effects 2x3 bento: 6 cards (5 effects + .fx-intensity-card in slot #6) and zero single-line nowrap clipping on .fx-card-desc
+    const effectsAudit = await optionsPage.evaluate(() => {
+      const grid = document.querySelector("#hb-theme-effects-card .fx-card-grid");
+      const cards = Array.from(
+        document.querySelectorAll<HTMLElement>("#hb-theme-effects-card .fx-card-grid > .fx-card"),
+      );
+      const tops = cards.map((c) => Math.round(c.getBoundingClientRect().top));
+      const sixthIsIntensity = Boolean(cards[5]?.classList.contains("fx-intensity-card"));
+      const descs = Array.from(
+        document.querySelectorAll<HTMLElement>("#hb-theme-effects-card .fx-card-desc"),
+      ).map((d) => ({
+        whiteSpace: getComputedStyle(d).whiteSpace,
+        overflowX: d.scrollWidth - d.clientWidth,
+      }));
+      return {
+        gridCols: grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0,
+        cardCount: cards.length,
+        tops,
+        sixthIsIntensity,
+        descs,
+      };
+    });
+
+    expect(effectsAudit.gridCols).toBe(2);
+    expect(effectsAudit.cardCount).toBe(6);
+    expect(effectsAudit.sixthIsIntensity).toBe(true);
+    // Symmetric 2-column x 3-row bento: (0,1) row 1, (2,3) row 2, (4,5) row 3 (no orphan slot!)
+    expect(Math.abs((effectsAudit.tops[0] ?? 0) - (effectsAudit.tops[1] ?? 0))).toBeLessThanOrEqual(
+      2,
+    );
+    expect(Math.abs((effectsAudit.tops[2] ?? 0) - (effectsAudit.tops[3] ?? 0))).toBeLessThanOrEqual(
+      2,
+    );
+    expect(Math.abs((effectsAudit.tops[4] ?? 0) - (effectsAudit.tops[5] ?? 0))).toBeLessThanOrEqual(
+      2,
+    );
+    expect((effectsAudit.tops[2] ?? 0) - (effectsAudit.tops[0] ?? 0)).toBeGreaterThan(40);
+    expect((effectsAudit.tops[4] ?? 0) - (effectsAudit.tops[2] ?? 0)).toBeGreaterThan(40);
+    expect(effectsAudit.descs).toHaveLength(5);
+    for (const d of effectsAudit.descs) {
+      expect(d.whiteSpace).not.toBe("nowrap");
+      expect(d.overflowX).toBeLessThanOrEqual(2);
+    }
+
+    // #hb-restore-pbr-btn: override Sage Porcelain with Carbon pure-CSS texture, verify restore button appears & restores native PBR finish
+    const customSummary = optionsPage.locator("#hb-custom-surface-card .custom-surface-summary");
+    if (!(await optionsPage.locator('[data-texture-option="carbon"]').isVisible())) {
+      await customSummary.click();
+    }
+    await expect(optionsPage.locator("#hb-restore-pbr-btn")).toBeHidden();
+    await optionsPage.locator('[data-texture-option="carbon"]').click();
+    await expect(optionsPage.locator("#hb-restore-pbr-btn")).toBeVisible();
+    await expect(optionsPage.locator(".preview-stage-tag")).toContainText("Carbon");
+
+    await optionsPage.locator("#hb-restore-pbr-btn").click();
+    await expect(optionsPage.locator("#hb-restore-pbr-btn")).toBeHidden();
+    await expect(optionsPage.locator(".preview-stage-tag")).toContainText("PBR");
+    await expect(optionsPage.locator(".preview-stage-tag")).not.toContainText("Linen");
+    await expect
+      .poll(async () =>
+        optionsPage.evaluate(async () => {
+          const r = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
+          return r.data?.settings?.surfaceTexture;
+        }),
+      )
+      .toBe("linen");
+
+    // Dedicated 7th left-rail #tab-extensions tab switches to #panel-extensions with all 4 subtabs
+    await optionsPage.locator("#tab-extensions").click();
+    await expect(optionsPage.locator("#tab-extensions")).toHaveAttribute("aria-selected", "true");
+    await expect(optionsPage.locator("#panel-extensions")).toBeVisible();
+    await expect(optionsPage.locator("#hb-ext-tab-general")).toBeVisible();
+    await expect(optionsPage.locator("#hb-ext-tab-pinned")).toBeVisible();
+    await expect(optionsPage.locator("#hb-ext-tab-profiles")).toBeVisible();
+    await expect(optionsPage.locator("#hb-ext-tab-bridge")).toBeVisible();
+
+    // #extensions/profiles deep-link hash opens Extensions tab directly into Profiles subtab
+    await optionsPage.goto(`chrome-extension://${extId}/options.html#extensions/profiles`, {
+      waitUntil: "networkidle",
+    });
+    await expect(optionsPage.locator("#tab-extensions")).toHaveAttribute("aria-selected", "true");
+    await expect(optionsPage.locator("#panel-extensions")).toBeVisible();
+    await expect(optionsPage.locator("#hb-ext-tab-profiles")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(optionsPage.locator("#hb-ext-panel-profiles")).toBeVisible();
+    expect(optionsErrors).toEqual([]);
+
+    // =========================================================================
+    // 3. WELCOME (P0-7): Shortened Explore CTA, single-line top cue at 1280px,
+    //    Bar Theme (#surface-track) ordered above Settings Theme (#studio-theme-track)
+    // =========================================================================
+    const welcomePage = await context.newPage();
+    const welcomeErrors: string[] = [];
+    welcomePage.on("pageerror", (err) => welcomeErrors.push(err.message));
+    await welcomePage.setViewportSize({ width: 1280, height: 800 });
+    await welcomePage.goto(`chrome-extension://${extId}/welcome.html`, {
+      waitUntil: "networkidle",
+    });
+
+    await expect(welcomePage.locator("#open-theme-settings")).toHaveText("Explore all 33 themes →");
+
+    const welcomeLayout = await welcomePage.evaluate(() => {
+      const cue = document.querySelector<HTMLElement>(".top-cue-text");
+      const cueRect = cue?.getBoundingClientRect();
+      const cueCs = cue ? getComputedStyle(cue) : null;
+      const cueLineHeight = cueCs ? Number.parseFloat(cueCs.lineHeight) || 20 : 20;
+      const surfaceTop = document.querySelector("#surface-track")?.getBoundingClientRect().top ?? 0;
+      const studioTop =
+        document.querySelector("#studio-theme-track")?.getBoundingClientRect().top ?? 0;
+      return {
+        cueHeight: cueRect ? Math.round(cueRect.height) : 999,
+        cueLineHeight,
+        surfaceTop,
+        studioTop,
+      };
+    });
+    expect(welcomeLayout.cueHeight).toBeLessThanOrEqual(welcomeLayout.cueLineHeight * 1.6);
+    expect(welcomeLayout.surfaceTop).toBeGreaterThan(0);
+    expect(welcomeLayout.studioTop).toBeGreaterThan(welcomeLayout.surfaceTop);
+    expect(welcomeErrors).toEqual([]);
+    await welcomePage.close();
+
+    // =========================================================================
+    // 4. SHADOW DOM BAR (P1-6): .hb-action-divider visible when >= 4 right-side
+    //    icons are visible (default 5), hidden when < 4 icons are shown
+    // =========================================================================
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: {
+          pinScope: "global",
+          globalPinned: true,
+          showExtensionsButton: true,
+          showSearchButton: true,
+          showQuickBookmarkButton: true,
+          showPinButton: true,
+          showSettingsButton: true,
+        },
+      });
+    });
+
+    const contentPage = await context.newPage();
+    const contentErrors: string[] = [];
+    contentPage.on("pageerror", (err) => contentErrors.push(err.message));
+    await contentPage.setViewportSize({ width: 1280, height: 720 });
+    await contentPage.goto(`${baseUrl}/strict-csp`, { waitUntil: "networkidle" });
+    await contentPage.waitForTimeout(420);
+
+    const cdp = await context.newCDPSession(contentPage);
+    const readDividerState = async () => {
+      const doc = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      type CdpNode = {
+        nodeName?: string;
+        backendNodeId?: number;
+        children?: CdpNode[];
+        shadowRoots?: CdpNode[];
+      };
+      let sbId = 0;
+      const walk = (n: CdpNode) => {
+        if (n.nodeName === "HOVERBAR-ROOT" && n.shadowRoots?.[0]?.backendNodeId) {
+          sbId = n.shadowRoots[0].backendNodeId;
+          return;
+        }
+        for (const c of n.children ?? []) walk(c);
+        for (const sr of n.shadowRoots ?? []) walk(sr);
+      };
+      walk(doc.root as CdpNode);
+      if (!sbId) throw new Error("hoverbar-root closed shadowRoot not found");
+      const resolved = await cdp.send("DOM.resolveNode", { backendNodeId: sbId });
+      const res = await cdp.send("Runtime.callFunctionOn", {
+        objectId: resolved.object.objectId,
+        returnByValue: true,
+        functionDeclaration: `function() {
+          const div = this.querySelector(".hb-action-divider");
+          const visibleBtns = Array.from(this.querySelectorAll(".hb-actions .hb-icon-btn")).filter((b) => !b.hidden).length;
+          const r = div ? div.getBoundingClientRect() : null;
+          return {
+            visibleBtns,
+            dividerHidden: !div || div.hidden,
+            dividerDisplay: div ? getComputedStyle(div).display : "none",
+            dividerHeight: r ? Math.round(r.height) : 0,
+          };
+        }`,
+      });
+      return res.result.value as {
+        visibleBtns: number;
+        dividerHidden: boolean;
+        dividerDisplay: string;
+        dividerHeight: number;
+      };
+    };
+
+    // Default 5 icons -> divider visible
+    const state5 = await readDividerState();
+    expect(state5.visibleBtns).toBe(5);
+    expect(state5.dividerHidden).toBe(false);
+    expect(state5.dividerDisplay).not.toBe("none");
+    expect(state5.dividerHeight).toBeGreaterThan(0);
+
+    // Hide Search & Quick-Add (3 icons left: Extensions, Pin, Settings) -> divider hidden
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { showSearchButton: false, showQuickBookmarkButton: false },
+      });
+    });
+    await expect
+      .poll(async () => (await readDividerState()).visibleBtns, { timeout: 3000 })
+      .toBe(3);
+    const state3 = await readDividerState();
+    expect(state3.dividerHidden).toBe(true);
+    expect(state3.dividerDisplay).toBe("none");
+
+    // Re-enable Quick-Add (4 icons: Extensions, Quick-Add, Pin, Settings) -> divider visible again
+    await optionsPage.evaluate(async () => {
+      await chrome.runtime.sendMessage({
+        type: "UPDATE_SETTINGS",
+        patch: { showQuickBookmarkButton: true },
+      });
+    });
+    await expect
+      .poll(async () => (await readDividerState()).visibleBtns, { timeout: 3000 })
+      .toBe(4);
+    const state4 = await readDividerState();
+    expect(state4.dividerHidden).toBe(false);
+    expect(state4.dividerDisplay).not.toBe("none");
+    expect(state4.dividerHeight).toBeGreaterThan(0);
+
+    const cspViolations = await contentPage.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
+    expect(cspViolations).toEqual([]);
+    expect(contentErrors).toEqual([]);
+    expect(optionsErrors).toEqual([]);
   } finally {
     await context.close();
     server.close();

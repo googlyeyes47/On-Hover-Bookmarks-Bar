@@ -2,6 +2,7 @@ import type { ParsedShortcutChord } from "../shared/shortcuts";
 import type {
   BookmarkClipboardEntry,
   BrowserThemeColors,
+  CustomStylePreset,
   ExtensionPowerState,
   ExtensionProfileUndoRecord,
   FrecencyRecord,
@@ -88,6 +89,8 @@ export interface PlatformAdapter {
   saveFrecency(records: Record<string, FrecencyRecord>): Promise<void>;
   loadExtensionPowerState(): Promise<Partial<ExtensionPowerState>>;
   saveExtensionPowerState(state: ExtensionPowerState): Promise<void>;
+  loadCustomPresets(): Promise<CustomStylePreset[]>;
+  saveCustomPresets(presets: CustomStylePreset[]): Promise<void>;
   loadExtensionProfileUndoRecords(): Promise<ExtensionProfileUndoRecord[]>;
   saveExtensionProfileUndoRecords(records: ExtensionProfileUndoRecord[]): Promise<void>;
   getOwnCommandShortcuts(): Promise<string[]>;

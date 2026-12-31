@@ -1,9 +1,18 @@
 import { isSafeExtensionShortcut } from "./shortcuts";
+import {
+  ALL_THEME_EFFECT_MAP,
+  getThemeEffectOptions,
+  MAX_EFFECTS_PER_THEME,
+  resolvePrimaryThemePresetId,
+} from "./theme-effects";
 import type {
   AccentPreset,
   BarAlignment,
+  BarBorderStyle,
   BarLayout,
+  BaseNonMetalThemeId,
   BrowserThemePresetId,
+  CustomStylePreset,
   DefaultClickAction,
   DensityMode,
   Depth3DMode,
@@ -14,17 +23,27 @@ import type {
   ExtensionProfileMode,
   ExtensionsSortMode,
   ExtensionsViewMode,
+  FolderIconStyle,
+  FontWeightMode,
+  LegacyBaseThemeId,
+  LegacyThemePresetId,
+  MenuItemDensity,
+  MetalFinishId,
   ModifierKey,
   MotionStyle,
   OpenDisposition,
   OverflowMode,
+  PbrSurfaceFinishId,
   PinScope,
+  PrimaryThemePresetId,
   QuickBookmarkMode,
   Settings,
   ShadowPreset,
   SiteRuleMode,
+  StudioThemeMode,
   SurfaceTexture,
   ThemeMode,
+  ThemePresetCategory,
   ThemeSurfaceMode,
   TooltipMode,
   TriggerMode,
@@ -41,6 +60,8 @@ export const MAX_EXTENSION_SHORTCUTS = 128;
 export const MAX_EXTENSION_PROFILES = 16;
 export const MAX_PROFILE_NAME_LEN = 48;
 export const MAX_PROFILE_EXTENSION_IDS = 128;
+export const MAX_CUSTOM_PRESETS = 8;
+export const MAX_CUSTOM_PRESET_NAME_LEN = 40;
 export const EXTENSION_PROFILE_UNDO_TTL_MS = 5_000;
 export const EXTENSION_PROFILE_UNDO_GRACE_MS = 1_500;
 export const NATIVE_BRIDGE_HOST_NAME = "com.hoverbar.bridge";
@@ -72,7 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   visualStyle: "native",
   themeMode: "auto",
   themeSurfaceMode: "auto",
-  themePresetId: "brushed-chrome",
+  themePresetId: "natural-titanium",
   surfaceTexture: "smooth",
   customBarHex: "#d2d6dc",
   customMenuHex: "",
@@ -101,6 +122,28 @@ export const DEFAULT_SETTINGS: Settings = {
   itemMaxWidthPx: 160,
   itemGapPx: 2,
   animationMs: 150,
+
+  // v2.0 Settings Theme & Fine-Grained Visual/Menu Customizations
+  studioTheme: "warm-obsidian",
+  fontWeight: "normal",
+  itemRadiusPx: 8,
+  showFavicons: true,
+  folderIconStyle: "chrome",
+  barBorderStyle: "subtle",
+  barBorderWidthPx: 1,
+  barBorderCustomHex: "",
+  showBarBottomOutline: false,
+  showLegacyThemes: false,
+  themeEffectsEnabled: true,
+  themeEffectsAnimated: true,
+  themeEffectIntensityPct: 75,
+  themeEffectsByTheme: {},
+  themeEffectsStaticIds: [],
+  floatingOffsetYPx: 8,
+  shadowIntensityPct: 100,
+  tooltipDelayMs: 400,
+  menuItemDensity: "standard",
+  menuMaxWidthPx: 300,
 
   // Folders, Workspaces & Controls
   rootFolderId: "",
@@ -159,6 +202,8 @@ export interface CuratedVisualPreset {
     | "glassOpacityPct"
     | "glassTint"
     | "showHairlineBorder"
+    | "barBorderStyle"
+    | "barBorderWidthPx"
     | "fontSizePx"
     | "iconSizePx"
     | "itemPaddingXPx"
@@ -189,6 +234,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 86,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 7,
@@ -217,6 +264,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 92,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 8,
@@ -245,6 +294,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 84,
       glassTint: true,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 16,
       itemPaddingXPx: 8,
@@ -273,6 +324,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 86,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
+      barBorderWidthPx: 1,
       fontSizePx: 12,
       iconSizePx: 18,
       itemPaddingXPx: 7,
@@ -301,6 +354,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 98,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
+      barBorderWidthPx: 1,
       fontSizePx: 13,
       iconSizePx: 16,
       itemPaddingXPx: 8,
@@ -329,6 +384,8 @@ export const CURATED_VISUAL_PRESETS: readonly CuratedVisualPreset[] = [
       glassOpacityPct: 90,
       glassTint: false,
       showHairlineBorder: true,
+      barBorderStyle: "subtle",
+      barBorderWidthPx: 1,
       fontSizePx: 11,
       iconSizePx: 14,
       itemPaddingXPx: 5,
@@ -352,119 +409,623 @@ export interface BrowserThemePreset {
   id: BrowserThemePresetId;
   name: string;
   tagline: string;
+  category: ThemePresetCategory;
   barHex: string;
   menuHex: string;
   surfaceTexture: SurfaceTexture;
   suggestedAccent: AccentPreset;
   isDark: boolean;
+  metalFinishId?: MetalFinishId;
+  juryRank?: 1 | 2 | 3 | 4 | 5;
+  juryScore?: number;
+  familyId?: BaseNonMetalThemeId;
+  editionName?: string;
+  pbrFinishId?: PbrSurfaceFinishId;
+  nonMetalJuryRank?: 1 | 2 | 3 | 4 | 5;
+  isLegacy?: boolean;
 }
 
-export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
+const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
+  // ── 4 Seasons ──────────────────────────────────────────────────────────────
   {
-    id: "brushed-chrome",
-    name: "Brushed Chrome",
-    tagline: "Machined silver aluminum",
-    barHex: "#d2d6dc",
-    menuHex: "#e3e6eb",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "slate",
+    id: "spring-blossom",
+    name: "Spring Blossom",
+    tagline: "Echizen sakura washi kozo mulberry fibers & pressed petals",
+    category: "seasons",
+    barHex: "#f5ede8",
+    menuHex: "#fcf8f5",
+    surfaceTexture: "seasonal-spring",
+    suggestedAccent: "rose",
     isDark: false,
+    familyId: "spring-blossom",
+    editionName: "Echizen Sakura Washi",
+    pbrFinishId: "spring-blossom",
+    nonMetalJuryRank: 4,
+    juryScore: 96,
   },
   {
-    id: "brushed-titanium",
-    name: "Brushed Titanium",
-    tagline: "Dark gunmetal finish",
-    barHex: "#2b2f36",
-    menuHex: "#343942",
+    id: "summer-solstice",
+    name: "Summer Solstice",
+    tagline: "Hand-troweled Mediterranean Venetian tadelakt lime plaster",
+    category: "seasons",
+    barHex: "#f4e8d1",
+    menuHex: "#fdf8ed",
+    surfaceTexture: "seasonal-summer",
+    suggestedAccent: "amber",
+    isDark: false,
+    familyId: "summer-solstice",
+    editionName: "Mediterranean Venetian Tadelakt Plaster",
+    pbrFinishId: "summer-solstice",
+    juryScore: 95,
+  },
+  {
+    id: "autumn-ember",
+    name: "Fall Harvest",
+    tagline: "Heirloom Stradivarius walnut-oil smoked curly maple",
+    category: "seasons",
+    barHex: "#2a1d16",
+    menuHex: "#36261d",
+    surfaceTexture: "seasonal-fall",
+    suggestedAccent: "amber",
+    isDark: true,
+    familyId: "autumn-ember",
+    editionName: "Heirloom Smoked Curly Maple",
+    pbrFinishId: "autumn-ember",
+    nonMetalJuryRank: 2,
+    juryScore: 98,
+  },
+  {
+    id: "winter-frost",
+    name: "Winter Frost",
+    tagline: "Crystalline frosted architectural ice-glass facets & hoarfrost",
+    category: "seasons",
+    barHex: "#e2edf6",
+    menuHex: "#f2f7fc",
+    surfaceTexture: "seasonal-winter",
+    suggestedAccent: "blue",
+    isDark: false,
+    familyId: "winter-frost",
+    editionName: "Crystalline Frosted Architectural Ice-Glass",
+    pbrFinishId: "winter-frost",
+    juryScore: 94,
+  },
+
+  // ── 3 Curated Dark Themes ─────────────────────────────────────────────────
+  {
+    id: "dark-brushed-metal",
+    name: "Dark Satin Titanium",
+    tagline: "Velvety dark pewter-charcoal bead-satin titanium alloy",
+    category: "dark",
+    barHex: "#333539",
+    menuHex: "#292b2f",
     surfaceTexture: "brushed-metal",
     suggestedAccent: "slate",
     isDark: true,
+    metalFinishId: "dark-brushed-metal",
+    juryScore: 95,
+  },
+  {
+    id: "dark-oled",
+    name: "Dark OLED",
+    tagline: "True 100% #000000 zero-emission optical obsidian",
+    category: "dark",
+    barHex: "#000000",
+    menuHex: "#0b0c0f",
+    surfaceTexture: "smooth",
+    suggestedAccent: "blue",
+    isDark: true,
+    familyId: "dark-oled",
+    editionName: "Pure OLED Obsidian",
+    pbrFinishId: "dark-oled",
+    juryScore: 95,
+  },
+  {
+    id: "kyoto-obsidian",
+    name: "Kyoto Ink & Gold",
+    tagline: "Woven sumi-ink Kyoto silk & brushed gold bevel",
+    category: "dark",
+    barHex: "#10181b",
+    menuHex: "#172327",
+    surfaceTexture: "lacquer",
+    suggestedAccent: "amber",
+    isDark: true,
+    familyId: "kyoto-obsidian",
+    editionName: "Sumi-Ink Silk & Gold Horizon",
+    pbrFinishId: "kyoto-obsidian",
+    nonMetalJuryRank: 3,
+    juryScore: 97,
+  },
+
+  // ── 3 Curated Daylight Themes ─────────────────────────────────────────────
+  {
+    id: "daylight-brushed-metal",
+    name: "Satin Silver Aluminum",
+    tagline: "6061 anodized bead-hairline architectural satin silver",
+    category: "daylight",
+    barHex: "#cbd2dc",
+    menuHex: "#e3e8ef",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: false,
+    metalFinishId: "daylight-brushed-metal",
+    juryScore: 94,
+  },
+  {
+    id: "warm-oled",
+    name: "Warm OLED",
+    tagline: "Low-blue 300gsm Arches museum cotton-rag vellum",
+    category: "daylight",
+    barHex: "#f4ead7",
+    menuHex: "#fcf6e9",
+    surfaceTexture: "smooth",
+    suggestedAccent: "amber",
+    isDark: false,
+    familyId: "warm-oled",
+    editionName: "300gsm Museum Cotton-Rag Vellum",
+    pbrFinishId: "warm-oled",
+    juryScore: 95,
+  },
+  {
+    id: "botanical-porcelain",
+    name: "Sage Porcelain",
+    tagline: "Song-dynasty celadon vitreous glaze & ice-crackle craquelure",
+    category: "daylight",
+    barHex: "#e3ece6",
+    menuHex: "#f2f7f4",
+    surfaceTexture: "linen",
+    suggestedAccent: "emerald",
+    isDark: false,
+    familyId: "botanical-porcelain",
+    editionName: "Song Celadon Craquelure",
+    pbrFinishId: "botanical-porcelain",
+    nonMetalJuryRank: 1,
+    juryScore: 99,
+  },
+
+  // ── 2 Weather Themes ──────────────────────────────────────────────────────
+  {
+    id: "rainy-day",
+    name: "Rainy Day",
+    tagline: "Twilight storm-mist condensed glass & 3D water beads",
+    category: "weather",
+    barHex: "#212b38",
+    menuHex: "#2a3747",
+    surfaceTexture: "rain-glass",
+    suggestedAccent: "blue",
+    isDark: true,
+    familyId: "rainy-day",
+    editionName: "Storm-Mist Condensed Window Glass",
+    pbrFinishId: "rainy-day",
+    juryScore: 96,
+  },
+  {
+    id: "sunny-day",
+    name: "Sunny Day",
+    tagline: "Morning-ivory honed limestone & golden-hour skylight caustics",
+    category: "weather",
+    barHex: "#f7f0dc",
+    menuHex: "#fffdf5",
+    surfaceTexture: "sunlit",
+    suggestedAccent: "amber",
+    isDark: false,
+    familyId: "sunny-day",
+    editionName: "Sunlit Limestone & Morning Caustics",
+    pbrFinishId: "sunny-day",
+    juryScore: 93,
+  },
+
+  // ── 11 Non-Machined Luxury Metals (combined with 4 dark/daylight/classic alloys = 15 Total) ──
+  {
+    id: "natural-titanium",
+    name: "Raw Grade-5 Titanium",
+    tagline: "Ti-6Al-4V micro-crystalline steel-taupe velvet satin",
+    category: "metals",
+    barHex: "#c6c2b9",
+    menuHex: "#dcd9d1",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: false,
+    metalFinishId: "natural-titanium",
+    juryRank: 1,
+    juryScore: 98,
+  },
+  {
+    id: "sunburst-slate",
+    name: "Sunburst Slate Dial",
+    tagline: "Haute-horlogerie whisper-smooth radial soleillage slate",
+    category: "metals",
+    barHex: "#273240",
+    menuHex: "#1f2834",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "blue",
+    isDark: true,
+    metalFinishId: "sunburst-slate",
+    juryRank: 3,
+    juryScore: 96,
+  },
+  {
+    id: "dark-ruthenium",
+    name: "Smoked Ruthenium",
+    tagline: "Velvety platinum-group liquid-satin with smoky violet depth",
+    category: "metals",
+    barHex: "#2e2933",
+    menuHex: "#25202a",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: true,
+    metalFinishId: "dark-ruthenium",
+    juryRank: 4,
+    juryScore: 96,
+  },
+  {
+    id: "champagne-gold",
+    name: "Satin Champagne Gold",
+    tagline: "Hushed 18k Starlight champagne bead-hairline satin gold",
+    category: "metals",
+    barHex: "#d6c5a0",
+    menuHex: "#ede1c6",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "amber",
+    isDark: false,
+    metalFinishId: "champagne-gold",
+    juryRank: 5,
+    juryScore: 95,
+  },
+  {
+    id: "aged-bronze",
+    name: "Oil-Rubbed Bronze",
+    tagline: "Hand-burnished espresso-bronze velvet patina with antique glow",
+    category: "metals",
+    barHex: "#2d2216",
+    menuHex: "#241b11",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "amber",
+    isDark: true,
+    metalFinishId: "aged-bronze",
+    juryScore: 95,
+  },
+  {
+    id: "brushed-rose-gold",
+    name: "Satin 18k Rose Gold",
+    tagline: "Luminous 18k Everose blush-gold micro-bead satin",
+    category: "metals",
+    barHex: "#dcbaa9",
+    menuHex: "#efddd4",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "rose",
+    isDark: false,
+    metalFinishId: "brushed-rose-gold",
+    juryScore: 94,
+  },
+  {
+    id: "emerald-anodized",
+    name: "Racing Emerald Satin",
+    tagline: "Bead-blasted anodized British racing green jewel alloy",
+    category: "metals",
+    barHex: "#15382c",
+    menuHex: "#102c22",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "emerald",
+    isDark: true,
+    metalFinishId: "emerald-anodized",
+    juryScore: 94,
+  },
+  {
+    id: "burgundy-titanium",
+    name: "Anodized Oxblood Satin",
+    tagline: "Bead-blasted anodized claret-oxblood titanium with ruby sheen",
+    category: "metals",
+    barHex: "#441925",
+    menuHex: "#35131d",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "rose",
+    isDark: true,
+    metalFinishId: "burgundy-titanium",
+    juryScore: 94,
+  },
+  {
+    id: "platinum-satin",
+    name: "Satin Platinum 950",
+    tagline: "Dense liquid-satin precious icy platinum with pearl luster",
+    category: "metals",
+    barHex: "#cbd6e4",
+    menuHex: "#e4ebf4",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: false,
+    metalFinishId: "platinum-satin",
+    juryScore: 93,
+  },
+  {
+    id: "arctic-nickel",
+    name: "Warm Satin Nickel",
+    tagline: "Whisper-fine silky Maillechort German-silver satin",
+    category: "metals",
+    barHex: "#dad3c2",
+    menuHex: "#eeeae0",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: false,
+    metalFinishId: "arctic-nickel",
+    juryScore: 93,
+  },
+  {
+    id: "satin-copper",
+    name: "Burnished Satin Copper",
+    tagline: "Velvety electrolytic satin copper with glowing ember sheen",
+    category: "metals",
+    barHex: "#422015",
+    menuHex: "#341910",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "amber",
+    isDark: true,
+    metalFinishId: "satin-copper",
+    juryScore: 93,
+  },
+
+  // ── 10 Classic & Studio Finishes ──────────────────────────────────────────
+  {
+    id: "brushed-titanium",
+    name: "Space Black Titanium",
+    tagline: "DLC micro-bead velvet obsidian-graphite titanium",
+    category: "classic",
+    barHex: "#191d24",
+    menuHex: "#13171d",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "slate",
+    isDark: true,
+    metalFinishId: "brushed-titanium",
+    juryRank: 2,
+    juryScore: 97,
+  },
+  {
+    id: "cobalt-steel",
+    name: "Satin Cobalt Alloy",
+    tagline: "PVD silky anodized midnight-sapphire bead-satin alloy",
+    category: "classic",
+    barHex: "#182d4f",
+    menuHex: "#132440",
+    surfaceTexture: "brushed-metal",
+    suggestedAccent: "blue",
+    isDark: true,
+    metalFinishId: "cobalt-steel",
+    juryScore: 92,
   },
   {
     id: "classic-light",
     name: "Classic Light",
-    tagline: "Native Chrome light",
+    tagline: "Micro-etched frosted studio alabaster ceramic-glass",
+    category: "classic",
     barHex: "#f1f3f4",
     menuHex: "#ffffff",
     surfaceTexture: "smooth",
     suggestedAccent: "blue",
     isDark: false,
+    familyId: "classic-light",
+    editionName: "Frosted Studio Alabaster Ceramic",
+    pbrFinishId: "classic-light",
+    juryScore: 94,
   },
   {
     id: "classic-dark",
     name: "Classic Dark",
-    tagline: "Native Chrome dark",
+    tagline: "Velvety micro-stippled Leica sintered graphite elastomer",
+    category: "classic",
     barHex: "#202124",
     menuHex: "#292a2d",
     surfaceTexture: "smooth",
     suggestedAccent: "blue",
     isDark: true,
+    familyId: "classic-dark",
+    editionName: "Soft-Touch Sintered Graphite",
+    pbrFinishId: "classic-dark",
+    juryScore: 95,
   },
   {
     id: "nord-frost",
     name: "Nord Frost",
-    tagline: "Arctic polar slate",
+    tagline: "Stratified Scandinavian cleft polar slate & quartz sheen",
+    category: "classic",
     barHex: "#2e3440",
     menuHex: "#3b4252",
     surfaceTexture: "anodized",
     suggestedAccent: "blue",
     isDark: true,
+    familyId: "nord-frost",
+    editionName: "Scandinavian Cleft Polar Slate",
+    pbrFinishId: "nord-frost",
+    juryScore: 92,
   },
   {
     id: "forest-pine",
     name: "Forest Pine",
-    tagline: "Deep evergreen matte",
+    tagline: "Luminous British evergreen glazed Oribe stoneware & sub-glaze craze",
+    category: "classic",
     barHex: "#1f3a2e",
     menuHex: "#284a3b",
     surfaceTexture: "anodized",
     suggestedAccent: "emerald",
     isDark: true,
-  },
-  {
-    id: "cobalt-steel",
-    name: "Cobalt Steel",
-    tagline: "Brushed navy alloy",
-    barHex: "#1c2d48",
-    menuHex: "#24395a",
-    surfaceTexture: "brushed-metal",
-    suggestedAccent: "blue",
-    isDark: true,
+    familyId: "forest-pine",
+    editionName: "Glazed Botanical Evergreen Stoneware",
+    pbrFinishId: "forest-pine",
+    juryScore: 95,
   },
   {
     id: "warm-sand",
     name: "Warm Sand",
-    tagline: "Woven sunlit linen",
+    tagline: "Hand-loomed Belgian flax linen with organic yarn slubs",
+    category: "classic",
     barHex: "#eae2d3",
     menuHex: "#f5f0e6",
     surfaceTexture: "linen",
     suggestedAccent: "amber",
     isDark: false,
+    familyId: "warm-sand",
+    editionName: "Hand-Loomed Belgian Flax Linen",
+    pbrFinishId: "warm-sand",
+    juryScore: 94,
   },
   {
     id: "anodized-rose",
     name: "Anodized Rose",
-    tagline: "Bead-blasted rose slate",
+    tagline: "Satin plum-rose ceramic quartz with velvety crystalline glow",
+    category: "classic",
     barHex: "#3d2630",
     menuHex: "#4b303c",
     surfaceTexture: "anodized",
     suggestedAccent: "rose",
     isDark: true,
+    familyId: "anodized-rose",
+    editionName: "Satin Plum-Rose Ceramic Quartz",
+    pbrFinishId: "anodized-rose",
+    juryScore: 92,
   },
   {
     id: "midnight-ink",
     name: "Midnight Ink",
-    tagline: "OLED micro-carbon",
+    tagline: "Autoclave 3K 2×2 twill carbon under indigo-obsidian clear coat",
+    category: "classic",
     barHex: "#14161f",
     menuHex: "#1d202d",
     surfaceTexture: "carbon",
     suggestedAccent: "indigo",
     isDark: true,
+    familyId: "midnight-ink",
+    editionName: "Autoclave 3K 2×2 Twill Carbon",
+    pbrFinishId: "midnight-ink",
+    nonMetalJuryRank: 5,
+    juryScore: 96,
+  },
+  {
+    id: "aerospace-carbon",
+    name: "Aerospace Carbon",
+    tagline: "Longitudinal 12K UD aerospace prepreg plies under smoked clear coat",
+    category: "classic",
+    barHex: "#161b22",
+    menuHex: "#1d242e",
+    surfaceTexture: "carbon",
+    suggestedAccent: "blue",
+    isDark: true,
+    familyId: "aerospace-carbon",
+    editionName: "UD Aerospace Prepreg Carbon",
+    pbrFinishId: "aerospace-carbon",
+    juryScore: 95,
   },
 ];
+
+const LEGACY_ORIGINAL_TAGLINES: Readonly<Record<LegacyBaseThemeId, string>> = {
+  "spring-blossom": "Original pure-CSS · Sakura petal & morning sage",
+  "summer-solstice": "Original pure-CSS · Sun-warmed coastal travertine",
+  "autumn-ember": "Original pure-CSS · Roasted maple & burnished copper",
+  "winter-frost": "Original pure-CSS · Crystalline arctic glacier",
+  "dark-oled": "Original pure-CSS · True zero-emission pitch black",
+  "kyoto-obsidian": "Original pure-CSS · Lacquered urushi & brushed gold",
+  "warm-oled": "Original pure-CSS · Low-blue amber candlelight ivory",
+  "botanical-porcelain": "Original pure-CSS · Glazed celadon stoneware",
+  "rainy-day": "Original pure-CSS · Storm-mist slate window glass",
+  "sunny-day": "Original pure-CSS · Clear morning radiance & sky",
+  "classic-light": "Original pure-CSS · Native Chrome light",
+  "classic-dark": "Original pure-CSS · Native Chrome dark",
+  "nord-frost": "Original pure-CSS · Arctic polar slate",
+  "forest-pine": "Original pure-CSS · Deep evergreen matte",
+  "warm-sand": "Original pure-CSS · Woven sunlit linen",
+  "anodized-rose": "Original pure-CSS · Bead-blasted rose slate",
+  "midnight-ink": "Original pure-CSS · OLED micro-carbon",
+};
+
+export const LEGACY_THEME_PRESETS: readonly BrowserThemePreset[] =
+  PRIMARY_BROWSER_THEME_PRESETS.filter(
+    (preset): preset is BrowserThemePreset & { familyId: LegacyBaseThemeId } =>
+      Boolean(
+        preset.familyId &&
+          preset.pbrFinishId &&
+          Object.hasOwn(LEGACY_ORIGINAL_TAGLINES, preset.familyId),
+      ),
+  ).map((base) => {
+    const id = `legacy-${base.familyId}` as LegacyThemePresetId;
+    return {
+      id,
+      name: `${base.name} (Legacy)`,
+      tagline: LEGACY_ORIGINAL_TAGLINES[base.familyId],
+      category: base.category,
+      barHex: base.barHex,
+      menuHex: base.menuHex,
+      surfaceTexture: base.surfaceTexture,
+      suggestedAccent: base.suggestedAccent,
+      isDark: base.isDark,
+      familyId: base.familyId,
+      isLegacy: true,
+    };
+  });
+
+export const PRIMARY_THEME_PRESETS: readonly BrowserThemePreset[] = PRIMARY_BROWSER_THEME_PRESETS;
+
+export const BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
+  ...PRIMARY_THEME_PRESETS,
+  ...LEGACY_THEME_PRESETS,
+];
+
+export const PBR_EDITION_PRESETS: readonly BrowserThemePreset[] = BROWSER_THEME_PRESETS.filter(
+  (preset) => Boolean(preset.pbrFinishId),
+);
 
 export const BROWSER_THEME_PRESET_MAP = new Map<BrowserThemePresetId, BrowserThemePreset>(
   BROWSER_THEME_PRESETS.map((preset) => [preset.id, preset]),
 );
+
+export const LEGACY_THEME_BY_FAMILY: ReadonlyMap<LegacyBaseThemeId, BrowserThemePreset> = new Map(
+  LEGACY_THEME_PRESETS.filter(
+    (preset): preset is BrowserThemePreset & { familyId: LegacyBaseThemeId } =>
+      Boolean(preset.familyId),
+  ).map((preset) => [preset.familyId, preset]),
+);
+
+const LEGACY_THEME_ID_SET = new Set<string>(LEGACY_THEME_PRESETS.map((p) => p.id));
+
+export function isLegacyThemePresetId(value: string): value is LegacyThemePresetId {
+  return LEGACY_THEME_ID_SET.has(value);
+}
+
+const DEPRECATED_PRESET_MIGRATIONS: Readonly<Record<string, BrowserThemePresetId>> = {
+  // Removed machined metals -> nearest silky non-machined equivalent
+  "brushed-chrome": "daylight-brushed-metal",
+  "brushed-brass": "champagne-gold",
+  "geneva-silver": "platinum-satin",
+  "black-rhodium-geneva": "dark-ruthenium",
+  "forged-damascus": "dark-brushed-metal",
+  // Promoted standalone UD Aerospace Prepreg Carbon (formerly Midnight Ink #2 Silver)
+  "midnight-ink-e2": "aerospace-carbon",
+};
+
+/**
+ * Resolves a stored or imported themePresetId, gracefully migrating removed machined
+ * metals and deprecated `-e2`/`-e3` edition IDs (`midnight-ink-e2` -> `aerospace-carbon`,
+ * all other `*-e2`/`*-e3` -> their canonical perfected winner).
+ */
+export function migrateThemePresetId(raw: unknown): BrowserThemePresetId | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (BROWSER_THEME_PRESET_MAP.has(trimmed as BrowserThemePresetId)) {
+    return trimmed as BrowserThemePresetId;
+  }
+  if (Object.hasOwn(DEPRECATED_PRESET_MIGRATIONS, trimmed)) {
+    const migrated = DEPRECATED_PRESET_MIGRATIONS[trimmed];
+    if (migrated) return migrated;
+  }
+  if (trimmed.endsWith("-e2") || trimmed.endsWith("-e3")) {
+    const base = trimmed.slice(0, -3);
+    if (BROWSER_THEME_PRESET_MAP.has(base as BrowserThemePresetId)) {
+      return base as BrowserThemePresetId;
+    }
+  }
+  return null;
+}
+
+export function getThemeFamilyId(presetId: BrowserThemePresetId): PrimaryThemePresetId {
+  return resolvePrimaryThemePresetId(presetId);
+}
 
 export interface SizePreset {
   id: "compact" | "standard" | "comfortable" | "large";
@@ -565,6 +1126,13 @@ const SURFACE_TEXTURES = new Set<SurfaceTexture>([
   "anodized",
   "carbon",
   "linen",
+  "lacquer",
+  "seasonal-spring",
+  "seasonal-summer",
+  "seasonal-fall",
+  "seasonal-winter",
+  "rain-glass",
+  "sunlit",
 ]);
 const BROWSER_THEME_IDS = new Set<BrowserThemePresetId>(BROWSER_THEME_PRESETS.map((p) => p.id));
 const BAR_LAYOUTS = new Set<BarLayout>(["edge", "floating"]);
@@ -592,6 +1160,18 @@ const PIN_SCOPES = new Set<PinScope>(["tab", "global"]);
 const SITE_RULE_MODES = new Set<SiteRuleMode>(["default", "pinned", "modifier-only", "disabled"]);
 const EXTENSIONS_VIEW_MODES = new Set<ExtensionsViewMode>(["list", "grid"]);
 const EXTENSIONS_SORT_MODES = new Set<ExtensionsSortMode>(["enabled-first", "az"]);
+const STUDIO_THEMES = new Set<StudioThemeMode>([
+  "warm-obsidian",
+  "warm-paper",
+  "architectural-dark",
+  "architectural-light",
+  "browser",
+  "auto",
+]);
+const FONT_WEIGHT_MODES = new Set<FontWeightMode>(["normal", "medium", "semibold"]);
+const FOLDER_ICON_STYLES = new Set<FolderIconStyle>(["chrome", "filled", "minimal"]);
+const BAR_BORDER_STYLES = new Set<BarBorderStyle>(["none", "subtle", "accent", "custom"]);
+const MENU_ITEM_DENSITIES = new Set<MenuItemDensity>(["compact", "standard", "comfortable"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const CHROME_EXT_ID_RE = /^[a-p]{32}$/;
 const FIREFOX_UUID_RE =
@@ -978,6 +1558,55 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? 0
       : clampInt(rawWarn, 3, MAX_OPEN_ALL_TABS, DEFAULT_SETTINGS.bulkOpenWarnThreshold);
 
+  const safeEffectsByTheme: Partial<Record<BrowserThemePresetId, string[]>> = Object.create(null);
+  if (
+    Object.hasOwn(input, "themeEffectsByTheme") &&
+    input.themeEffectsByTheme &&
+    typeof input.themeEffectsByTheme === "object" &&
+    !Array.isArray(input.themeEffectsByTheme)
+  ) {
+    for (const [k, v] of Object.entries(input.themeEffectsByTheme as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(k)) {
+        continue;
+      }
+      const presetId = migrateThemePresetId(k);
+      if (!presetId) continue;
+      if (k !== presetId && Object.hasOwn(safeEffectsByTheme, presetId)) continue;
+      if (!Array.isArray(v)) continue;
+      const allowed = new Set(getThemeEffectOptions(presetId).map((opt) => opt.id));
+      const cleanIds: string[] = [];
+      for (const entry of v) {
+        if (cleanIds.length >= MAX_EFFECTS_PER_THEME) break;
+        if (typeof entry !== "string") continue;
+        const id = entry.trim();
+        if (allowed.has(id) && !cleanIds.includes(id)) {
+          cleanIds.push(id);
+        }
+      }
+      safeEffectsByTheme[presetId] = cleanIds;
+    }
+  }
+  const plainEffectsByTheme: Partial<Record<BrowserThemePresetId, string[]>> = {};
+  for (const [k, v] of Object.entries(safeEffectsByTheme)) {
+    plainEffectsByTheme[k as BrowserThemePresetId] = v;
+  }
+
+  const themeEffectsStaticIds: string[] = [];
+  if (Object.hasOwn(input, "themeEffectsStaticIds") && Array.isArray(input.themeEffectsStaticIds)) {
+    const seen = new Set<string>();
+    for (const entry of input.themeEffectsStaticIds) {
+      if (themeEffectsStaticIds.length >= ALL_THEME_EFFECT_MAP.size) break;
+      if (typeof entry !== "string") continue;
+      const id = entry.trim();
+      if (ALL_THEME_EFFECT_MAP.has(id) && !seen.has(id)) {
+        seen.add(id);
+        themeEffectsStaticIds.push(id);
+      }
+    }
+  }
+
+  const migratedPresetId = migrateThemePresetId(input.themePresetId);
+
   return {
     triggerMode:
       typeof input.triggerMode === "string" && TRIGGER_MODES.has(input.triggerMode as TriggerMode)
@@ -1023,9 +1652,8 @@ export function sanitizeSettings(raw: unknown): Settings {
         ? (input.themeSurfaceMode as ThemeSurfaceMode)
         : DEFAULT_SETTINGS.themeSurfaceMode,
     themePresetId:
-      typeof input.themePresetId === "string" &&
-      BROWSER_THEME_IDS.has(input.themePresetId as BrowserThemePresetId)
-        ? (input.themePresetId as BrowserThemePresetId)
+      migratedPresetId && BROWSER_THEME_IDS.has(migratedPresetId)
+        ? migratedPresetId
         : DEFAULT_SETTINGS.themePresetId,
     surfaceTexture:
       typeof input.surfaceTexture === "string" &&
@@ -1093,6 +1721,87 @@ export function sanitizeSettings(raw: unknown): Settings {
     itemMaxWidthPx: clampInt(input.itemMaxWidthPx, 80, 320, DEFAULT_SETTINGS.itemMaxWidthPx),
     itemGapPx: clampInt(input.itemGapPx, 0, 20, DEFAULT_SETTINGS.itemGapPx),
     animationMs: clampInt(input.animationMs, 0, 400, DEFAULT_SETTINGS.animationMs),
+
+    studioTheme:
+      Object.hasOwn(input, "studioTheme") &&
+      typeof input.studioTheme === "string" &&
+      STUDIO_THEMES.has(input.studioTheme as StudioThemeMode)
+        ? (input.studioTheme as StudioThemeMode)
+        : DEFAULT_SETTINGS.studioTheme,
+    fontWeight:
+      Object.hasOwn(input, "fontWeight") &&
+      typeof input.fontWeight === "string" &&
+      FONT_WEIGHT_MODES.has(input.fontWeight as FontWeightMode)
+        ? (input.fontWeight as FontWeightMode)
+        : DEFAULT_SETTINGS.fontWeight,
+    itemRadiusPx: Object.hasOwn(input, "itemRadiusPx")
+      ? clampInt(input.itemRadiusPx, 2, 14, DEFAULT_SETTINGS.itemRadiusPx)
+      : DEFAULT_SETTINGS.itemRadiusPx,
+    showFavicons:
+      Object.hasOwn(input, "showFavicons") && typeof input.showFavicons === "boolean"
+        ? input.showFavicons
+        : DEFAULT_SETTINGS.showFavicons,
+    folderIconStyle:
+      Object.hasOwn(input, "folderIconStyle") &&
+      typeof input.folderIconStyle === "string" &&
+      FOLDER_ICON_STYLES.has(input.folderIconStyle as FolderIconStyle)
+        ? (input.folderIconStyle as FolderIconStyle)
+        : DEFAULT_SETTINGS.folderIconStyle,
+    barBorderStyle:
+      Object.hasOwn(input, "barBorderStyle") &&
+      typeof input.barBorderStyle === "string" &&
+      BAR_BORDER_STYLES.has(input.barBorderStyle as BarBorderStyle)
+        ? (input.barBorderStyle as BarBorderStyle)
+        : Object.hasOwn(input, "showHairlineBorder") && input.showHairlineBorder === false
+          ? "none"
+          : DEFAULT_SETTINGS.barBorderStyle,
+    barBorderWidthPx: Object.hasOwn(input, "barBorderWidthPx")
+      ? clampInt(input.barBorderWidthPx, 0, 4, DEFAULT_SETTINGS.barBorderWidthPx)
+      : DEFAULT_SETTINGS.barBorderWidthPx,
+    barBorderCustomHex: Object.hasOwn(input, "barBorderCustomHex")
+      ? sanitizeOptionalHex(input.barBorderCustomHex)
+      : DEFAULT_SETTINGS.barBorderCustomHex,
+    showBarBottomOutline:
+      Object.hasOwn(input, "showBarBottomOutline") &&
+      typeof input.showBarBottomOutline === "boolean"
+        ? input.showBarBottomOutline
+        : DEFAULT_SETTINGS.showBarBottomOutline,
+    showLegacyThemes:
+      Object.hasOwn(input, "showLegacyThemes") && typeof input.showLegacyThemes === "boolean"
+        ? input.showLegacyThemes
+        : DEFAULT_SETTINGS.showLegacyThemes,
+    themeEffectsEnabled:
+      Object.hasOwn(input, "themeEffectsEnabled") && typeof input.themeEffectsEnabled === "boolean"
+        ? input.themeEffectsEnabled
+        : DEFAULT_SETTINGS.themeEffectsEnabled,
+    themeEffectsAnimated:
+      Object.hasOwn(input, "themeEffectsAnimated") &&
+      typeof input.themeEffectsAnimated === "boolean"
+        ? input.themeEffectsAnimated
+        : DEFAULT_SETTINGS.themeEffectsAnimated,
+    themeEffectIntensityPct: Object.hasOwn(input, "themeEffectIntensityPct")
+      ? clampInt(input.themeEffectIntensityPct, 25, 100, DEFAULT_SETTINGS.themeEffectIntensityPct)
+      : DEFAULT_SETTINGS.themeEffectIntensityPct,
+    themeEffectsByTheme: plainEffectsByTheme,
+    themeEffectsStaticIds,
+    floatingOffsetYPx: Object.hasOwn(input, "floatingOffsetYPx")
+      ? clampInt(input.floatingOffsetYPx, 4, 24, DEFAULT_SETTINGS.floatingOffsetYPx)
+      : DEFAULT_SETTINGS.floatingOffsetYPx,
+    shadowIntensityPct: Object.hasOwn(input, "shadowIntensityPct")
+      ? clampInt(input.shadowIntensityPct, 50, 150, DEFAULT_SETTINGS.shadowIntensityPct)
+      : DEFAULT_SETTINGS.shadowIntensityPct,
+    tooltipDelayMs: Object.hasOwn(input, "tooltipDelayMs")
+      ? clampInt(input.tooltipDelayMs, 150, 800, DEFAULT_SETTINGS.tooltipDelayMs)
+      : DEFAULT_SETTINGS.tooltipDelayMs,
+    menuItemDensity:
+      Object.hasOwn(input, "menuItemDensity") &&
+      typeof input.menuItemDensity === "string" &&
+      MENU_ITEM_DENSITIES.has(input.menuItemDensity as MenuItemDensity)
+        ? (input.menuItemDensity as MenuItemDensity)
+        : DEFAULT_SETTINGS.menuItemDensity,
+    menuMaxWidthPx: Object.hasOwn(input, "menuMaxWidthPx")
+      ? clampInt(input.menuMaxWidthPx, 220, 420, DEFAULT_SETTINGS.menuMaxWidthPx)
+      : DEFAULT_SETTINGS.menuMaxWidthPx,
 
     rootFolderId:
       typeof input.rootFolderId === "string" && input.rootFolderId.length <= 64
@@ -1517,4 +2226,125 @@ export function isBookmarkUpdateNewer(
     return true;
   }
   return incomingRevision > currentRevision;
+}
+
+export const CUSTOM_PRESET_VISUAL_KEYS = [
+  "visualStyle",
+  "themeMode",
+  "themeSurfaceMode",
+  "themePresetId",
+  "surfaceTexture",
+  "customBarHex",
+  "customMenuHex",
+  "customTextHex",
+  "matchDropdownTheme",
+  "barLayout",
+  "shadowPreset",
+  "depth3d",
+  "motionStyle",
+  "accentPreset",
+  "accentCustomHex",
+  "glassBlurPx",
+  "glassOpacityPct",
+  "glassTint",
+  "showHairlineBorder",
+  "cornerRadiusPx",
+  "density",
+  "barAlignment",
+  "overflowMode",
+  "barHeightPx",
+  "barMaxWidthPct",
+  "barPaddingXPx",
+  "fontSizePx",
+  "iconSizePx",
+  "itemPaddingXPx",
+  "itemMaxWidthPx",
+  "itemGapPx",
+  "animationMs",
+  "fontWeight",
+  "itemRadiusPx",
+  "showFavicons",
+  "folderIconStyle",
+  "barBorderStyle",
+  "barBorderWidthPx",
+  "barBorderCustomHex",
+  "showBarBottomOutline",
+  "themeEffectsEnabled",
+  "themeEffectsAnimated",
+  "themeEffectIntensityPct",
+  "floatingOffsetYPx",
+  "shadowIntensityPct",
+  "tooltipDelayMs",
+  "menuItemDensity",
+  "menuMaxWidthPx",
+  "showFolderBadges",
+] as const satisfies ReadonlyArray<keyof Settings>;
+
+export type CustomPresetVisualKey = (typeof CUSTOM_PRESET_VISUAL_KEYS)[number];
+const CUSTOM_PRESET_VISUAL_KEY_SET = new Set<string>(CUSTOM_PRESET_VISUAL_KEYS);
+const CUSTOM_PRESET_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function extractVisualStylePatch(settings: Settings): Partial<Settings> {
+  const out: Record<string, unknown> = {};
+  for (const key of CUSTOM_PRESET_VISUAL_KEYS) {
+    out[key] = settings[key];
+  }
+  return out as Partial<Settings>;
+}
+
+export function sanitizeCustomPresetName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return stripControlChars(raw).trim().slice(0, MAX_CUSTOM_PRESET_NAME_LEN);
+}
+
+export function sanitizeCustomPreset(raw: unknown): CustomStylePreset | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const rawId = Object.hasOwn(rec, "id") && typeof rec.id === "string" ? rec.id.trim() : "";
+  if (!CUSTOM_PRESET_ID_RE.test(rawId) || FORBIDDEN_KEYS.has(rawId)) return null;
+  const name = Object.hasOwn(rec, "name") ? sanitizeCustomPresetName(rec.name) : "";
+  if (!name) return null;
+
+  const rawPatch =
+    Object.hasOwn(rec, "patch") &&
+    rec.patch &&
+    typeof rec.patch === "object" &&
+    !Array.isArray(rec.patch)
+      ? (rec.patch as Record<string, unknown>)
+      : {};
+
+  // Sanitize through sanitizeSettings() first, then keep only allowed visual keys that were supplied
+  const sanitizedFull = sanitizeSettings(rawPatch);
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(rawPatch)) {
+    if (!FORBIDDEN_KEYS.has(key) && CUSTOM_PRESET_VISUAL_KEY_SET.has(key)) {
+      patch[key] = sanitizedFull[key as keyof Settings];
+    }
+  }
+
+  const maxTimestamp = Date.now() + 60_000;
+  const createdAt = Object.hasOwn(rec, "createdAt")
+    ? clampInt(rec.createdAt, 0, maxTimestamp, Date.now())
+    : Date.now();
+
+  return {
+    id: rawId,
+    name,
+    createdAt,
+    patch: patch as Partial<Settings>,
+  };
+}
+
+export function sanitizeCustomPresets(raw: unknown): CustomStylePreset[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CustomStylePreset[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (out.length >= MAX_CUSTOM_PRESETS) break;
+    const clean = sanitizeCustomPreset(item);
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id);
+    out.push(clean);
+  }
+  return out;
 }

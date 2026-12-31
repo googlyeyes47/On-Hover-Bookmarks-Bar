@@ -269,9 +269,7 @@ export class HoverIntentController {
           this.callbacks.onCornerHover?.();
         }
       } else if (this.state === "visible" && !this.pinned && !this.hasActiveLocks()) {
-        const effectiveBarBand =
-          (Math.max(this.settings.barHeightPx, this.settings.iconSizePx + 12) + 22) / this.zoom;
-        if (sample.clientY > effectiveBarBand) {
+        if (sample.clientY > this.effectiveBarBand()) {
           // Self-heal stale pointerInsideBar (e.g. when HTML5 DnD suppressed pointerleave)
           this.pointerInsideBar = false;
           this.scheduleClose();
@@ -360,9 +358,7 @@ export class HoverIntentController {
       return;
     }
     if (this.state === "visible" && !this.pinned && !this.hasActiveLocks()) {
-      const effectiveBarBand =
-        (Math.max(this.settings.barHeightPx, this.settings.iconSizePx + 12) + 22) / this.zoom;
-      if (clientY > Math.max(effectiveBarBand, band)) {
+      if (clientY > Math.max(this.effectiveBarBand(), band)) {
         this.pointerInsideBar = false;
         this.scheduleClose();
       }
@@ -387,6 +383,13 @@ export class HoverIntentController {
   destroy(): void {
     this.clearArmTimer();
     this.clearCloseTimer();
+  }
+
+  private effectiveBarBand(): number {
+    const dockTop = this.settings.barLayout === "floating" ? this.settings.floatingOffsetYPx : 0;
+    const contentH = Math.max(this.settings.iconSizePx, this.settings.fontSizePx + 4);
+    const effHeight = Math.max(this.settings.barHeightPx, contentH + 10);
+    return (dockTop + effHeight + 22) / this.zoom;
   }
 
   private scheduleClose(): void {

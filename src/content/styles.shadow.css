@@ -33,7 +33,8 @@
   --hb-menu-alpha: 0.93;
   --hb-blur: 18px;
   --hb-border: rgba(0, 0, 0, 0.11);
-  --hb-border-w: 1px;
+  --hb-border-width: 1px;
+  --hb-border-w: var(--hb-border-width);
   --hb-specular: rgba(255, 255, 255, 0.55);
   --hb-text: #1f1f1f;
   --hb-text-muted: #5f6368;
@@ -81,6 +82,7 @@
   --hb-bar-max-w-pct: 100%;
   --hb-bar-pad-x: 8px;
   --hb-font-size: 12px;
+  --hb-font-weight: 400;
   --hb-line-height: 16px;
   --hb-font-size-sub: 10px;
   --hb-icon-size: 16px;
@@ -96,10 +98,17 @@
   );
   --hb-action-btn-size: clamp(18px, min(var(--hb-item-h), calc(var(--hb-icon-size) + 14px)), 40px);
   --hb-action-icon-size: clamp(12px, calc(var(--hb-icon-size) - 2px), 20px);
+  --hb-float-y: 8px;
   --hb-dock-top: 0px;
   --hb-radius: 12px;
   --hb-menu-radius: min(var(--hb-radius), 14px);
-  --hb-item-radius: clamp(0px, calc(var(--hb-radius) * 0.75), calc(var(--hb-item-h) * 0.5));
+  --hb-item-radius: 8px;
+  --hb-menu-max-w: 300px;
+  --hb-menu-row-py: clamp(5px, calc(var(--hb-font-size) * 0.45), 9px);
+  --hb-menu-row-min-h: 28px;
+  --hb-menu-gap: 8px;
+  --hb-menu-sep-my: 4px;
+  --hb-shadow-scale: 1;
   --hb-anim: 150ms;
 
   /* Motion Physics Tokens (Default: Spring) */
@@ -124,27 +133,41 @@
   --hb-dialog-scale: 1;
 
   /* Orthogonal Contact Occlusion Tokens (never comma-compose "none") */
-  --hb-depth-contact-bar: 0 1px 0 rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  --hb-depth-contact-menu: 0 1px 1px rgba(0, 0, 0, 0.07), 0 3px 6px -2px rgba(0, 0, 0, 0.08);
-  --hb-depth-contact-search: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 10px -2px rgba(0, 0, 0, 0.1);
-  --hb-depth-contact-submenu: 0 2px 3px rgba(0, 0, 0, 0.09), 0 6px 14px -3px rgba(0, 0, 0, 0.11);
+  --hb-contact-bar-rim: 0 0 0 0 transparent;
+  --hb-contact-bar-soft: 0 2px 4px -1px rgb(0 0 0 / calc(0.06 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-bar: var(--hb-contact-bar-rim), var(--hb-contact-bar-soft);
+  --hb-depth-contact-menu:
+    0 1px 1px rgb(0 0 0 / calc(0.07 * var(--hb-shadow-scale, 1))),
+    0 3px 6px -2px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-search:
+    0 1px 2px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
+    0 4px 10px -2px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-submenu:
+    0 2px 3px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1))),
+    0 6px 14px -3px rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
 
   /* 3-Tier Multi-Layered Elevation Shadows (Default: Elevated — Light) */
   --hb-shadow-bar:
-    0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.09),
-    0 8px 20px -4px rgba(0, 0, 0, 0.06);
+    0 1px 2px rgb(0 0 0 / calc(0.06 * var(--hb-shadow-scale, 1))),
+    0 4px 12px -2px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1))),
+    0 8px 20px -4px rgb(0 0 0 / calc(0.06 * var(--hb-shadow-scale, 1)));
   --hb-shadow-menu:
-    0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px -2px rgba(0, 0, 0, 0.12),
-    0 14px 32px -4px rgba(0, 0, 0, 0.1);
+    0 1px 2px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
+    0 6px 16px -2px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1))),
+    0 14px 32px -4px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1)));
   --hb-shadow-submenu:
-    0 2px 4px rgba(0, 0, 0, 0.1), 0 10px 24px -3px rgba(0, 0, 0, 0.15),
-    0 20px 42px -6px rgba(0, 0, 0, 0.14);
+    0 2px 4px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1))),
+    0 10px 24px -3px rgb(0 0 0 / calc(0.15 * var(--hb-shadow-scale, 1))),
+    0 20px 42px -6px rgb(0 0 0 / calc(0.14 * var(--hb-shadow-scale, 1)));
   --hb-shadow-toast:
-    0 1px 2px rgba(0, 0, 0, 0.08), 0 6px 16px -2px rgba(0, 0, 0, 0.12),
-    0 12px 28px -4px rgba(0, 0, 0, 0.09);
+    0 1px 2px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
+    0 6px 16px -2px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1))),
+    0 12px 28px -4px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1)));
 
   /* Specular Bevels, Surface Sheen & Tactile Control Tokens (Light — Subtle) */
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --hb-bevel-bar-bottom: 0 0 0 0 transparent;
+  --hb-bevel-bar: var(--hb-bevel-bar-top), var(--hb-bevel-bar-bottom);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px var(--hb-accent-soft);
   --hb-surface-sheen-grad: linear-gradient(
@@ -162,6 +185,7 @@
 
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
   font-size: var(--hb-font-size);
+  font-weight: var(--hb-font-weight, 400);
   line-height: var(--hb-line-height);
   color: var(--hb-text);
   -webkit-font-smoothing: antialiased;
@@ -234,11 +258,17 @@
   --hb-pill-divider: rgba(255, 255, 255, 0.22);
 
   /* Dark-Mode Specular Bevels, Contact Occlusion & Tactile Depth (Subtle) */
-  --hb-depth-contact-bar: 0 1px 0 rgba(0, 0, 0, 0.36), 0 2px 5px -1px rgba(0, 0, 0, 0.34);
-  --hb-depth-contact-menu: 0 1px 2px rgba(0, 0, 0, 0.44), 0 4px 8px -2px rgba(0, 0, 0, 0.38);
-  --hb-depth-contact-search: 0 2px 3px rgba(0, 0, 0, 0.48), 0 5px 12px -2px rgba(0, 0, 0, 0.42);
-  --hb-depth-contact-submenu: 0 2px 4px rgba(0, 0, 0, 0.54), 0 8px 18px -3px rgba(0, 0, 0, 0.46);
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  --hb-contact-bar-soft: 0 2px 5px -1px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-menu:
+    0 1px 2px rgb(0 0 0 / calc(0.44 * var(--hb-shadow-scale, 1))),
+    0 4px 8px -2px rgb(0 0 0 / calc(0.38 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-search:
+    0 2px 3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
+    0 5px 12px -2px rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-submenu:
+    0 2px 4px rgb(0 0 0 / calc(0.54 * var(--hb-shadow-scale, 1))),
+    0 8px 18px -3px rgb(0 0 0 / calc(0.46 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px var(--hb-accent-soft);
   --hb-surface-sheen-grad: linear-gradient(
@@ -255,17 +285,21 @@
 
   /* Default Elevated Shadows — Dark */
   --hb-shadow-bar:
-    0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 14px -2px rgba(0, 0, 0, 0.38),
-    0 10px 24px -4px rgba(0, 0, 0, 0.28);
+    0 1px 2px rgb(0 0 0 / calc(0.4 * var(--hb-shadow-scale, 1))),
+    0 4px 14px -2px rgb(0 0 0 / calc(0.38 * var(--hb-shadow-scale, 1))),
+    0 10px 24px -4px rgb(0 0 0 / calc(0.28 * var(--hb-shadow-scale, 1)));
   --hb-shadow-menu:
-    0 1px 3px rgba(0, 0, 0, 0.48), 0 8px 20px -2px rgba(0, 0, 0, 0.46),
-    0 18px 38px -4px rgba(0, 0, 0, 0.36);
+    0 1px 3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
+    0 8px 20px -2px rgb(0 0 0 / calc(0.46 * var(--hb-shadow-scale, 1))),
+    0 18px 38px -4px rgb(0 0 0 / calc(0.36 * var(--hb-shadow-scale, 1)));
   --hb-shadow-submenu:
-    0 2px 5px rgba(0, 0, 0, 0.54), 0 12px 28px -3px rgba(0, 0, 0, 0.52),
-    0 24px 48px -6px rgba(0, 0, 0, 0.42);
+    0 2px 5px rgb(0 0 0 / calc(0.54 * var(--hb-shadow-scale, 1))),
+    0 12px 28px -3px rgb(0 0 0 / calc(0.52 * var(--hb-shadow-scale, 1))),
+    0 24px 48px -6px rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
   --hb-shadow-toast:
-    0 1px 3px rgba(0, 0, 0, 0.48), 0 8px 20px -2px rgba(0, 0, 0, 0.44),
-    0 16px 32px -4px rgba(0, 0, 0, 0.34);
+    0 1px 3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
+    0 8px 20px -2px rgb(0 0 0 / calc(0.44 * var(--hb-shadow-scale, 1))),
+    0 16px 32px -4px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1)));
 }
 
 /* ==========================================================================
@@ -273,83 +307,161 @@
    ========================================================================== */
 .hb-root[data-texture="brushed-metal"] {
   --hb-surface-texture:
+    /* (a) Vertical cylindrical satin chamfer curvature (clean bottom edge, zero dark rim) */
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.22) 0%,
-      rgba(255, 255, 255, 0.05) 44%,
-      rgba(0, 0, 0, 0.025) 56%,
-      rgba(0, 0, 0, 0.045) 100%
+      rgba(255, 255, 255, 0.56) 0%,
+      rgba(255, 255, 255, 0.24) 11%,
+      rgba(255, 255, 255, 0.04) 38%,
+      rgba(30, 41, 59, 0.06) 56%,
+      rgba(30, 41, 59, 0.11) 90%,
+      rgba(255, 255, 255, 0.16) 100%
     ),
+    /* (b) Bold multi-peak horizontal anisotropic studio sheen reflection bands */
     linear-gradient(
       90deg,
-      rgba(255, 255, 255, 0) 0%,
-      rgba(255, 255, 255, 0.14) 24%,
-      rgba(255, 255, 255, 0.02) 48%,
-      rgba(255, 255, 255, 0.15) 72%,
-      rgba(255, 255, 255, 0) 100%
+      rgba(30, 41, 59, 0.07) 0%,
+      rgba(255, 255, 255, 0.44) 16%,
+      rgba(255, 255, 255, 0.14) 27%,
+      rgba(30, 41, 59, 0.13) 44%,
+      rgba(255, 255, 255, 0.06) 58%,
+      rgba(255, 255, 255, 0.48) 74%,
+      rgba(255, 255, 255, 0.12) 86%,
+      rgba(30, 41, 59, 0.08) 100%
+    ),
+    /* (c) Subtle asymmetric horizontal specular micro-breakup */
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.16) 9%,
+      rgba(30, 41, 59, 0.06) 22%,
+      rgba(255, 255, 255, 0.2) 35%,
+      rgba(30, 41, 59, 0.05) 51%,
+      rgba(255, 255, 255, 0.18) 65%,
+      rgba(30, 41, 59, 0.07) 82%,
+      rgba(255, 255, 255, 0.14) 93%,
+      transparent 100%
+    ),
+    /* (d) Multi-frequency prime-period horizontal linear hairline brush grooves (2px, 5px, 11px, 19px) */
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 1px,
+      rgba(30, 41, 59, 0.07) 1px,
+      rgba(30, 41, 59, 0.07) 2px
     ),
     repeating-linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.08) 0px,
-      rgba(255, 255, 255, 0.08) 1px,
+      rgba(255, 255, 255, 0.3) 0px,
+      rgba(255, 255, 255, 0.3) 1px,
       transparent 1px,
-      transparent 5px,
-      rgba(0, 0, 0, 0.03) 5px,
-      rgba(0, 0, 0, 0.03) 6px,
+      transparent 3px,
+      rgba(30, 41, 59, 0.11) 3px,
+      rgba(30, 41, 59, 0.11) 4px,
+      transparent 4px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(30, 41, 59, 0.09) 0px,
+      rgba(30, 41, 59, 0.09) 1px,
+      transparent 1px,
       transparent 6px,
+      rgba(255, 255, 255, 0.24) 6px,
+      rgba(255, 255, 255, 0.24) 7px,
+      transparent 7px,
       transparent 11px
     ),
     repeating-linear-gradient(
       180deg,
-      rgba(0, 0, 0, 0.024) 0px,
-      rgba(0, 0, 0, 0.024) 1px,
+      rgba(255, 255, 255, 0.2) 0px,
+      rgba(255, 255, 255, 0.2) 1px,
       transparent 1px,
-      transparent 3px,
-      rgba(255, 255, 255, 0.055) 3px,
-      rgba(255, 255, 255, 0.055) 4px,
-      transparent 4px,
-      transparent 7px
+      transparent 9px,
+      rgba(30, 41, 59, 0.1) 9px,
+      rgba(30, 41, 59, 0.1) 10px,
+      transparent 10px,
+      transparent 19px
     );
 }
 
 .hb-root[data-theme="dark"][data-texture="brushed-metal"] {
   --hb-surface-texture:
+    /* (a) Vertical cylindrical dark-titanium chamfer curvature (clean bottom edge) */
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.06) 0%,
-      rgba(255, 255, 255, 0.015) 44%,
-      rgba(0, 0, 0, 0.07) 56%,
-      rgba(0, 0, 0, 0.14) 100%
+      rgba(226, 236, 248, 0.18) 0%,
+      rgba(226, 236, 248, 0.07) 12%,
+      rgba(255, 255, 255, 0.01) 40%,
+      rgba(0, 0, 0, 0.14) 58%,
+      rgba(0, 0, 0, 0.22) 90%,
+      rgba(180, 198, 220, 0.05) 100%
     ),
+    /* (b) Bold multi-peak horizontal anisotropic gunmetal sheen reflection bands */
     linear-gradient(
       90deg,
-      rgba(255, 255, 255, 0) 0%,
-      rgba(255, 255, 255, 0.04) 24%,
-      rgba(255, 255, 255, 0.01) 48%,
-      rgba(255, 255, 255, 0.04) 72%,
-      rgba(255, 255, 255, 0) 100%
+      rgba(0, 0, 0, 0.18) 0%,
+      rgba(218, 230, 245, 0.15) 16%,
+      rgba(218, 230, 245, 0.045) 28%,
+      rgba(0, 0, 0, 0.28) 44%,
+      rgba(218, 230, 245, 0.03) 58%,
+      rgba(224, 236, 250, 0.17) 74%,
+      rgba(218, 230, 245, 0.04) 86%,
+      rgba(0, 0, 0, 0.2) 100%
+    ),
+    /* (c) Subtle asymmetric horizontal specular micro-breakup */
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(218, 230, 245, 0.07) 8%,
+      rgba(0, 0, 0, 0.12) 23%,
+      rgba(218, 230, 245, 0.085) 36%,
+      rgba(0, 0, 0, 0.1) 52%,
+      rgba(218, 230, 245, 0.075) 66%,
+      rgba(0, 0, 0, 0.13) 83%,
+      rgba(218, 230, 245, 0.06) 94%,
+      transparent 100%
+    ),
+    /* (d) Multi-frequency prime-period horizontal linear milled brush grooves (2px, 5px, 11px, 19px) */
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.085) 0px,
+      rgba(255, 255, 255, 0.085) 1px,
+      rgba(0, 0, 0, 0.22) 1px,
+      rgba(0, 0, 0, 0.22) 2px
     ),
     repeating-linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.035) 0px,
-      rgba(255, 255, 255, 0.035) 1px,
+      rgba(255, 255, 255, 0.13) 0px,
+      rgba(255, 255, 255, 0.13) 1px,
       transparent 1px,
-      transparent 5px,
-      rgba(0, 0, 0, 0.065) 5px,
-      rgba(0, 0, 0, 0.065) 6px,
+      transparent 3px,
+      rgba(0, 0, 0, 0.34) 3px,
+      rgba(0, 0, 0, 0.34) 4px,
+      transparent 4px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.28) 0px,
+      rgba(0, 0, 0, 0.28) 1px,
+      transparent 1px,
       transparent 6px,
+      rgba(255, 255, 255, 0.11) 6px,
+      rgba(255, 255, 255, 0.11) 7px,
+      transparent 7px,
       transparent 11px
     ),
     repeating-linear-gradient(
       180deg,
-      rgba(0, 0, 0, 0.055) 0px,
-      rgba(0, 0, 0, 0.055) 1px,
+      rgba(255, 255, 255, 0.095) 0px,
+      rgba(255, 255, 255, 0.095) 1px,
       transparent 1px,
-      transparent 3px,
-      rgba(255, 255, 255, 0.025) 3px,
-      rgba(255, 255, 255, 0.025) 4px,
-      transparent 4px,
-      transparent 7px
+      transparent 9px,
+      rgba(0, 0, 0, 0.3) 9px,
+      rgba(0, 0, 0, 0.3) 10px,
+      transparent 10px,
+      transparent 19px
     );
 }
 
@@ -477,12 +589,397 @@
     );
 }
 
+.hb-root[data-texture="seasonal-spring"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 252, 250, 0.12) 48%,
+      rgba(242, 224, 228, 0.06) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 14% 25%,
+      rgba(232, 162, 178, 0.16) 0%,
+      rgba(232, 162, 178, 0.06) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 86% 78%,
+      rgba(154, 198, 172, 0.14) 0%,
+      rgba(154, 198, 172, 0.05) 48%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 34% 120% at 48% 10%, rgba(255, 255, 255, 0.24) 0%, transparent 70%);
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-spring"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.06) 0%,
+      rgba(255, 255, 255, 0.015) 48%,
+      rgba(0, 0, 0, 0.1) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 14% 25%,
+      rgba(232, 162, 178, 0.13) 0%,
+      rgba(232, 162, 178, 0.04) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 86% 78%,
+      rgba(154, 198, 172, 0.11) 0%,
+      rgba(154, 198, 172, 0.035) 48%,
+      transparent 78%
+    );
+}
+
+.hb-root[data-texture="seasonal-summer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 252, 240, 0.32) 0%,
+      rgba(255, 250, 236, 0.08) 54%,
+      rgba(210, 176, 122, 0.05) 100%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 15% 22%,
+      rgba(244, 186, 86, 0.16) 0%,
+      rgba(244, 186, 86, 0.05) 48%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 40% 130% at 50% 18%, rgba(255, 252, 240, 0.32) 0%, transparent 72%),
+    radial-gradient(
+      ellipse 46% 145% at 88% 72%,
+      rgba(92, 184, 212, 0.1) 0%,
+      rgba(92, 184, 212, 0.03) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      176deg,
+      rgba(168, 132, 78, 0.025) 0px,
+      rgba(168, 132, 78, 0.025) 1px,
+      transparent 1px,
+      transparent 4px,
+      rgba(255, 252, 240, 0.04) 4px,
+      rgba(255, 252, 240, 0.04) 5px,
+      transparent 5px,
+      transparent 9px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-summer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 244, 214, 0.06) 0%,
+      rgba(255, 244, 214, 0.015) 48%,
+      rgba(0, 0, 0, 0.12) 100%
+    ),
+    radial-gradient(
+      ellipse 48% 150% at 15% 22%,
+      rgba(244, 186, 86, 0.13) 0%,
+      rgba(244, 186, 86, 0.04) 48%,
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 46% 145% at 88% 72%,
+      rgba(92, 184, 212, 0.09) 0%,
+      rgba(92, 184, 212, 0.025) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      176deg,
+      rgba(255, 232, 186, 0.024) 0px,
+      rgba(255, 232, 186, 0.024) 1px,
+      transparent 1px,
+      transparent 4px,
+      rgba(0, 0, 0, 0.04) 4px,
+      rgba(0, 0, 0, 0.04) 5px,
+      transparent 5px,
+      transparent 9px
+    );
+}
+
+.hb-root[data-texture="seasonal-fall"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 242, 224, 0.24) 0%,
+      rgba(218, 118, 48, 0.03) 52%,
+      rgba(122, 48, 28, 0.05) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 16% 24%,
+      rgba(218, 118, 48, 0.14) 0%,
+      rgba(218, 118, 48, 0.045) 48%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 86% 78%,
+      rgba(158, 56, 38, 0.1) 0%,
+      rgba(158, 56, 38, 0.03) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      168deg,
+      rgba(138, 68, 28, 0.032) 0px,
+      rgba(138, 68, 28, 0.032) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-fall"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 206, 152, 0.065) 0%,
+      rgba(218, 118, 48, 0.02) 46%,
+      rgba(0, 0, 0, 0.16) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 150% at 16% 24%,
+      rgba(218, 118, 48, 0.16) 0%,
+      rgba(218, 118, 48, 0.055) 48%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 86% 78%,
+      rgba(158, 56, 38, 0.13) 0%,
+      rgba(158, 56, 38, 0.045) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      168deg,
+      rgba(255, 198, 144, 0.036) 0px,
+      rgba(255, 198, 144, 0.036) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.hb-root[data-texture="seasonal-winter"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(244, 250, 255, 0.14) 44%,
+      rgba(128, 182, 224, 0.08) 100%
+    ),
+    radial-gradient(
+      ellipse 46% 145% at 18% 18%,
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(255, 255, 255, 0.12) 46%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 54% 150% at 84% 78%,
+      rgba(128, 182, 224, 0.14) 0%,
+      rgba(128, 182, 224, 0.05) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.05) 0px,
+      rgba(255, 255, 255, 0.05) 1px,
+      transparent 1px,
+      transparent 7px,
+      rgba(128, 182, 224, 0.045) 7px,
+      rgba(128, 182, 224, 0.045) 8px,
+      transparent 8px,
+      transparent 15px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="seasonal-winter"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(220, 240, 255, 0.09) 0%,
+      rgba(180, 218, 246, 0.025) 44%,
+      rgba(0, 0, 0, 0.12) 100%
+    ),
+    radial-gradient(ellipse 46% 145% at 18% 18%, rgba(216, 238, 255, 0.12) 0%, transparent 72%),
+    radial-gradient(
+      ellipse 54% 150% at 84% 78%,
+      rgba(128, 182, 224, 0.13) 0%,
+      rgba(128, 182, 224, 0.04) 48%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(225, 242, 255, 0.045) 0px,
+      rgba(225, 242, 255, 0.045) 1px,
+      transparent 1px,
+      transparent 7px,
+      rgba(128, 182, 224, 0.035) 7px,
+      rgba(128, 182, 224, 0.035) 8px,
+      transparent 8px,
+      transparent 15px
+    );
+}
+
+.hb-root[data-texture="lacquer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 250, 240, 0.34) 0%,
+      rgba(255, 250, 240, 0.04) 44%,
+      rgba(0, 0, 0, 0.035) 56%,
+      rgba(0, 0, 0, 0.06) 100%
+    ),
+    linear-gradient(
+      118deg,
+      transparent 0%,
+      rgba(218, 174, 96, 0.11) 28%,
+      rgba(232, 196, 128, 0.03) 48%,
+      rgba(218, 174, 96, 0.1) 70%,
+      transparent 100%
+    ),
+    radial-gradient(ellipse 44% 140% at 78% 20%, rgba(232, 196, 128, 0.11) 0%, transparent 72%);
+}
+
+.hb-root[data-theme="dark"][data-texture="lacquer"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 244, 222, 0.075) 0%,
+      rgba(255, 244, 222, 0.015) 42%,
+      rgba(0, 0, 0, 0.1) 58%,
+      rgba(0, 0, 0, 0.22) 100%
+    ),
+    linear-gradient(
+      118deg,
+      transparent 0%,
+      rgba(218, 174, 96, 0.12) 26%,
+      rgba(218, 174, 96, 0.025) 48%,
+      rgba(232, 196, 128, 0.1) 72%,
+      transparent 100%
+    ),
+    radial-gradient(ellipse 42% 145% at 22% 14%, rgba(232, 196, 128, 0.09) 0%, transparent 72%);
+}
+
+.hb-root[data-texture="rain-glass"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(236, 245, 255, 0.34) 0%,
+      rgba(182, 208, 232, 0.09) 52%,
+      rgba(110, 142, 176, 0.08) 100%
+    ),
+    radial-gradient(ellipse 54% 145% at 24% 18%, rgba(220, 236, 250, 0.24) 0%, transparent 74%),
+    radial-gradient(ellipse 52% 150% at 80% 78%, rgba(130, 172, 214, 0.12) 0%, transparent 78%),
+    repeating-linear-gradient(
+      112deg,
+      rgba(112, 148, 184, 0.045) 0px,
+      rgba(112, 148, 184, 0.045) 1px,
+      transparent 1px,
+      transparent 11px
+    ),
+    repeating-linear-gradient(
+      112deg,
+      rgba(255, 255, 255, 0.055) 0px,
+      rgba(255, 255, 255, 0.055) 1px,
+      transparent 1px,
+      transparent 19px
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="rain-glass"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(182, 212, 242, 0.08) 0%,
+      rgba(130, 172, 214, 0.03) 48%,
+      rgba(12, 20, 30, 0.18) 100%
+    ),
+    radial-gradient(
+      ellipse 54% 145% at 22% 20%,
+      rgba(176, 208, 238, 0.11) 0%,
+      rgba(130, 172, 214, 0.035) 50%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 50% 150% at 82% 76%, rgba(130, 172, 214, 0.12) 0%, transparent 76%),
+    repeating-linear-gradient(
+      112deg,
+      rgba(190, 218, 245, 0.045) 0px,
+      rgba(190, 218, 245, 0.045) 1px,
+      transparent 1px,
+      transparent 11px
+    ),
+    repeating-linear-gradient(
+      112deg,
+      rgba(190, 218, 245, 0.032) 0px,
+      rgba(190, 218, 245, 0.032) 1px,
+      transparent 1px,
+      transparent 19px
+    );
+}
+
+.hb-root[data-texture="sunlit"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 252, 242, 0.12) 48%,
+      rgba(246, 232, 198, 0.05) 100%
+    ),
+    radial-gradient(
+      ellipse 50% 155% at 12% 14%,
+      rgba(255, 208, 92, 0.2) 0%,
+      rgba(255, 218, 120, 0.075) 46%,
+      transparent 76%
+    ),
+    linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 252, 240, 0.06) 36%,
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 88% 74%,
+      rgba(116, 186, 246, 0.13) 0%,
+      rgba(116, 186, 246, 0.045) 48%,
+      transparent 78%
+    );
+}
+
+.hb-root[data-theme="dark"][data-texture="sunlit"] {
+  --hb-surface-texture:
+    linear-gradient(
+      180deg,
+      rgba(255, 246, 220, 0.065) 0%,
+      rgba(255, 246, 220, 0.015) 48%,
+      rgba(0, 0, 0, 0.12) 100%
+    ),
+    radial-gradient(
+      ellipse 50% 155% at 12% 14%,
+      rgba(255, 208, 92, 0.14) 0%,
+      rgba(255, 208, 92, 0.045) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 50% 150% at 88% 74%,
+      rgba(116, 186, 246, 0.11) 0%,
+      rgba(116, 186, 246, 0.035) 48%,
+      transparent 78%
+    );
+}
+
 /* Raise muted-token contrast on native Dark procedural textures (>= 5.3:1 on worst-case grain) */
 .hb-root[data-theme="dark"]:not([data-style="high-contrast"]):is(
   [data-texture="brushed-metal"],
   [data-texture="anodized"],
   [data-texture="carbon"],
-  [data-texture="linen"]
+  [data-texture="linen"],
+  [data-texture="lacquer"],
+  [data-texture="seasonal-spring"],
+  [data-texture="seasonal-summer"],
+  [data-texture="seasonal-fall"],
+  [data-texture="seasonal-winter"],
+  [data-texture="rain-glass"],
+  [data-texture="sunlit"]
 ) {
   --hb-text-muted: #c4c7cc;
   --hb-menu-text-muted: #c4c7cc;
@@ -549,32 +1046,33 @@
 
 /* Glass & Dark-Floating Base Specular Bevels (before Sculpted so Sculpted depth wins) */
 .hb-root[data-style="glass"] {
-  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.52);
+  --hb-bevel-bar-top: 0 0 0 0 transparent;
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 .hb-root[data-style="glass"][data-layout="floating"] {
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(255, 255, 255, 0.32);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .hb-root[data-theme="dark"][data-layout="floating"] {
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.11);
 }
 
 .hb-root[data-theme="dark"][data-style="glass"] {
-  --hb-bevel-bar: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  --hb-bevel-bar-top: 0 0 0 0 transparent;
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .hb-root[data-theme="dark"][data-style="glass"][data-layout="floating"] {
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 /* ==========================================================================
    3D Spatial Depth Modes (flat | subtle | sculpted)
    ========================================================================== */
 .hb-root[data-layout="floating"] {
-  --hb-bar-closed-transform: perspective(900px) translate3d(0, -18px, 0) rotateX(-8deg) scale(0.975);
+  --hb-bar-closed-transform: perspective(900px) translate3d(0, calc(-10px - var(--hb-dock-top)), 0)
+    rotateX(-8deg) scale(0.975);
 }
 
 .hb-root[data-depth="sculpted"],
@@ -582,11 +1080,17 @@
   --hb-bar-closed-transform: perspective(900px) translate3d(0, -100%, 0) rotateX(-14deg);
   --hb-menu-tilt-x: -11deg;
   --hb-menu-tilt-y: 10deg;
-  --hb-depth-contact-bar: 0 1px 0 rgba(0, 0, 0, 0.08), 0 3px 8px -2px rgba(0, 0, 0, 0.11);
-  --hb-depth-contact-menu: 0 1px 2px rgba(0, 0, 0, 0.1), 0 5px 12px -3px rgba(0, 0, 0, 0.13);
-  --hb-depth-contact-search: 0 2px 3px rgba(0, 0, 0, 0.11), 0 6px 16px -3px rgba(0, 0, 0, 0.15);
-  --hb-depth-contact-submenu: 0 2px 4px rgba(0, 0, 0, 0.13), 0 10px 22px -4px rgba(0, 0, 0, 0.17);
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1.5px 0 rgba(0, 0, 0, 0.07);
+  --hb-contact-bar-soft: 0 3px 8px -2px rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-menu:
+    0 1px 2px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1))),
+    0 5px 12px -3px rgb(0 0 0 / calc(0.13 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-search:
+    0 2px 3px rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1))),
+    0 6px 16px -3px rgb(0 0 0 / calc(0.15 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-submenu:
+    0 2px 4px rgb(0 0 0 / calc(0.13 * var(--hb-shadow-scale, 1))),
+    0 10px 22px -4px rgb(0 0 0 / calc(0.17 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1.5px 0 rgba(0, 0, 0, 0.07);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 0 1px var(--hb-accent-glow);
   --hb-surface-sheen-grad: linear-gradient(
@@ -605,17 +1109,23 @@
 
 .hb-root[data-depth="sculpted"][data-layout="floating"],
 .hb-root[data-style="glass"][data-depth="sculpted"][data-layout="floating"] {
-  --hb-bar-closed-transform: perspective(900px) translate3d(0, -22px, 0) rotateX(-10deg)
-    scale(0.968);
+  --hb-bar-closed-transform: perspective(900px) translate3d(0, calc(-14px - var(--hb-dock-top)), 0)
+    rotateX(-10deg) scale(0.968);
 }
 
 .hb-root[data-theme="dark"][data-depth="sculpted"],
 .hb-root[data-theme="dark"][data-style="glass"][data-layout="floating"][data-depth="sculpted"] {
-  --hb-depth-contact-bar: 0 1px 0 rgba(0, 0, 0, 0.48), 0 4px 10px -2px rgba(0, 0, 0, 0.44);
-  --hb-depth-contact-menu: 0 1px 3px rgba(0, 0, 0, 0.56), 0 6px 14px -3px rgba(0, 0, 0, 0.48);
-  --hb-depth-contact-search: 0 2px 4px rgba(0, 0, 0, 0.6), 0 8px 18px -3px rgba(0, 0, 0, 0.52);
-  --hb-depth-contact-submenu: 0 3px 6px rgba(0, 0, 0, 0.66), 0 12px 26px -4px rgba(0, 0, 0, 0.58);
-  --hb-bevel-bar: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 -1.5px 0 rgba(0, 0, 0, 0.34);
+  --hb-contact-bar-soft: 0 4px 10px -2px rgb(0 0 0 / calc(0.44 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-menu:
+    0 1px 3px rgb(0 0 0 / calc(0.56 * var(--hb-shadow-scale, 1))),
+    0 6px 14px -3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-search:
+    0 2px 4px rgb(0 0 0 / calc(0.6 * var(--hb-shadow-scale, 1))),
+    0 8px 18px -3px rgb(0 0 0 / calc(0.52 * var(--hb-shadow-scale, 1)));
+  --hb-depth-contact-submenu:
+    0 3px 6px rgb(0 0 0 / calc(0.66 * var(--hb-shadow-scale, 1))),
+    0 12px 26px -4px rgb(0 0 0 / calc(0.58 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(255, 255, 255, 0.13);
   --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1.5px 0 rgba(0, 0, 0, 0.32);
   --hb-bevel-search: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1px var(--hb-accent-glow);
   --hb-surface-sheen-grad: linear-gradient(
@@ -632,24 +1142,84 @@
   --hb-well-inset: inset 0 1.5px 4px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Machined Top/Bottom Bevels for Brushed Metal (cleared automatically in flat & high-contrast) */
+/* Machined Top Bevels for Brushed Metal (cleared automatically in flat & high-contrast) */
 .hb-root[data-texture="brushed-metal"]:not([data-depth="flat"]):not([data-style="high-contrast"]) {
-  --hb-bevel-bar:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14);
-  --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.76), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  --hb-bevel-bar-top:
+    inset 0 1px 0 rgba(255, 255, 255, 0.86), inset 0 2px 0 rgba(255, 255, 255, 0.28);
+  --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
 }
 
 .hb-root[data-theme="dark"][data-texture="brushed-metal"]:not([data-depth="flat"]):not(
   [data-style="high-contrast"]
 ) {
-  --hb-bevel-bar:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.05),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.42);
-  --hb-bevel-surface: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+  --hb-bevel-bar-top:
+    inset 0 1px 0 rgba(226, 238, 255, 0.26), inset 0 2px 0 rgba(226, 238, 255, 0.07);
+  --hb-bevel-surface: inset 0 1px 0 rgba(226, 238, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.38);
 }
 
-/* Flat Depth Mode: Pure 2D motion, zero bevels, zero contact occlusion */
+/* Warm Champagne-Gold Top Lacquer Edge for Kyoto Ink & Gold (cleared in flat & high-contrast) */
+.hb-root[data-texture="lacquer"]:not([data-depth="flat"]):not([data-style="high-contrast"]),
+.hb-root[data-theme="dark"][data-texture="lacquer"]:not([data-depth="flat"]):not(
+  [data-style="high-contrast"]
+) {
+  --hb-bevel-bar-top: inset 0 1px 0 rgba(232, 196, 128, 0.22);
+  --hb-bevel-surface: inset 0 1px 0 rgba(232, 196, 128, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* ==========================================================================
+   Opt-In Bar Bottom Edge Outline ([data-bottom-outline="true" | "false"])
+   Default OFF ("false"): zero dark horizontal bottom bevel or contact rim.
+   ========================================================================== */
+.hb-root[data-bottom-outline="false"],
+.hb-root[data-theme="dark"][data-bottom-outline="false"] {
+  --hb-contact-bar-rim: 0 0 0 0 transparent;
+  --hb-bevel-bar-bottom: 0 0 0 0 transparent;
+}
+
+.hb-root[data-bottom-outline="true"]:not([data-style="high-contrast"]) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.09);
+}
+
+.hb-root[data-theme="dark"][data-bottom-outline="true"]:not([data-style="high-contrast"]) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+.hb-root[data-depth="sculpted"][data-bottom-outline="true"]:not([data-style="high-contrast"]) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.13 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1.5px 0 rgba(0, 0, 0, 0.11);
+}
+
+.hb-root[data-theme="dark"][data-depth="sculpted"][data-bottom-outline="true"]:not(
+  [data-style="high-contrast"]
+) {
+  --hb-contact-bar-rim: 0 1px 0 rgb(0 0 0 / calc(0.52 * var(--hb-shadow-scale, 1)));
+  --hb-bevel-bar-bottom: inset 0 -1.5px 0 rgba(0, 0, 0, 0.38);
+}
+
+.hb-root[data-texture="brushed-metal"][data-bottom-outline="true"]:not([data-depth="flat"]):not(
+  [data-style="high-contrast"]
+) {
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+}
+
+.hb-root[data-theme="dark"][data-texture="brushed-metal"][data-bottom-outline="true"]:not(
+  [data-depth="flat"]
+):not([data-style="high-contrast"]) {
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.44);
+}
+
+.hb-root[data-texture="lacquer"][data-bottom-outline="true"]:not([data-depth="flat"]):not(
+  [data-style="high-contrast"]
+),
+.hb-root[data-theme="dark"][data-texture="lacquer"][data-bottom-outline="true"]:not(
+  [data-depth="flat"]
+):not([data-style="high-contrast"]) {
+  --hb-bevel-bar-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+}
+
+/* Flat Depth Mode: Pure 2D motion, zero top bevels, zero soft contact occlusion */
 .hb-root[data-depth="flat"],
 .hb-root[data-depth="flat"][data-layout="floating"],
 .hb-root[data-theme="dark"][data-depth="flat"],
@@ -661,11 +1231,11 @@
   --hb-bar-closed-transform: translate3d(0, calc(-100% - var(--hb-dock-top) - 24px), 0);
   --hb-menu-tilt-x: 0deg;
   --hb-menu-tilt-y: 0deg;
-  --hb-depth-contact-bar: 0 0 0 0 transparent;
+  --hb-contact-bar-soft: 0 0 0 0 transparent;
   --hb-depth-contact-menu: 0 0 0 0 transparent;
   --hb-depth-contact-search: 0 0 0 0 transparent;
   --hb-depth-contact-submenu: 0 0 0 0 transparent;
-  --hb-bevel-bar: 0 0 0 0 transparent;
+  --hb-bevel-bar-top: 0 0 0 0 transparent;
   --hb-bevel-surface: 0 0 0 0 transparent;
   --hb-bevel-search: 0 0 0 0 transparent;
   --hb-surface-sheen-grad: none;
@@ -688,84 +1258,125 @@
   --hb-shadow-menu: 0 0 0 0 transparent;
   --hb-shadow-submenu: 0 0 0 0 transparent;
   --hb-shadow-toast: 0 0 0 0 transparent;
-  --hb-depth-contact-bar: 0 0 0 0 transparent;
+  --hb-contact-bar-soft: 0 0 0 0 transparent;
   --hb-depth-contact-menu: 0 0 0 0 transparent;
   --hb-depth-contact-search: 0 0 0 0 transparent;
   --hb-depth-contact-submenu: 0 0 0 0 transparent;
 }
 
 .hb-root[data-shadow="subtle"] {
-  --hb-shadow-bar: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 6px rgba(0, 0, 0, 0.05);
-  --hb-shadow-menu: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.09);
-  --hb-shadow-submenu: 0 2px 4px rgba(0, 0, 0, 0.1), 0 8px 20px rgba(0, 0, 0, 0.12);
-  --hb-shadow-toast: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.09);
+  --hb-shadow-bar:
+    0 1px 2px rgb(0 0 0 / calc(0.06 * var(--hb-shadow-scale, 1))),
+    0 2px 6px rgb(0 0 0 / calc(0.05 * var(--hb-shadow-scale, 1)));
+  --hb-shadow-menu:
+    0 1px 3px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
+    0 4px 12px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1)));
+  --hb-shadow-submenu:
+    0 2px 4px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1))),
+    0 8px 20px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1)));
+  --hb-shadow-toast:
+    0 1px 3px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
+    0 4px 12px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1)));
 }
 
 .hb-root[data-theme="dark"][data-shadow="subtle"] {
-  --hb-shadow-bar: 0 1px 2px rgba(0, 0, 0, 0.34), 0 3px 8px rgba(0, 0, 0, 0.24);
-  --hb-shadow-menu: 0 2px 4px rgba(0, 0, 0, 0.4), 0 6px 16px rgba(0, 0, 0, 0.34);
-  --hb-shadow-submenu: 0 2px 6px rgba(0, 0, 0, 0.46), 0 10px 24px rgba(0, 0, 0, 0.42);
-  --hb-shadow-toast: 0 2px 4px rgba(0, 0, 0, 0.4), 0 6px 16px rgba(0, 0, 0, 0.34);
+  --hb-shadow-bar:
+    0 1px 2px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1))),
+    0 3px 8px rgb(0 0 0 / calc(0.24 * var(--hb-shadow-scale, 1)));
+  --hb-shadow-menu:
+    0 2px 4px rgb(0 0 0 / calc(0.4 * var(--hb-shadow-scale, 1))),
+    0 6px 16px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1)));
+  --hb-shadow-submenu:
+    0 2px 6px rgb(0 0 0 / calc(0.46 * var(--hb-shadow-scale, 1))),
+    0 10px 24px rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
+  --hb-shadow-toast:
+    0 2px 4px rgb(0 0 0 / calc(0.4 * var(--hb-shadow-scale, 1))),
+    0 6px 16px rgb(0 0 0 / calc(0.34 * var(--hb-shadow-scale, 1)));
 }
 
 .hb-root[data-shadow="floating"] {
   --hb-shadow-bar:
-    0 1px 2px rgba(0, 0, 0, 0.07), 0 6px 16px -2px rgba(0, 0, 0, 0.12),
-    0 16px 36px -6px rgba(0, 0, 0, 0.11);
+    0 1px 2px rgb(0 0 0 / calc(0.07 * var(--hb-shadow-scale, 1))),
+    0 6px 16px -2px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1))),
+    0 16px 36px -6px rgb(0 0 0 / calc(0.11 * var(--hb-shadow-scale, 1)));
   --hb-shadow-menu:
-    0 2px 4px rgba(0, 0, 0, 0.09), 0 10px 24px -3px rgba(0, 0, 0, 0.14),
-    0 24px 48px -8px rgba(0, 0, 0, 0.14);
+    0 2px 4px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1))),
+    0 10px 24px -3px rgb(0 0 0 / calc(0.14 * var(--hb-shadow-scale, 1))),
+    0 24px 48px -8px rgb(0 0 0 / calc(0.14 * var(--hb-shadow-scale, 1)));
   --hb-shadow-submenu:
-    0 2px 6px rgba(0, 0, 0, 0.12), 0 14px 32px -4px rgba(0, 0, 0, 0.18),
-    0 30px 60px -10px rgba(0, 0, 0, 0.18);
+    0 2px 6px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1))),
+    0 14px 32px -4px rgb(0 0 0 / calc(0.18 * var(--hb-shadow-scale, 1))),
+    0 30px 60px -10px rgb(0 0 0 / calc(0.18 * var(--hb-shadow-scale, 1)));
   --hb-shadow-toast:
-    0 2px 4px rgba(0, 0, 0, 0.09), 0 10px 24px -3px rgba(0, 0, 0, 0.14),
-    0 20px 42px -6px rgba(0, 0, 0, 0.12);
+    0 2px 4px rgb(0 0 0 / calc(0.09 * var(--hb-shadow-scale, 1))),
+    0 10px 24px -3px rgb(0 0 0 / calc(0.14 * var(--hb-shadow-scale, 1))),
+    0 20px 42px -6px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1)));
 }
 
 .hb-root[data-theme="dark"][data-shadow="floating"] {
   --hb-shadow-bar:
-    0 1px 3px rgba(0, 0, 0, 0.48), 0 8px 22px -3px rgba(0, 0, 0, 0.48),
-    0 20px 44px -8px rgba(0, 0, 0, 0.4);
+    0 1px 3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
+    0 8px 22px -3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
+    0 20px 44px -8px rgb(0 0 0 / calc(0.4 * var(--hb-shadow-scale, 1)));
   --hb-shadow-menu:
-    0 2px 5px rgba(0, 0, 0, 0.56), 0 12px 28px -4px rgba(0, 0, 0, 0.54),
-    0 26px 56px -8px rgba(0, 0, 0, 0.46);
+    0 2px 5px rgb(0 0 0 / calc(0.56 * var(--hb-shadow-scale, 1))),
+    0 12px 28px -4px rgb(0 0 0 / calc(0.54 * var(--hb-shadow-scale, 1))),
+    0 26px 56px -8px rgb(0 0 0 / calc(0.46 * var(--hb-shadow-scale, 1)));
   --hb-shadow-submenu:
-    0 3px 8px rgba(0, 0, 0, 0.62), 0 16px 36px -4px rgba(0, 0, 0, 0.58),
-    0 34px 68px -10px rgba(0, 0, 0, 0.52);
+    0 3px 8px rgb(0 0 0 / calc(0.62 * var(--hb-shadow-scale, 1))),
+    0 16px 36px -4px rgb(0 0 0 / calc(0.58 * var(--hb-shadow-scale, 1))),
+    0 34px 68px -10px rgb(0 0 0 / calc(0.52 * var(--hb-shadow-scale, 1)));
   --hb-shadow-toast:
-    0 2px 5px rgba(0, 0, 0, 0.54), 0 12px 28px -4px rgba(0, 0, 0, 0.5),
-    0 24px 48px -8px rgba(0, 0, 0, 0.42);
+    0 2px 5px rgb(0 0 0 / calc(0.54 * var(--hb-shadow-scale, 1))),
+    0 12px 28px -4px rgb(0 0 0 / calc(0.5 * var(--hb-shadow-scale, 1))),
+    0 24px 48px -8px rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
 }
 
 .hb-root[data-shadow="glow"] {
   --hb-shadow-bar:
-    0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 16px -2px var(--hb-accent-glow),
-    0 10px 28px -4px var(--hb-accent-soft);
+    0 1px 2px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1))),
+    0 4px 16px -2px
+    color-mix(in srgb, var(--hb-accent) calc(28% * var(--hb-shadow-scale, 1)), transparent),
+    0 10px 28px -4px
+    color-mix(in srgb, var(--hb-accent) calc(14% * var(--hb-shadow-scale, 1)), transparent);
   --hb-shadow-menu:
-    0 1px 3px rgba(0, 0, 0, 0.1), 0 8px 22px -2px var(--hb-accent-glow),
-    0 16px 38px -6px rgba(0, 0, 0, 0.1);
+    0 1px 3px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1))),
+    0 8px 22px -2px
+    color-mix(in srgb, var(--hb-accent) calc(28% * var(--hb-shadow-scale, 1)), transparent),
+    0 16px 38px -6px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1)));
   --hb-shadow-submenu:
-    0 2px 5px rgba(0, 0, 0, 0.12), 0 10px 28px -3px var(--hb-accent-glow),
-    0 22px 46px -8px rgba(0, 0, 0, 0.14);
+    0 2px 5px rgb(0 0 0 / calc(0.12 * var(--hb-shadow-scale, 1))),
+    0 10px 28px -3px
+    color-mix(in srgb, var(--hb-accent) calc(28% * var(--hb-shadow-scale, 1)), transparent),
+    0 22px 46px -8px rgb(0 0 0 / calc(0.14 * var(--hb-shadow-scale, 1)));
   --hb-shadow-toast:
-    0 1px 3px rgba(0, 0, 0, 0.1), 0 6px 18px -2px var(--hb-accent-glow),
-    0 12px 28px -4px rgba(0, 0, 0, 0.08);
+    0 1px 3px rgb(0 0 0 / calc(0.1 * var(--hb-shadow-scale, 1))),
+    0 6px 18px -2px
+    color-mix(in srgb, var(--hb-accent) calc(28% * var(--hb-shadow-scale, 1)), transparent),
+    0 12px 28px -4px rgb(0 0 0 / calc(0.08 * var(--hb-shadow-scale, 1)));
 }
 
 .hb-root[data-theme="dark"][data-shadow="glow"] {
   --hb-shadow-bar:
-    0 1px 3px rgba(0, 0, 0, 0.48), 0 4px 18px -2px var(--hb-accent-glow),
-    0 12px 32px -4px rgba(0, 0, 0, 0.36);
+    0 1px 3px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1))),
+    0 4px 18px -2px
+    color-mix(in srgb, var(--hb-accent) calc(34% * var(--hb-shadow-scale, 1)), transparent),
+    0 12px 32px -4px rgb(0 0 0 / calc(0.36 * var(--hb-shadow-scale, 1)));
   --hb-shadow-menu:
-    0 2px 5px rgba(0, 0, 0, 0.54), 0 8px 26px -2px var(--hb-accent-glow),
-    0 18px 42px -6px rgba(0, 0, 0, 0.42);
+    0 2px 5px rgb(0 0 0 / calc(0.54 * var(--hb-shadow-scale, 1))),
+    0 8px 26px -2px
+    color-mix(in srgb, var(--hb-accent) calc(34% * var(--hb-shadow-scale, 1)), transparent),
+    0 18px 42px -6px rgb(0 0 0 / calc(0.42 * var(--hb-shadow-scale, 1)));
   --hb-shadow-submenu:
-    0 2px 6px rgba(0, 0, 0, 0.6), 0 12px 32px -3px var(--hb-accent-glow),
-    0 24px 52px -8px rgba(0, 0, 0, 0.48);
+    0 2px 6px rgb(0 0 0 / calc(0.6 * var(--hb-shadow-scale, 1))),
+    0 12px 32px -3px
+    color-mix(in srgb, var(--hb-accent) calc(34% * var(--hb-shadow-scale, 1)), transparent),
+    0 24px 52px -8px rgb(0 0 0 / calc(0.48 * var(--hb-shadow-scale, 1)));
   --hb-shadow-toast:
-    0 2px 5px rgba(0, 0, 0, 0.52), 0 8px 22px -2px var(--hb-accent-glow),
-    0 14px 32px -4px rgba(0, 0, 0, 0.36);
+    0 2px 5px rgb(0 0 0 / calc(0.52 * var(--hb-shadow-scale, 1))),
+    0 8px 22px -2px
+    color-mix(in srgb, var(--hb-accent) calc(34% * var(--hb-shadow-scale, 1)), transparent),
+    0 14px 32px -4px rgb(0 0 0 / calc(0.36 * var(--hb-shadow-scale, 1)));
 }
 
 /* ==========================================================================
@@ -983,7 +1594,7 @@
    Main Bookmarks Bar (Edge & Floating Pill Dock)
    ========================================================================== */
 .hb-root[data-layout="floating"] {
-  --hb-dock-top: 8px;
+  --hb-dock-top: var(--hb-float-y, 8px);
 }
 
 .hb-bar {
@@ -995,7 +1606,7 @@
   background-color: var(--hb-bg);
   background-image: var(--hb-bar-sheen), var(--hb-surface-texture);
   color: var(--hb-text);
-  border-bottom: var(--hb-border-w) solid var(--hb-border);
+  border-bottom: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
   box-shadow: var(--hb-depth-contact-bar), var(--hb-shadow-bar), var(--hb-bevel-bar);
   display: flex;
   align-items: center;
@@ -1012,6 +1623,25 @@
     transform var(--hb-dur-dismiss) var(--hb-ease-exit),
     opacity var(--hb-dur-dismiss) var(--hb-ease-exit),
     visibility var(--hb-dur-dismiss) var(--hb-ease-exit);
+}
+
+/* Dedicated procedural PBR surface canvas (15 metals + 18 non-metal PBR themes; always underneath .hb-fx-stage & .hb-bar-sheen) */
+.hb-metal-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+}
+
+.hb-metal-canvas[hidden],
+.hb-root[data-style="high-contrast"] .hb-metal-canvas,
+.hb-root[data-dead-zone="true"] .hb-metal-canvas {
+  display: none;
 }
 
 /* Dedicated pointer-reactive sheen layer (never collides with .hb-bar::before/::after hover-bridges) */
@@ -1048,9 +1678,15 @@
   display: none;
 }
 
-.hb-bar > :not(.hb-bar-sheen):not(.hb-grip-strip) {
+.hb-bar > :not(.hb-metal-canvas):not(.hb-fx-stage):not(.hb-bar-sheen):not(.hb-grip-strip) {
   position: relative;
   z-index: 1;
+}
+
+.hb-fx-stage svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .hb-bar[data-open="true"] {
@@ -1062,10 +1698,6 @@
     transform var(--hb-dur-reveal) var(--hb-ease-out),
     opacity var(--hb-dur-reveal) var(--hb-ease-out),
     visibility 0ms linear;
-}
-
-.hb-bar[data-pinned="true"] {
-  border-bottom-color: var(--hb-accent);
 }
 
 .hb-bar:focus {
@@ -1081,7 +1713,7 @@
   width: clamp(min(280px, calc(100% - 24px)), var(--hb-bar-max-w-pct), calc(100% - 24px));
   margin: var(--hb-dock-top) auto 0;
   border-radius: var(--hb-radius);
-  border: var(--hb-border-w) solid var(--hb-border);
+  border: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
 .hb-root[data-layout="floating"] .hb-bar[data-open="true"] {
@@ -1106,18 +1738,14 @@
   transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.hb-root[data-layout="floating"] .hb-bar[data-pinned="true"] {
-  border-color: var(--hb-accent);
-}
-
-/* Invisible 8px top hover-bridge so moving from viewport top edge to floating pill never triggers pointerleave */
+/* Invisible top hover-bridge so moving from viewport top edge to floating pill never triggers pointerleave */
 .hb-root[data-layout="floating"]:not([data-preview="true"]) .hb-bar[data-open="true"]::before {
   content: "";
   position: absolute;
-  top: -8px;
+  top: calc(var(--hb-dock-top) * -1 - var(--hb-border-w));
   left: 0;
   right: 0;
-  height: 8px;
+  height: calc(var(--hb-dock-top) + var(--hb-border-w));
   pointer-events: auto;
 }
 
@@ -1151,23 +1779,18 @@
   transition: none;
 }
 
-.hb-root[data-style="high-contrast"] .hb-bar {
-  border-bottom: 1.5px solid var(--hb-border);
+.hb-root[data-style="high-contrast"]:not([data-bar-border="none"]) .hb-bar {
+  border-bottom: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
 /* Centered Inset Edge Bar when barMaxWidthPct < 100% */
 .hb-root[data-layout="edge"][data-bar-inset="true"] .hb-bar {
   width: clamp(min(280px, 100%), var(--hb-bar-max-w-pct), 100%);
   margin: 0 auto;
-  border-left: var(--hb-border-w) solid var(--hb-border);
-  border-right: var(--hb-border-w) solid var(--hb-border);
+  border-left: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
+  border-right: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
+  border-bottom: var(--hb-border-w) solid var(--hb-bar-border-color, var(--hb-border));
   border-radius: 0 0 var(--hb-radius) var(--hb-radius);
-}
-
-.hb-root[data-layout="edge"][data-bar-inset="true"] .hb-bar[data-pinned="true"] {
-  border-left-color: var(--hb-accent);
-  border-right-color: var(--hb-accent);
-  border-bottom-color: var(--hb-accent);
 }
 
 .hb-root[data-style="glass"][data-tint="true"] .hb-bar {
@@ -1178,14 +1801,17 @@
   );
 }
 
-.hb-root[data-style="high-contrast"][data-layout="floating"] .hb-bar {
-  border: 1.5px solid var(--hb-border);
+.hb-root[data-style="high-contrast"][data-layout="floating"]:not([data-bar-border="none"]) .hb-bar {
+  border: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
-.hb-root[data-style="high-contrast"][data-layout="edge"][data-bar-inset="true"] .hb-bar {
-  border-left: 1.5px solid var(--hb-border);
-  border-right: 1.5px solid var(--hb-border);
-  border-bottom: 1.5px solid var(--hb-border);
+.hb-root[data-style="high-contrast"][data-layout="edge"][data-bar-inset="true"]:not(
+    [data-bar-border="none"]
+  )
+  .hb-bar {
+  border-left: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
+  border-right: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
+  border-bottom: max(1.5px, var(--hb-border-w)) solid var(--hb-bar-border-color, var(--hb-border));
 }
 
 /* Subtle Bottom Drag / Double-Click Grip Strip */
@@ -1244,7 +1870,7 @@
   color: var(--hb-text);
   font: inherit;
   font-size: max(10px, calc(var(--hb-font-size) - 1px));
-  line-height: 1;
+  line-height: normal;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -1261,11 +1887,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .hb-workspace-btn svg {
   width: clamp(10px, calc(var(--hb-font-size) * 0.9), 15px);
   height: clamp(10px, calc(var(--hb-font-size) * 0.9), 15px);
+  display: block;
   flex-shrink: 0;
 }
 
@@ -1447,15 +2079,28 @@
   white-space: nowrap;
 }
 
+.hb-empty-cta > span {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 .hb-empty-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(20px, calc(var(--hb-font-size) + 10px), 28px);
   border: 1px solid var(--hb-border);
   border-radius: 999px;
   background: transparent;
   color: var(--hb-accent-text);
-  padding: 2px 8px;
+  padding: 0 9px;
   font: inherit;
   font-size: max(10px, calc(var(--hb-font-size) - 1px));
+  line-height: normal;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1634,7 +2279,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   unicode-bidi: plaintext;
+}
+
+.hb-badge-label,
+.hb-btn-label,
+.hb-pill-label,
+.hb-kbd-label {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .hb-folder-badge {
@@ -1648,7 +2308,7 @@
   background: var(--hb-badge-bg);
   color: var(--hb-badge-text);
   font-size: clamp(9px, calc(var(--hb-font-size) - 2px), 13px);
-  line-height: 1;
+  line-height: normal;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -1711,8 +2371,28 @@
 }
 
 .hb-root[data-density="icon-only"] .hb-item[data-kind="folder"] .hb-item-label {
-  display: inline;
+  display: block;
   font-size: max(10px, calc(var(--hb-font-size) - 1px));
+}
+
+/* Bookmark Favicon Visibility Toggle (keeps folder icons visible & text spacing balanced) */
+.hb-root[data-show-favicons="false"] .hb-item-icon:not([data-folder="true"]) {
+  display: none;
+}
+
+.hb-root[data-show-favicons="false"] .hb-item:where(:not([data-kind="folder"])) {
+  gap: 0;
+}
+
+.hb-root:where([data-show-favicons="false"])[data-density="icon-only"]
+  .hb-item:where(:not([data-kind="folder"])) {
+  max-width: min(var(--hb-item-max-w-setting), 132px);
+}
+
+.hb-root[data-show-favicons="false"][data-density="icon-only"]
+  .hb-item:not([data-kind="folder"])
+  .hb-item-label {
+  display: block;
 }
 
 /* ==========================================================================
@@ -1810,7 +2490,7 @@
   border-radius: max(6px, calc(var(--hb-menu-radius) - 3px));
   background-color: var(--hb-menu-bg);
   background-image: var(--hb-menu-sheen), var(--hb-menu-texture);
-  border: var(--hb-border-w) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
   box-shadow: var(--hb-depth-contact-menu), var(--hb-shadow-toast), var(--hb-bevel-surface);
   color: var(--hb-menu-text);
   pointer-events: none;
@@ -1834,7 +2514,7 @@
 }
 
 .hb-root[data-shadow="none"] .hb-tooltip {
-  border: 1px solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-style="glass"] .hb-tooltip {
@@ -1849,7 +2529,7 @@
 }
 
 .hb-root[data-style="high-contrast"] .hb-tooltip {
-  border: 1.5px solid var(--hb-menu-border);
+  border: min(2px, max(1.5px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-style="glass"][data-tint="true"] .hb-tooltip {
@@ -1878,7 +2558,11 @@
 
 .hb-tooltip-title {
   font-size: 11px;
-  line-height: 15px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   font-weight: 600;
   color: var(--hb-menu-text);
   overflow: hidden;
@@ -1890,7 +2574,11 @@
 
 .hb-tooltip-sub {
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   color: var(--hb-menu-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1922,6 +2610,22 @@
 .hb-actions:has(.hb-search-wrap:not([hidden])) {
   flex: 0 1 auto;
   min-width: 0;
+}
+
+.hb-action-divider {
+  display: block;
+  width: 1px;
+  height: clamp(12px, calc(var(--hb-action-btn-size) - 12px), 18px);
+  margin: 0 2px;
+  flex-shrink: 0;
+  align-self: center;
+  background: var(--hb-pill-divider, var(--hb-border));
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.hb-action-divider[hidden] {
+  display: none;
 }
 
 .hb-bar:has(.hb-search-wrap:not([hidden])) .hb-items {
@@ -2118,6 +2822,7 @@
 
 .hb-search-input {
   width: 100%;
+  height: 100%;
   min-width: 0;
   border: 0;
   outline: none;
@@ -2125,6 +2830,7 @@
   color: var(--hb-text);
   font: inherit;
   font-size: var(--hb-font-size);
+  line-height: normal;
 }
 
 .hb-search-input::placeholder {
@@ -2182,14 +2888,33 @@
   }
 }
 
+/* Menu Row Density Presets (compact | standard | comfortable) */
+.hb-root[data-menu-density="compact"] {
+  --hb-menu-row-py: clamp(2px, calc(var(--hb-font-size) * 0.25), 5px);
+  --hb-menu-row-min-h: 22px;
+  --hb-menu-gap: 6px;
+  --hb-menu-sep-my: 2px;
+}
+
+.hb-root[data-menu-density="standard"] {
+  --hb-menu-row-py: clamp(5px, calc(var(--hb-font-size) * 0.45), 9px);
+  --hb-menu-row-min-h: 28px;
+  --hb-menu-gap: 8px;
+  --hb-menu-sep-my: 4px;
+}
+
+.hb-root[data-menu-density="comfortable"] {
+  --hb-menu-row-py: clamp(8px, calc(var(--hb-font-size) * 0.65), 13px);
+  --hb-menu-row-min-h: 36px;
+  --hb-menu-gap: 10px;
+  --hb-menu-sep-my: 6px;
+}
+
 .hb-menu {
   position: fixed;
   z-index: 30;
-  min-width: 196px;
-  max-width: min(
-    clamp(260px, calc(var(--hb-font-size) * 26), 420px),
-    calc(100vw * var(--hb-zoom) - 16px)
-  );
+  min-width: min(196px, var(--hb-menu-max-w, 300px), calc(100vw * var(--hb-zoom) - 16px));
+  max-width: min(var(--hb-menu-max-w, 300px), calc(100vw * var(--hb-zoom) - 16px));
   max-height: min(calc(72vh * var(--hb-zoom)), 520px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -2197,7 +2922,7 @@
   scrollbar-color: var(--hb-menu-scrollbar) transparent;
   background-color: var(--hb-menu-bg);
   background-image: var(--hb-menu-sheen), var(--hb-menu-texture);
-  border: var(--hb-border-w) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
   border-radius: var(--hb-menu-radius);
   box-shadow: var(--hb-depth-contact-menu), var(--hb-shadow-menu), var(--hb-bevel-surface);
   padding: 5px;
@@ -2239,10 +2964,7 @@
 .hb-menu[data-panel="search"] {
   z-index: 35;
   min-width: min(280px, calc(100vw * var(--hb-zoom) - 16px));
-  max-width: min(
-    clamp(300px, calc(var(--hb-font-size) * 30), 460px),
-    calc(100vw * var(--hb-zoom) - 16px)
-  );
+  max-width: min(max(280px, var(--hb-menu-max-w, 300px)), calc(100vw * var(--hb-zoom) - 16px));
   box-shadow: var(--hb-depth-contact-search), var(--hb-shadow-menu), var(--hb-bevel-search);
 }
 
@@ -2282,7 +3004,7 @@
 }
 
 .hb-root[data-shadow="none"] .hb-menu {
-  border: 1px solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-style="glass"] .hb-menu {
@@ -2302,7 +3024,7 @@
 }
 
 .hb-root[data-style="high-contrast"] .hb-menu {
-  border: 1.5px solid var(--hb-menu-border);
+  border: min(2px, max(1.5px, var(--hb-border-w))) solid var(--hb-menu-border);
 }
 
 .hb-root[data-menu-dead-zone="true"] .hb-menu {
@@ -2321,13 +3043,14 @@
 .hb-menu-item {
   position: relative;
   width: 100%;
+  min-height: var(--hb-menu-row-min-h, 28px);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: clamp(5px, calc(var(--hb-font-size) * 0.45), 9px)
+  gap: var(--hb-menu-gap, 8px);
+  padding: var(--hb-menu-row-py, clamp(5px, calc(var(--hb-font-size) * 0.45), 9px))
     clamp(8px, calc(var(--hb-font-size) * 0.65), 12px);
   border: 0;
-  border-radius: max(0px, calc(var(--hb-menu-radius) - 4px));
+  border-radius: min(var(--hb-item-radius), max(0px, calc(var(--hb-menu-radius) - 2px)));
   background: transparent;
   color: var(--hb-menu-text);
   font: inherit;
@@ -2424,7 +3147,10 @@
   margin-inline-start: auto;
   padding-inline-start: 14px;
   font-size: var(--hb-font-size-sub);
-  line-height: 1;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
   flex-shrink: 0;
 }
@@ -2463,12 +3189,43 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
+.hb-menu-item-text:has(> .hb-menu-item-sub) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-block: 0;
+  overflow: visible;
+  text-box-trim: none;
+}
+
+.hb-menu-item-text:has(> .hb-menu-item-sub) > :first-child {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .hb-menu-item-sub {
   display: block;
+  min-width: 0;
   font-size: var(--hb-font-size-sub);
-  line-height: calc(var(--hb-font-size-sub) + 4px);
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   color: var(--hb-menu-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2487,14 +3244,21 @@
 }
 
 .hb-menu-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--hb-menu-text-muted);
   flex-shrink: 0;
+}
+
+.hb-menu-chevron > * {
+  display: block;
 }
 
 .hb-menu-sep {
   height: 1px;
   background: var(--hb-menu-border);
-  margin: 4px 6px;
+  margin: var(--hb-menu-sep-my, 4px) 6px;
 }
 
 .hb-menu-empty {
@@ -2540,7 +3304,7 @@
   border-radius: var(--hb-menu-radius);
   background-color: var(--hb-menu-bg);
   background-image: var(--hb-menu-sheen), var(--hb-menu-texture);
-  border: var(--hb-border-w) solid var(--hb-menu-border);
+  border: min(2px, max(1px, var(--hb-border-w))) solid var(--hb-menu-border);
   box-shadow: var(--hb-depth-contact-menu), var(--hb-shadow-toast), var(--hb-bevel-surface);
   color: var(--hb-menu-text);
   font-size: var(--hb-font-size);
@@ -2624,14 +3388,27 @@
   display: none;
 }
 
+.hb-toast-msg {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 .hb-toast-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(24px, calc(var(--hb-font-size) + 12px), 32px);
   border: 0;
   border-radius: 6px;
-  padding: 4px 10px;
+  padding: 0 10px;
   background: var(--hb-accent);
   color: var(--hb-accent-fg);
   font: inherit;
+  line-height: normal;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 90ms ease,
@@ -2781,13 +3558,19 @@ dialog.hb-dialog::backdrop {
 
 .hb-shortcut-placeholder {
   font-size: 12px;
-  line-height: 16px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
 }
 
 .hb-kbd-plus {
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
   font-weight: 600;
 }
@@ -2816,6 +3599,7 @@ dialog.hb-dialog::backdrop {
   background: var(--hb-menu-input-bg);
   color: var(--hb-menu-text);
   font: inherit;
+  line-height: normal;
 }
 
 .hb-field input:focus-visible,
@@ -2832,6 +3616,9 @@ dialog.hb-dialog::backdrop {
 }
 
 .hb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 30px;
   padding: 0 12px;
   border-radius: 7px;
@@ -2839,7 +3626,9 @@ dialog.hb-dialog::backdrop {
   background: transparent;
   color: var(--hb-menu-text);
   font: inherit;
+  line-height: normal;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 90ms ease,
@@ -2919,6 +3708,7 @@ dialog.hb-dialog::backdrop {
 .hb-ext-search-wrap > :first-child {
   width: 13px;
   height: 13px;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -2931,13 +3721,14 @@ dialog.hb-dialog::backdrop {
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
+  height: 100%;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--hb-menu-text);
   font: inherit;
   font-size: 12px;
-  line-height: 16px;
+  line-height: normal;
 }
 
 .hb-ext-search::placeholder {
@@ -2961,6 +3752,10 @@ dialog.hb-dialog::backdrop {
     color 80ms ease,
     border-color 80ms ease,
     transform var(--hb-dur-micro) var(--hb-ease-out);
+}
+
+.hb-ext-view-btn > * {
+  display: block;
 }
 
 .hb-ext-view-btn:hover {
@@ -2987,7 +3782,7 @@ dialog.hb-dialog::backdrop {
   box-shadow: var(--hb-kbd-shadow);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2998,17 +3793,24 @@ dialog.hb-dialog::backdrop {
   min-height: 16px;
   padding: 0 4px;
   font-size: 9px;
-  line-height: 12px;
 }
 
 .hb-kbd-tile {
   min-height: 15px;
+  min-width: 0;
   max-width: 100%;
   padding: 0 4px;
   font-size: 9px;
-  line-height: 12px;
+  overflow: hidden;
+}
+
+.hb-kbd-tile > .hb-kbd-label {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  padding-block: 3px;
 }
 
 .hb-kbd-lg {
@@ -3017,7 +3819,6 @@ dialog.hb-dialog::backdrop {
   padding: 0 8px;
   border-radius: 6px;
   font-size: 12px;
-  line-height: 18px;
 }
 
 /* Compact 1-Click Extension Profile Switcher Strip */
@@ -3061,7 +3862,7 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text);
   font: inherit;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -3077,6 +3878,11 @@ dialog.hb-dialog::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  padding-block: 3px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   unicode-bidi: plaintext;
 }
 
@@ -3119,7 +3925,7 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text-muted);
   font: inherit;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -3176,7 +3982,7 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text-muted);
   font: inherit;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 500;
   cursor: pointer;
   transition:
@@ -3203,7 +4009,10 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-tab-count {
   font-size: 10px;
-  line-height: 12px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   font-variant-numeric: tabular-nums;
   opacity: 0.88;
 }
@@ -3258,18 +4067,26 @@ dialog.hb-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 8px 2px;
+  padding: 6px 8px 4px;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 700;
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--hb-menu-text-muted);
 }
 
+.hb-ext-section-title,
+.hb-ext-section-count {
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+}
+
 .hb-ext-section-head:not(:first-child) {
   margin-top: 4px;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--hb-menu-border);
 }
 
@@ -3333,7 +4150,11 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-name {
   font-size: 12px;
-  line-height: 16px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   font-weight: 500;
   color: var(--hb-menu-text);
   overflow: hidden;
@@ -3348,8 +4169,12 @@ dialog.hb-dialog::backdrop {
 }
 
 .hb-ext-version {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 16px;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   padding: 0 5px;
   border-radius: 999px;
   background: transparent;
@@ -3368,8 +4193,10 @@ dialog.hb-dialog::backdrop {
 .hb-ext-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 16px;
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
   padding: 0 5px;
   border-radius: 4px;
   background: var(--hb-menu-accent-soft, var(--hb-accent-soft));
@@ -3706,7 +4533,11 @@ dialog.hb-dialog::backdrop {
 .hb-ext-tile-name {
   width: 100%;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3743,7 +4574,11 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-preview-name {
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   font-weight: 600;
   color: var(--hb-menu-text);
   overflow: hidden;
@@ -3755,7 +4590,10 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-preview-meta {
   font-size: 10px;
-  line-height: 14px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
   color: var(--hb-menu-text-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -3763,7 +4601,11 @@ dialog.hb-dialog::backdrop {
 
 .hb-ext-preview-hint {
   font-size: 10px;
-  line-height: 13px;
+  line-height: normal;
+  text-box: trim-both cap alphabetic;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  padding-block: 3px;
   color: var(--hb-menu-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3794,8 +4636,9 @@ dialog.hb-dialog::backdrop {
   color: var(--hb-menu-text-muted);
   font: inherit;
   font-size: 11px;
-  line-height: 14px;
+  line-height: normal;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 80ms ease,
@@ -3806,6 +4649,7 @@ dialog.hb-dialog::backdrop {
 .hb-ext-footer-btn > :first-child {
   width: 13px;
   height: 13px;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -3842,6 +4686,7 @@ dialog.hb-dialog::backdrop {
 .hb-ext-onboard-badge > * {
   width: 20px;
   height: 20px;
+  display: block;
 }
 
 .hb-ext-onboard-title {
@@ -4054,6 +4899,11 @@ dialog.hb-dialog::backdrop {
   .hb-ext-footer-btn:active {
     transform: none !important;
   }
+  .hb-fx-stage *,
+  .hb-fx-stage *::before,
+  .hb-fx-stage *::after {
+    animation: none !important;
+  }
   .hb-bar-sheen::before,
   .hb-hover-pill,
   .hb-toast-progress {
@@ -4102,6 +4952,8 @@ dialog.hb-dialog::backdrop {
 }
 
 @media (forced-colors: active) {
+  .hb-metal-canvas,
+  .hb-fx-stage,
   .hb-bar-sheen,
   .hb-hover-pill,
   .hb-toast-progress {
@@ -4182,6 +5034,11 @@ dialog.hb-dialog::backdrop {
   }
   .hb-pinned-ext-strip::before {
     background: CanvasText;
+  }
+  .hb-action-divider {
+    forced-color-adjust: none;
+    background: CanvasText;
+    opacity: 0.45;
   }
   .hb-pinned-ext-dot {
     border-color: GrayText;
