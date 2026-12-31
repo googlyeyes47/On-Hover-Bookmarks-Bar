@@ -268,15 +268,37 @@ async function enrichNodeWithFavicons(raw: RawBookmarkNode, parentId = "0"): Pro
   };
 }
 
-function toUndoNode(raw: RawBookmarkNode): UndoBookmarkNode {
-  const isSeparator = raw.type === "separator";
-  const isFolder = !isSeparator && raw.url === undefined;
-  return {
-    title: raw.title, // Preserve exact raw title (including "" for untitled icon-only bookmarks!)
-    url: raw.url,
-    type: isSeparator ? "separator" : isFolder ? "folder" : "bookmark",
-    children: isFolder && raw.children ? raw.children.map(toUndoNode) : undefined,
+function toUndoNode(raw: RawBookmarkNode): UndoBookmarkNode | null {
+  let nodeCount = 0;
+  let exceeded = false;
+
+  const walk = (node: RawBookmarkNode, depth: number): UndoBookmarkNode | null => {
+    if (depth > MAX_CLIPBOARD_DEPTH || nodeCount >= MAX_CLIPBOARD_NODES) {
+      exceeded = true;
+      return null;
+    }
+    nodeCount++;
+    const isSeparator = node.type === "separator";
+    const isFolder = !isSeparator && node.url === undefined;
+    let children: UndoBookmarkNode[] | undefined;
+    if (isFolder && node.children) {
+      children = [];
+      for (const child of node.children) {
+        const built = walk(child, depth + 1);
+        if (exceeded) return null;
+        if (built) children.push(built);
+      }
+    }
+    return {
+      title: node.title, // Preserve exact raw title (including "" for untitled icon-only bookmarks!)
+      url: node.url,
+      type: isSeparator ? "separator" : isFolder ? "folder" : "bookmark",
+      children,
+    };
   };
+
+  const built = walk(raw, 0);
+  return exceeded ? null : built;
 }
 
 async function runSingleRebuild(): Promise<RawBookmarkNode[]> {
@@ -567,7 +589,12 @@ async function restoreSubtree(
   node: UndoBookmarkNode,
   parentId: string,
   requestedIndex?: number,
+  state: { restoredCount: number } = { restoredCount: 0 },
+  depth = 0,
 ): Promise<void> {
+  if (depth > MAX_CLIPBOARD_DEPTH || state.restoredCount >= MAX_CLIPBOARD_NODES) {
+    return;
+  }
   let clampedIndex = requestedIndex;
   if (typeof clampedIndex === "number") {
     try {
@@ -584,11 +611,13 @@ async function restoreSubtree(
       index: clampedIndex,
       title: node.title,
     });
+    state.restoredCount++;
     if (node.children) {
       for (let i = 0; i < node.children.length; i++) {
+        if (state.restoredCount >= MAX_CLIPBOARD_NODES) break;
         const child = node.children[i];
         if (child) {
-          await restoreSubtree(child, created.id, i);
+          await restoreSubtree(child, created.id, i, state, depth + 1);
         }
       }
     }
@@ -599,6 +628,7 @@ async function restoreSubtree(
       title: node.title,
       url: node.url,
     });
+    state.restoredCount++;
   }
 }
 
@@ -630,14 +660,14 @@ async function reorderFolderChildren(
   return moves;
 }
 
-async function persistUndoSnapshot(snap: UndoSnapshot): Promise<void> {
+async function persistUndoSnapshot(snap: UndoSnapshot): Promise<boolean> {
   const now = Date.now();
   const existing = (await adapter.loadUndoSnapshots()).filter((s) => s.expiresAt > now);
   existing.push(snap);
   while (existing.length > MAX_UNDO_SNAPSHOTS) {
     existing.shift();
   }
-  await adapter.saveUndoSnapshots(existing);
+  return await adapter.saveUndoSnapshots(existing);
 }
 
 async function consumeUndoSnapshot(token: string): Promise<UndoSnapshot | null> {
@@ -862,16 +892,55 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
   const changed = changes.hoverbar_settings_v1;
   if (!changed?.newValue) return;
-  const next = sanitizeSettings(changed.newValue);
-  const serialized = JSON.stringify(next);
-  if (serialized === lastBroadcastedSettingsJson) return;
-  if (cachedSettings && cachedSettings.frecencyRanking !== next.frecencyRanking) {
-    indexDirty = true;
+
+  const applyIncomingSettings = (rawValue: unknown): void => {
+    const next = sanitizeSettings(rawValue);
+    const serialized = JSON.stringify(next);
+    if (serialized === lastBroadcastedSettingsJson) return;
+    if (cachedSettings && cachedSettings.frecencyRanking !== next.frecencyRanking) {
+      indexDirty = true;
+    }
+    lastBroadcastedSettingsJson = serialized;
+    cachedSettings = next;
+    const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
+    broadcastToTabsAndExtensionViews(push);
+  };
+
+  if (areaName === "sync") {
+    const syncTsFromChange = changes.hoverbar_settings_saved_at_v1?.newValue;
+    void (async () => {
+      let syncTs =
+        typeof syncTsFromChange === "number" && Number.isFinite(syncTsFromChange)
+          ? syncTsFromChange
+          : 0;
+      if (syncTs === 0) {
+        try {
+          const s = await chrome.storage.sync.get("hoverbar_settings_saved_at_v1");
+          const rawTs = s.hoverbar_settings_saved_at_v1;
+          if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+            syncTs = rawTs;
+          }
+        } catch {
+          // Ignore sync metadata read errors
+        }
+      }
+      let localTs = 0;
+      try {
+        const l = await chrome.storage.local.get("hoverbar_settings_saved_at_v1");
+        const rawTs = l.hoverbar_settings_saved_at_v1;
+        if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+          localTs = rawTs;
+        }
+      } catch {
+        // Ignore local metadata read errors
+      }
+      if (localTs > syncTs) return;
+      applyIncomingSettings(changed.newValue);
+    })();
+    return;
   }
-  lastBroadcastedSettingsJson = serialized;
-  cachedSettings = next;
-  const push: BgPushEvent = { type: "SETTINGS_UPDATED", settings: next };
-  broadcastToTabsAndExtensionViews(push);
+
+  applyIncomingSettings(changed.newValue);
 });
 
 // Live zoom counter-scaling push
@@ -943,6 +1012,21 @@ function isExtensionPageSender(sender: chrome.runtime.MessageSender): boolean {
   return typeof sender.url === "string" && sender.url.startsWith(extOrigin);
 }
 
+async function assertActiveFocusedTabSender(sender: chrome.runtime.MessageSender): Promise<void> {
+  if (sender.tab?.active !== true || typeof sender.tab.windowId !== "number") {
+    throw new Error("Action can only be performed from the active tab or extension UI");
+  }
+  let lastFocused: chrome.windows.Window | undefined;
+  try {
+    lastFocused = await chrome.windows.getLastFocused();
+  } catch {
+    throw new Error("Could not verify focused browser window");
+  }
+  if (!lastFocused?.focused || lastFocused.id !== sender.tab.windowId) {
+    throw new Error("Action can only be performed from the currently focused browser window");
+  }
+}
+
 function assertString(value: unknown, field: string, maxLen: number, allowEmpty = false): string {
   if (typeof value !== "string") throw new Error(`Invalid ${field}`);
   if (!allowEmpty && value.trim().length === 0) throw new Error(`Missing ${field}`);
@@ -959,10 +1043,14 @@ async function handleRequest(
 
   switch (request.type) {
     case "GET_INIT_STATE": {
-      const folderId =
+      const rawFolderId =
         typeof request.folderId === "string" && request.folderId.length <= 64
-          ? request.folderId
+          ? request.folderId.trim()
           : undefined;
+      if (rawFolderId === "0") {
+        throw new Error("Invalid folderId");
+      }
+      const folderId = rawFolderId || undefined;
       const rawPageUrl =
         sender.tab?.url ??
         (typeof request.pageUrl === "string" ? request.pageUrl.slice(0, 4096) : "");
@@ -992,7 +1080,7 @@ async function handleRequest(
       if (!isExtPage) {
         throw new Error("UPDATE_SETTINGS is restricted to extension pages");
       }
-      if (!request.patch || typeof request.patch !== "object") {
+      if (!request.patch || typeof request.patch !== "object" || Array.isArray(request.patch)) {
         throw new Error("Invalid settings patch");
       }
       return withSettingsLock(async () => {
@@ -1010,7 +1098,8 @@ async function handleRequest(
       if (!ALLOWED_SITE_MODES.has(request.mode)) {
         throw new Error("Invalid site rule mode");
       }
-      const host = normalizeHostnameInput(String(request.hostname ?? ""));
+      const rawHostname = assertString(request.hostname, "hostname", 2048);
+      const host = normalizeHostnameInput(rawHostname);
       if (!host) throw new Error("Invalid hostname");
       return withSettingsLock(async () => {
         const current = await getSettings();
@@ -1116,6 +1205,8 @@ async function handleRequest(
           } catch {
             isIncognitoContext = true;
           }
+        } else {
+          isIncognitoContext = true;
         }
 
         if (!isIncognitoContext) {
@@ -1307,21 +1398,30 @@ async function handleRequest(
       const undoNode = toUndoNode(target);
       const label =
         target.title || (target.url ? extractHostname(target.url) || target.url : "Untitled");
-      const token = crypto.randomUUID();
-      const snap: UndoSnapshot = {
-        kind: "delete",
-        token,
-        label,
-        parentId: target.parentId ?? "1",
-        index: target.index ?? 0,
-        node: undoNode,
-        expiresAt: Date.now() + UNDO_TTL_MS,
-      };
-      await persistUndoSnapshot(snap);
+      let undoToken: string | undefined;
+      if (undoNode) {
+        const token = crypto.randomUUID();
+        const snap: UndoSnapshot = {
+          kind: "delete",
+          token,
+          label,
+          parentId: target.parentId ?? "1",
+          index: target.index ?? 0,
+          node: undoNode,
+          expiresAt: Date.now() + UNDO_TTL_MS,
+        };
+        const serializedBytes = new TextEncoder().encode(JSON.stringify(snap)).byteLength;
+        if (serializedBytes <= MAX_CLIPBOARD_BYTES) {
+          const saved = await persistUndoSnapshot(snap);
+          if (saved) {
+            undoToken = token;
+          }
+        }
+      }
       await adapter.removeBookmarkTree(id);
       await clearCutClipboardIfRemoved(id, target);
       markBookmarksDirty();
-      return { ok: true, undoToken: token, label };
+      return { ok: true, ...(undoToken ? { undoToken } : {}), label };
     }
 
     case "SET_BOOKMARK_CLIPBOARD": {
@@ -1380,7 +1480,9 @@ async function handleRequest(
       }
 
       await adapter.saveBookmarkClipboard(entry);
-      broadcastBookmarkClipboard(entry);
+      if (sender.tab?.incognito !== true) {
+        broadcastBookmarkClipboard(entry);
+      }
       return { ok: true, clipboard: toClipboardSummary(entry) };
     }
 
@@ -1391,7 +1493,9 @@ async function handleRequest(
 
     case "CLEAR_BOOKMARK_CLIPBOARD": {
       await adapter.saveBookmarkClipboard(null);
-      broadcastBookmarkClipboard(null);
+      if (sender.tab?.incognito !== true) {
+        broadcastBookmarkClipboard(null);
+      }
       return { ok: true };
     }
 
@@ -1686,6 +1790,10 @@ async function handleRequest(
       if (parentId === "0") {
         throw new Error("Cannot create folder directly under browser root");
       }
+      const destFolder = await adapter.getBookmarkNode(parentId);
+      if (!destFolder || destFolder.url !== undefined) {
+        throw new Error("Destination must be a bookmark folder");
+      }
 
       const queryInfo: chrome.tabs.QueryInfo =
         typeof sender.tab?.windowId === "number"
@@ -1947,6 +2055,9 @@ async function handleRequest(
       return await buildExtensionsState();
 
     case "SET_EXTENSION_ENABLED": {
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender);
+      }
       const granted = await adapter.hasManagementPermission();
       if (!granted) {
         throw new Error("Optional management permission not granted");
@@ -1974,6 +2085,9 @@ async function handleRequest(
     }
 
     case "UNINSTALL_EXTENSION": {
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender);
+      }
       const granted = await adapter.hasManagementPermission();
       if (!granted) {
         throw new Error("Optional management permission not granted");
@@ -2093,60 +2207,70 @@ async function handleRequest(
       return await extPower.togglePinExtension(request.id, request.pinned);
 
     case "CLEAR_PINNED_EXTENSIONS":
+      if (!isExtPage) {
+        throw new Error("Forbidden: extension page required");
+      }
       return await extPower.clearPinnedExtensions();
 
     case "REORDER_PINNED_EXTENSIONS":
+      if (!isExtPage) {
+        throw new Error("Forbidden: extension page required");
+      }
       return await extPower.reorderPinnedExtensions(request.orderedIds);
 
     case "SET_EXTENSION_SHORTCUT":
+      if (!isExtPage) {
+        throw new Error("Forbidden: extension page required");
+      }
       return await extPower.setExtensionShortcut(request.id, request.chord, Boolean(request.force));
 
     case "SAVE_EXTENSION_PROFILE":
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender);
+      }
       return await extPower.saveExtensionProfile(request.profile);
 
     case "DELETE_EXTENSION_PROFILE":
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender);
+      }
       return await extPower.deleteExtensionProfile(request.profileId);
 
     case "APPLY_EXTENSION_PROFILE":
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender);
+      }
       return await extPower.applyExtensionProfile({
         profileId: request.profileId,
         preset: request.preset,
       });
 
     case "UNDO_EXTENSION_PROFILE":
+      if (!isExtPage) {
+        await assertActiveFocusedTabSender(sender);
+      }
       return await extPower.undoExtensionProfile(request.undoId);
 
     case "TRIGGER_EXTENSION_SHORTCUT": {
       // Only allow the active tab inside the currently OS-focused window (or extension pages)
       if (!isExtPage) {
-        if (sender.tab?.active !== true || typeof sender.tab.windowId !== "number") {
-          return {
-            ok: false,
-            triggered: false,
-            reason: "browser-not-focused",
-            error: "Shortcuts can only be triggered from the active tab or extension UI",
-          };
-        }
         try {
-          const lastFocused = await chrome.windows.getLastFocused();
-          if (!lastFocused?.focused || lastFocused.id !== sender.tab.windowId) {
-            return {
-              ok: false,
-              triggered: false,
-              reason: "browser-not-focused",
-              error: "Shortcuts can only be triggered from the currently focused browser window",
-            };
-          }
-        } catch {
+          await assertActiveFocusedTabSender(sender);
+        } catch (err) {
           return {
             ok: false,
             triggered: false,
             reason: "browser-not-focused",
-            error: "Could not verify focused browser window",
+            error:
+              err instanceof Error
+                ? err.message
+                : "Shortcuts can only be triggered from the active tab or extension UI",
           };
         }
       }
-      return await extPower.triggerExtensionShortcut(request.id, { delayMs: request.delayMs });
+      return await extPower.triggerExtensionShortcut(request.id, {
+        delayMs: isExtPage ? request.delayMs : 0,
+      });
     }
 
     case "PING_NATIVE_BRIDGE":

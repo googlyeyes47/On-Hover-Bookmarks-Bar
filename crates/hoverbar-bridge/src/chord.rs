@@ -321,11 +321,12 @@ pub const fn is_blocked_chord(chord: &ShortcutChord) -> bool {
     let m = chord.mods.meta;
     let k = chord.key;
 
-    // Window / tab close & app quit combos (Alt+F4, Alt+Shift+F4, Ctrl+F4, Ctrl/Meta+[Shift]+W/Q)
+    // Window / tab close, app quit & macOS Log Out combos
+    // (Alt+F4, Alt+Shift+F4, Ctrl+F4, Ctrl+[Shift]+W/Q, Meta+[Alt]+[Shift]+W/Q)
     if matches!(k, KeyCode::Function(4)) && (a || c) {
         return true;
     }
-    if matches!(k, KeyCode::Letter(b'W' | b'Q')) && (c || m) && !a {
+    if matches!(k, KeyCode::Letter(b'W' | b'Q')) && (m || (c && !a)) {
         return true;
     }
 
@@ -825,5 +826,29 @@ mod tests {
             parse_and_validate("Super+Shift+K", HostPlatform::Windows),
             Err(ChordError::UnsupportedModifier)
         );
+    }
+
+    #[test]
+    fn blocks_macos_alt_meta_quit_and_close_combos() {
+        let all_platforms = [
+            HostPlatform::Windows,
+            HostPlatform::MacOs,
+            HostPlatform::Linux,
+        ];
+        for raw in [
+            "Alt+Meta+Q",
+            "Alt+Shift+Meta+Q",
+            "Alt+Meta+W",
+            "Alt+Shift+Meta+W",
+            "Ctrl+Alt+Meta+Q",
+        ] {
+            for platform in all_platforms {
+                assert_eq!(
+                    parse_and_validate(raw, platform),
+                    Err(ChordError::BlockedChord),
+                    "expected BLOCKED_CHORD for '{raw}' on {platform:?}"
+                );
+            }
+        }
     }
 }

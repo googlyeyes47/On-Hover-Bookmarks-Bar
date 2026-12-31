@@ -62,14 +62,14 @@ impl EngineState {
 // Disjoint static/thread-local cells so `&mut EngineState` NEVER aliases the input scratch buffer!
 #[cfg(target_arch = "wasm32")]
 struct WasmStateCell(UnsafeCell<EngineState>);
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
 unsafe impl Sync for WasmStateCell {}
 #[cfg(target_arch = "wasm32")]
 static STATE: WasmStateCell = WasmStateCell(UnsafeCell::new(EngineState::new()));
 
 #[cfg(target_arch = "wasm32")]
 struct WasmScratchCell(UnsafeCell<[u8; SCRATCH_CAP]>);
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
 unsafe impl Sync for WasmScratchCell {}
 #[cfg(target_arch = "wasm32")]
 static SCRATCH: WasmScratchCell = WasmScratchCell(UnsafeCell::new([0u8; SCRATCH_CAP]));
@@ -77,7 +77,7 @@ static SCRATCH: WasmScratchCell = WasmScratchCell(UnsafeCell::new([0u8; SCRATCH_
 #[cfg(target_arch = "wasm32")]
 #[inline]
 fn with_state<R>(f: impl FnOnce(&mut EngineState) -> R) -> R {
-    // SAFETY: wasm32-unknown-unknown is single-threaded, exports are non-re-entrant,
+    // SAFETY: wasm32-unknown-unknown without atomics is single-threaded, exports are non-re-entrant,
     // and SCRATCH lives in a completely disjoint static cell.
     let state = unsafe { &mut *STATE.0.get() };
     f(state)
@@ -86,8 +86,9 @@ fn with_state<R>(f: impl FnOnce(&mut EngineState) -> R) -> R {
 #[cfg(target_arch = "wasm32")]
 #[inline]
 fn scratch_base_ptr() -> *mut u8 {
-    // SAFETY: Disjoint from STATE; host JS writes into this buffer strictly between WASM calls.
-    unsafe { (*SCRATCH.0.get()).as_mut_ptr() }
+    // Disjoint from STATE; host JS writes into this buffer strictly between WASM calls.
+    // `.cast::<u8>()` avoids creating an intermediate `&mut [u8; SCRATCH_CAP]`.
+    SCRATCH.0.get().cast::<u8>()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -109,7 +110,7 @@ fn with_state<R>(f: impl FnOnce(&mut EngineState) -> R) -> R {
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
 fn scratch_base_ptr() -> *mut u8 {
-    SCRATCH.with(|cell| unsafe { (*cell.get()).as_mut_ptr() })
+    SCRATCH.with(|cell| cell.get().cast::<u8>())
 }
 
 #[inline]
@@ -791,7 +792,8 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
 /// Free `len` bytes previously returned by `alloc(len)`.
 ///
 /// # Safety
-/// `ptr` must have been returned by `alloc(len)` with the exact same `len` and not yet freed.
+/// - `ptr` must have been returned by `alloc(len)` with the exact same `len` and not yet freed.
+/// - `ptr` must not alias `scratch_ptr()`, `result_ptr()`, or any internal engine buffer.
 #[no_mangle]
 pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
     if ptr.is_null() || len == 0 || len > MAX_ALLOC_BYTES {
@@ -803,21 +805,30 @@ pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
 }
 
 /// Persistent 4 KB scratch input buffer pointer (disjoint from EngineState — zero aliasing UB).
+///
+/// Callers must only read or write this buffer between WASM export invocations.
 #[no_mangle]
 pub extern "C" fn scratch_ptr() -> *mut u8 {
     scratch_base_ptr()
 }
 
+/// Capacity in bytes of the persistent scratch input buffer returned by `scratch_ptr()`.
 #[no_mangle]
 pub extern "C" fn scratch_cap() -> usize {
     SCRATCH_CAP
 }
 
+/// Pointer to the engine's internal output buffer populated by `search_bookmarks` / `normalize_url`.
+///
+/// The returned pointer is invalidated by any subsequent call that mutates `result_buf`.
+/// Callers MUST NOT pass a slice aliasing `result_ptr()` into `index_bookmarks`, `set_entry_boost`,
+/// `search_bookmarks`, or `normalize_url`.
 #[no_mangle]
 pub extern "C" fn result_ptr() -> *const u8 {
     with_state(|s| s.result_buf.as_ptr())
 }
 
+/// Byte length of the most recent output written to `result_ptr()`.
 #[no_mangle]
 pub extern "C" fn result_len() -> usize {
     with_state(|s| s.result_buf.len())
@@ -826,7 +837,9 @@ pub extern "C" fn result_len() -> usize {
 /// Index bookmarks encoded as UTF-8 lines: `id\ttitle\turl\tfolderPath[\tboost]\n`.
 ///
 /// # Safety
-/// `ptr` must point to `len` valid readable bytes in WASM linear memory (or be null/0 to clear).
+/// - `ptr` must point to `len` valid readable bytes in WASM linear memory (or be null/0 to clear).
+/// - The input slice `ptr..ptr + len` MUST NOT alias `result_ptr()` or any internal `EngineState`
+///   allocation (use `scratch_ptr()` or a buffer allocated via `alloc()`).
 #[no_mangle]
 pub unsafe extern "C" fn index_bookmarks(ptr: *const u8, len: usize) -> u32 {
     with_state(|state| {
@@ -847,7 +860,9 @@ pub unsafe extern "C" fn index_bookmarks(ptr: *const u8, len: usize) -> u32 {
 /// Returns 1 if updated, 0 if not found or invalid.
 ///
 /// # Safety
-/// `id_ptr` must point to `id_len` valid readable UTF-8 bytes in WASM linear memory.
+/// - `id_ptr` must point to `id_len` valid readable UTF-8 bytes in WASM linear memory.
+/// - The input slice `id_ptr..id_ptr + id_len` MUST NOT alias `result_ptr()` or any internal
+///   `EngineState` allocation (use `scratch_ptr()` or a buffer allocated via `alloc()`).
 #[no_mangle]
 pub unsafe extern "C" fn set_entry_boost(id_ptr: *const u8, id_len: usize, boost: u32) -> u32 {
     with_state(|state| {
@@ -868,7 +883,9 @@ pub unsafe extern "C" fn set_entry_boost(id_ptr: *const u8, id_len: usize, boost
 /// Search indexed bookmarks and write `id\tscore\ttitleSpans\tfolderSpans\turlSpans\n` rows to result buffer.
 ///
 /// # Safety
-/// `ptr` must point to `len` valid readable bytes in WASM linear memory.
+/// - `ptr` must point to `len` valid readable bytes in WASM linear memory.
+/// - The input slice `ptr..ptr + len` MUST NOT alias `result_ptr()` (which this call mutates)
+///   or any internal `EngineState` allocation (use `scratch_ptr()` or a buffer allocated via `alloc()`).
 #[no_mangle]
 pub unsafe extern "C" fn search_bookmarks(ptr: *const u8, len: usize, limit: usize) -> usize {
     with_state(|state| {
@@ -883,7 +900,9 @@ pub unsafe extern "C" fn search_bookmarks(ptr: *const u8, len: usize, limit: usi
 /// Normalize a URL and write the normalized UTF-8 string into result buffer.
 ///
 /// # Safety
-/// `ptr` must point to `len` valid readable bytes in WASM linear memory.
+/// - `ptr` must point to `len` valid readable bytes in WASM linear memory.
+/// - The input slice `ptr..ptr + len` MUST NOT alias `result_ptr()` (which this call mutates)
+///   or any internal `EngineState` allocation (use `scratch_ptr()` or a buffer allocated via `alloc()`).
 #[no_mangle]
 pub unsafe extern "C" fn normalize_url(ptr: *const u8, len: usize) -> usize {
     with_state(|state| {

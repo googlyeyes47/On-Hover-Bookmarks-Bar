@@ -168,7 +168,7 @@ fn is_chromium_foreground() -> bool {
     let mut len: u32 = buf.len() as u32;
     // SAFETY: `buf` has capacity `len` u16 units and `handle` is valid.
     let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
-    if ok == 0 || len == 0 {
+    if ok == 0 || len == 0 || (len as usize) > buf.len() {
         return false;
     }
 

@@ -60,7 +60,16 @@ function rasterizeOne(id: string, url: string): Promise<string | undefined> {
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !message || typeof message !== "object") {
+  const extOrigin = chrome.runtime.getURL("");
+  if (
+    sender.id !== chrome.runtime.id ||
+    sender.tab !== undefined ||
+    typeof sender.url !== "string" ||
+    !sender.url.startsWith(extOrigin)
+  ) {
+    return false;
+  }
+  if (!message || typeof message !== "object") {
     return false;
   }
   const req = message as Partial<RasterizeRequest>;

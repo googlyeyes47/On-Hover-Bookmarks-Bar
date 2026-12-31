@@ -241,6 +241,7 @@ export class ChromePlatformAdapter implements PlatformAdapter {
 
   async loadUndoSnapshots(): Promise<UndoSnapshot[]> {
     try {
+      if (!chrome.storage.session) return [];
       const data = await chrome.storage.session.get(UNDO_SESSION_KEY);
       const raw = data[UNDO_SESSION_KEY];
       return Array.isArray(raw) ? (raw as UndoSnapshot[]) : [];
@@ -249,18 +250,20 @@ export class ChromePlatformAdapter implements PlatformAdapter {
     }
   }
 
-  async saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<void> {
+  async saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<boolean> {
     try {
+      if (!chrome.storage.session) return false;
       await chrome.storage.session.set({ [UNDO_SESSION_KEY]: snapshots });
+      return true;
     } catch {
-      // Ignore session quota errors
+      return false;
     }
   }
 
   async loadBookmarkClipboard(): Promise<BookmarkClipboardEntry | null> {
     try {
-      const storage = chrome.storage.session ?? chrome.storage.local;
-      const data = await storage.get(BOOKMARK_CLIPBOARD_SESSION_KEY);
+      if (!chrome.storage.session) return null;
+      const data = await chrome.storage.session.get(BOOKMARK_CLIPBOARD_SESSION_KEY);
       const raw = data[BOOKMARK_CLIPBOARD_SESSION_KEY];
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
       return raw as BookmarkClipboardEntry;
@@ -271,11 +274,11 @@ export class ChromePlatformAdapter implements PlatformAdapter {
 
   async saveBookmarkClipboard(entry: BookmarkClipboardEntry | null): Promise<void> {
     try {
-      const storage = chrome.storage.session ?? chrome.storage.local;
+      if (!chrome.storage.session) return;
       if (entry === null) {
-        await storage.remove(BOOKMARK_CLIPBOARD_SESSION_KEY);
+        await chrome.storage.session.remove(BOOKMARK_CLIPBOARD_SESSION_KEY);
       } else {
-        await storage.set({ [BOOKMARK_CLIPBOARD_SESSION_KEY]: entry });
+        await chrome.storage.session.set({ [BOOKMARK_CLIPBOARD_SESSION_KEY]: entry });
       }
     } catch {
       // Ignore session quota errors
@@ -703,8 +706,8 @@ export class ChromePlatformAdapter implements PlatformAdapter {
 
   async loadExtensionProfileUndoRecords(): Promise<ExtensionProfileUndoRecord[]> {
     try {
-      const storage = chrome.storage.session ?? chrome.storage.local;
-      const data = await storage.get(EXT_PROFILE_UNDO_SESSION_KEY);
+      if (!chrome.storage.session) return [];
+      const data = await chrome.storage.session.get(EXT_PROFILE_UNDO_SESSION_KEY);
       const raw = data[EXT_PROFILE_UNDO_SESSION_KEY];
       return Array.isArray(raw) ? (raw as ExtensionProfileUndoRecord[]) : [];
     } catch {
@@ -714,8 +717,8 @@ export class ChromePlatformAdapter implements PlatformAdapter {
 
   async saveExtensionProfileUndoRecords(records: ExtensionProfileUndoRecord[]): Promise<void> {
     try {
-      const storage = chrome.storage.session ?? chrome.storage.local;
-      await storage.set({ [EXT_PROFILE_UNDO_SESSION_KEY]: records });
+      if (!chrome.storage.session) return;
+      await chrome.storage.session.set({ [EXT_PROFILE_UNDO_SESSION_KEY]: records });
     } catch {
       // Ignore session write failures
     }

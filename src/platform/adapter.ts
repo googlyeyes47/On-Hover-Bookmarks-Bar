@@ -82,7 +82,7 @@ export interface PlatformAdapter {
   loadSettings(): Promise<Partial<Settings>>;
   saveSettings(settings: Settings): Promise<void>;
   loadUndoSnapshots(): Promise<UndoSnapshot[]>;
-  saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<void>;
+  saveUndoSnapshots(snapshots: UndoSnapshot[]): Promise<boolean>;
   loadBookmarkClipboard(): Promise<BookmarkClipboardEntry | null>;
   saveBookmarkClipboard(entry: BookmarkClipboardEntry | null): Promise<void>;
   loadFrecency(): Promise<Record<string, FrecencyRecord>>;

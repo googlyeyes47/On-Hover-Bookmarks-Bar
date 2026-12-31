@@ -1,9 +1,11 @@
 import {
   extractHostname,
+  formatTooltipUrl,
   isBookmarkUpdateNewer,
   resolveClickDisposition,
   resolveSiteRuleDetailed,
   sanitizeSettings,
+  stripControlChars,
 } from "../shared/defaults";
 import {
   appendHighlightedText,
@@ -50,6 +52,8 @@ import type {
 } from "../shared/types";
 import { createStyleDrawer, type StyleDrawerController } from "./style-drawer";
 
+const BASE64_RE = /^[A-Za-z0-9+/=]+$/;
+
 async function sendBg<T>(req: BgRequest): Promise<T> {
   const res = (await chrome.runtime.sendMessage(req)) as
     | { ok: true; data: T }
@@ -64,7 +68,7 @@ function faviconNode(faviconData?: string, monogram?: string, hue?: number): HTM
     clearNode(wrap);
     wrap.appendChild(createMonogramIcon(monogram || "•", hue ?? 215, 16));
   };
-  if (faviconData) {
+  if (faviconData && BASE64_RE.test(faviconData)) {
     const img = el("img", {
       attrs: {
         src: `data:image/png;base64,${faviconData}`,
@@ -87,7 +91,7 @@ function extIconNode(iconBase64?: string, monogram?: string, hue?: number): HTML
     clearNode(wrap);
     wrap.appendChild(createMonogramIcon(monogram || "•", hue ?? 215, 18));
   };
-  if (iconBase64) {
+  if (iconBase64 && BASE64_RE.test(iconBase64)) {
     const img = el("img", {
       attrs: {
         src: `data:image/png;base64,${iconBase64}`,
@@ -177,7 +181,7 @@ async function initPopup(): Promise<void> {
     const tabId = tab?.id;
     const isIncognito = Boolean(tab?.incognito);
     const tabUrl = tab?.url ?? "";
-    const tabTitle = tab?.title?.trim() ?? "";
+    const tabTitle = stripControlChars(tab?.title ?? "").trim();
     const hostname = extractHostname(tabUrl);
     const isWebPage = tabUrl.startsWith("http://") || tabUrl.startsWith("https://");
 
@@ -411,7 +415,7 @@ async function initPopup(): Promise<void> {
       toastFocused = false;
       clearNode(toastActionsEl);
       toastEl.hidden = false;
-      toastMsgEl.textContent = message;
+      toastMsgEl.textContent = stripControlChars(message);
       if (action) {
         toastActionsEl.appendChild(
           el(
@@ -425,7 +429,7 @@ async function initPopup(): Promise<void> {
                 },
               },
             },
-            el("span", { className: "pop-btn-label", text: action.label }),
+            el("span", { className: "pop-btn-label", text: stripControlChars(action.label) }),
           ),
         );
       }
@@ -690,11 +694,12 @@ async function initPopup(): Promise<void> {
           ),
         );
       }
+      const safeTitle = stripControlChars(titleText);
       mainWrap.appendChild(
         el("span", {
           className: "bm-crumb-title",
-          text: titleText,
-          title: titleText,
+          text: safeTitle,
+          title: safeTitle,
         }),
       );
 
@@ -767,6 +772,8 @@ async function initPopup(): Promise<void> {
         const childCount = isFolder
           ? (item.children ?? []).filter((c) => c.type !== "separator").length
           : 0;
+        const safeTitle = stripControlChars(item.title);
+        const safeUrl = item.url ? formatTooltipUrl(item.url) : "";
 
         const row = el(
           "button",
@@ -774,7 +781,7 @@ async function initPopup(): Promise<void> {
             id: `hb-pop-opt-${rowIdx}`,
             className: "row",
             type: "button",
-            title: item.url ?? item.title,
+            title: safeUrl || safeTitle,
             attrs: { role: "option", "aria-selected": String(isSelected) },
             dataset: { selected: String(isSelected), id: item.id },
           },
@@ -788,8 +795,10 @@ async function initPopup(): Promise<void> {
           el(
             "span",
             { className: "row-text" },
-            el("span", { className: "row-title", text: item.title }),
-            item.url ? el("span", { className: "row-sub", text: item.url }) : null,
+            el("span", { className: "row-title", text: safeTitle }),
+            item.url
+              ? el("span", { className: "row-sub", text: safeUrl, attrs: { dir: "ltr" } })
+              : null,
           ),
           isFolder && currentSettings.showFolderBadges
             ? el(
@@ -877,14 +886,29 @@ async function initPopup(): Promise<void> {
           const rowIdx = visibleRows.length;
           const isSelected = rowIdx === targetSelectedIdx;
           const titleSpan = el("span", { className: "row-title" });
-          appendMatchText(titleSpan, hit.title, hit.titleMatches, query);
+          const safeTitle = stripControlChars(hit.title);
+          appendMatchText(
+            titleSpan,
+            safeTitle,
+            safeTitle === hit.title ? hit.titleMatches : undefined,
+            query,
+          );
 
           const subSpan = el("span", { className: "row-sub" });
           if (hit.folderPath) {
-            appendMatchText(subSpan, hit.folderPath, hit.folderMatches, query);
+            const safeFolderPath = stripControlChars(hit.folderPath);
+            appendMatchText(
+              subSpan,
+              safeFolderPath,
+              safeFolderPath === hit.folderPath ? hit.folderMatches : undefined,
+              query,
+            );
             subSpan.appendChild(document.createTextNode(" · "));
           }
-          appendMatchText(subSpan, hit.url, hit.urlMatches, query);
+          const safeUrl = formatTooltipUrl(hit.url);
+          const urlSpan = el("span", { attrs: { dir: "ltr" } });
+          appendQueryHighlightedText(urlSpan, safeUrl, query, "hb-match");
+          subSpan.appendChild(urlSpan);
 
           const row = el(
             "button",
@@ -892,7 +916,7 @@ async function initPopup(): Promise<void> {
               id: `hb-pop-opt-${rowIdx}`,
               className: "row",
               type: "button",
-              title: hit.url,
+              title: safeUrl,
               attrs: { role: "option", "aria-selected": String(isSelected) },
               dataset: { selected: String(isSelected), id: hit.id },
             },
@@ -2285,7 +2309,7 @@ async function initPopup(): Promise<void> {
           setBmEditorOpen(false);
           bookmarkBtn.removeAttribute("aria-controls");
           bookmarkBtn.removeAttribute("aria-expanded");
-          bookmarkBtn.title = `Save this page to ${activeFolderTitle}`;
+          bookmarkBtn.title = `Save this page to ${stripControlChars(activeFolderTitle)}`;
         }
         bmSaveBtn.disabled = bookmarkBusy;
         bmRemoveBtn.disabled = bookmarkBusy;
@@ -2308,7 +2332,7 @@ async function initPopup(): Promise<void> {
         let hasSelected = false;
         for (const folder of foldersCache) {
           const opt = el("option", {
-            text: folder.path || folder.title,
+            text: stripControlChars(folder.path || folder.title),
             attrs: { value: folder.id },
           });
           if (folder.id === selectedParentId) hasSelected = true;
@@ -2317,7 +2341,7 @@ async function initPopup(): Promise<void> {
         if (!hasSelected && selectedParentId) {
           bmFolderSelect.appendChild(
             el("option", {
-              text: activeFolderTitle || "Current Folder",
+              text: stripControlChars(activeFolderTitle) || "Current Folder",
               attrs: { value: selectedParentId },
             }),
           );

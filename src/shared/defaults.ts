@@ -1488,7 +1488,14 @@ export function isSafeExtensionIconUrl(url: unknown, id: string): url is string 
   return /^\d{1,3}\/[012](?:\?grayscale=true)?$/.test(rest);
 }
 
+function stripTrailingChar(s: string, code: number): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === code) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 export function normalizeHostnameInput(raw: string): string {
+  if (typeof raw !== "string" || raw.length > 2048) return "";
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return "";
   let host = trimmed;
@@ -1508,7 +1515,7 @@ export function normalizeHostnameInput(raw: string): string {
       host = host.split(":")[0] ?? "";
     }
   }
-  host = host.replace(/\.+$/, "");
+  host = stripTrailingChar(host, 0x2e);
   if (!host || host.length > 253 || FORBIDDEN_KEYS.has(host)) return "";
   if (IPV6_BRACKETED_RE.test(host)) return host;
   if (isValidIpv4(host)) return host;
@@ -1540,14 +1547,14 @@ export function sanitizeSettings(raw: unknown): Settings {
     plainSiteRules[k] = v;
   }
 
-  // Trim and deduplicate BEFORE slicing to 12
+  // Trim and deduplicate BEFORE slicing to 12 (reject browser bookmark root "0")
   const workspaceFolderIds = Array.isArray(input.workspaceFolderIds)
     ? Array.from(
         new Set(
           input.workspaceFolderIds
             .filter((v): v is string => typeof v === "string")
             .map((v) => v.trim())
-            .filter((v) => v.length > 0 && v.length <= 64),
+            .filter((v) => v.length > 0 && v.length <= 64 && v !== "0"),
         ),
       ).slice(0, 12)
     : DEFAULT_SETTINGS.workspaceFolderIds;
@@ -1804,7 +1811,9 @@ export function sanitizeSettings(raw: unknown): Settings {
       : DEFAULT_SETTINGS.menuMaxWidthPx,
 
     rootFolderId:
-      typeof input.rootFolderId === "string" && input.rootFolderId.length <= 64
+      typeof input.rootFolderId === "string" &&
+      input.rootFolderId.length <= 64 &&
+      input.rootFolderId.trim() !== "0"
         ? input.rootFolderId.trim()
         : DEFAULT_SETTINGS.rootFolderId,
     workspaceFolderIds,
@@ -2089,7 +2098,7 @@ export function sanitizeExtensionPowerState(
 export function extractHostname(url: string): string {
   try {
     const parsed = new URL(url);
-    return parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    return stripTrailingChar(parsed.hostname.toLowerCase(), 0x2e);
   } catch {
     return "";
   }
@@ -2104,7 +2113,10 @@ export function resolveSiteRuleDetailed(
   hostname: string,
   siteRules: Record<string, SiteRuleMode>,
 ): SiteRuleResolution {
-  const clean = hostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (typeof hostname !== "string" || hostname.length > 2048) {
+    return { mode: "default", inheritedFrom: null };
+  }
+  const clean = stripTrailingChar(hostname.trim().toLowerCase(), 0x2e);
   if (!clean || FORBIDDEN_KEYS.has(clean)) {
     return { mode: "default", inheritedFrom: null };
   }
@@ -2155,7 +2167,7 @@ export const MAX_CLIPBOARD_NODES = 500;
 export const MAX_CLIPBOARD_DEPTH = 32;
 export const MAX_CLIPBOARD_BYTES = 256 * 1024;
 
-function stripControlChars(input: string): string {
+export function stripControlChars(input: string): string {
   let out = "";
   for (let i = 0; i < input.length; i++) {
     const code = input.charCodeAt(i);

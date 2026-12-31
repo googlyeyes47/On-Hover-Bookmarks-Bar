@@ -2,13 +2,14 @@
 # Copyright (c) 2026 googlyeyes47 (https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar)
 #
 # Windows PowerShell 5.1+ / 7+ installer and uninstaller for the Hover Bar
-# Native Messaging Host (`com.hoverbar.bridge`, v1.7.0).
+# Native Messaging Host (`com.hoverbar.bridge`).
 
 [CmdletBinding()]
 param(
     [string]$ExtensionId = "",
     [string]$Binary = "",
     [string]$Browsers = "",
+    [switch]$Build,
     [switch]$Uninstall,
     [switch]$DryRun
 )
@@ -17,8 +18,33 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $HostName = "com.hoverbar.bridge"
-$BridgeVersion = "1.7.0"
 $AllBrowsers = @("chrome", "chromium", "brave", "edge", "vivaldi")
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$BridgeCargoToml = Join-Path $RepoRoot "crates\hoverbar-bridge\Cargo.toml"
+
+function Get-BridgeVersion {
+    param([string]$CargoTomlPath)
+
+    if (Test-Path -LiteralPath $CargoTomlPath -PathType Leaf) {
+        $inPackage = $false
+        foreach ($line in (Get-Content -LiteralPath $CargoTomlPath -Encoding UTF8)) {
+            $trimmed = $line.Trim()
+            if ($trimmed -eq "[package]") {
+                $inPackage = $true
+                continue
+            }
+            if ($inPackage -and $trimmed.StartsWith("[")) {
+                break
+            }
+            if ($inPackage -and $trimmed -match '^version\s*=\s*"([^"]+)"') {
+                return $Matches[1]
+            }
+        }
+    }
+    return "2.0.0"
+}
+
+$BridgeVersion = Get-BridgeVersion -CargoTomlPath $BridgeCargoToml
 
 $BrowserRegistryMap = @{
     "chrome"   = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
@@ -53,7 +79,7 @@ function Resolve-TargetBrowsers {
             $probes = $BrowserDetectMap[$b]
             $found = $false
             foreach ($p in $probes) {
-                if (Test-Path -Path $p) {
+                if (Test-Path -LiteralPath $p) {
                     $found = $true
                     break
                 }
@@ -169,11 +195,6 @@ function Invoke-PingSelfTest {
     }
 }
 
-function ConvertTo-JsonStringEscaped {
-    param([string]$Value)
-    return $Value.Replace("\", "\\").Replace('"', '\"')
-}
-
 if ($Uninstall) {
     if ([string]::IsNullOrWhiteSpace($Browsers)) {
         $Browsers = "all"
@@ -182,12 +203,12 @@ if ($Uninstall) {
 
     foreach ($b in $targetBrowsers) {
         $regPath = $BrowserRegistryMap[$b]
-        if (Test-Path -Path $regPath) {
+        if (Test-Path -LiteralPath $regPath) {
             if ($DryRun) {
                 Write-Host "[dry-run] Would remove registry key: $regPath"
             }
             else {
-                Remove-Item -Path $regPath -Recurse -Force
+                Remove-Item -LiteralPath $regPath -Recurse -Force
                 Write-Host "Removed registry key: $regPath"
             }
         }
@@ -196,7 +217,7 @@ if ($Uninstall) {
     $remainingBrowsers = @()
     foreach ($b in $AllBrowsers) {
         $regPath = $BrowserRegistryMap[$b]
-        if (Test-Path -Path $regPath) {
+        if (Test-Path -LiteralPath $regPath) {
             if ($DryRun -and ($targetBrowsers -contains $b)) {
                 continue
             }
@@ -215,25 +236,25 @@ if ($Uninstall) {
     }
     else {
         foreach ($filePath in @($ManifestPath, $InstallBin)) {
-            if (Test-Path -Path $filePath) {
+            if (Test-Path -LiteralPath $filePath) {
                 if ($DryRun) {
                     Write-Host "[dry-run] Would remove file: $filePath"
                 }
                 else {
-                    Remove-Item -Path $filePath -Force
+                    Remove-Item -LiteralPath $filePath -Force
                     Write-Host "Removed file: $filePath"
                 }
             }
         }
 
-        if (Test-Path -Path $InstallDir) {
-            $remaining = Get-ChildItem -Path $InstallDir -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $InstallDir) {
+            $remaining = Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue
             if (-not $remaining) {
                 if ($DryRun) {
                     Write-Host "[dry-run] Would remove empty directory: $InstallDir"
                 }
                 else {
-                    Remove-Item -Path $InstallDir -Force
+                    Remove-Item -LiteralPath $InstallDir -Force
                     Write-Host "Removed directory: $InstallDir"
                 }
             }
@@ -248,16 +269,38 @@ if ($Uninstall) {
 if ([string]::IsNullOrWhiteSpace($ExtensionId)) {
     throw "-ExtensionId is required for installation."
 }
-if ($ExtensionId -cnotmatch '^[a-p]{32}$') {
-    throw "Invalid -ExtensionId '$ExtensionId'. Must match ^[a-p]{32}$ (32 lowercase letters a-p)."
+if ($ExtensionId -cnotmatch '\A[a-p]{32}\z') {
+    throw "Invalid -ExtensionId '$ExtensionId'. Must match \A[a-p]{32}\z (32 lowercase letters a-p)."
+}
+
+if ($Build) {
+    if ($DryRun) {
+        Write-Host "[dry-run] Would build bridge binary with: cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml"
+    }
+    else {
+        if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            throw "cargo not found in PATH. Install Rust (https://rustup.rs) to use -Build."
+        }
+        Write-Host "Building hoverbar-bridge (v$BridgeVersion)..."
+        & cargo build --release --manifest-path $BridgeCargoToml
+        if ($LASTEXITCODE -ne 0) {
+            throw "cargo build failed with exit code $LASTEXITCODE."
+        }
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($Binary)) {
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    $Binary = Join-Path $repoRoot "crates\hoverbar-bridge\target\release\hoverbar-bridge.exe"
+    $Binary = Join-Path $RepoRoot "crates\hoverbar-bridge\target\release\hoverbar-bridge.exe"
 }
-if (-not (Test-Path -Path $Binary -PathType Leaf)) {
-    throw "Bridge binary not found at '$Binary'. Build it first with: cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml"
+
+if ($DryRun -and $Build -and -not (Test-Path -LiteralPath $Binary -PathType Leaf)) {
+    $resolvedSourceBin = $Binary
+}
+else {
+    if (-not (Test-Path -LiteralPath $Binary -PathType Leaf)) {
+        throw "Bridge binary not found at '$Binary'. Build it first with: cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml (or pass -Build)"
+    }
+    $resolvedSourceBin = (Resolve-Path -LiteralPath $Binary).Path
 }
 
 if ([string]::IsNullOrWhiteSpace($Browsers)) {
@@ -265,57 +308,67 @@ if ([string]::IsNullOrWhiteSpace($Browsers)) {
 }
 $targetBrowsers = Resolve-TargetBrowsers -Spec $Browsers
 
-$resolvedSourceBin = (Resolve-Path -Path $Binary).Path
-
 if ($DryRun) {
+    Write-Host "[dry-run] Would run live .NET Process framed ping self-test against $resolvedSourceBin before installing"
     Write-Host "[dry-run] Would create directory: $InstallDir"
     Write-Host "[dry-run] Would install binary: $resolvedSourceBin -> $InstallBin"
     Write-Host "[dry-run] Would write UTF-8 (no BOM) manifest: $ManifestPath"
     foreach ($b in $targetBrowsers) {
         Write-Host "[dry-run] Would set HKCU registry key: $($BrowserRegistryMap[$b]) -> $ManifestPath"
     }
-    Write-Host "[dry-run] Would run live .NET Process framed ping self-test against $InstallBin"
     exit 0
 }
 
-if (-not (Test-Path -Path $InstallDir)) {
+# Pre-install live framed ping self-test BEFORE copying binary, writing manifest, or touching HKCU registry
+Invoke-PingSelfTest -BinPath $resolvedSourceBin
+
+if (-not (Test-Path -LiteralPath $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
 
-if ($resolvedSourceBin -ine $InstallBin) {
-    $tmpBin = Join-Path $InstallDir (".hoverbar-bridge-" + [Guid]::NewGuid().ToString("N") + ".tmp")
-    Copy-Item -Path $resolvedSourceBin -Destination $tmpBin -Force
-    Move-Item -Path $tmpBin -Destination $InstallBin -Force
-}
-Write-Host "Installed binary: $InstallBin"
+$tmpBin = $null
+$tmpManifest = $null
 
-$escapedBin = ConvertTo-JsonStringEscaped -Value $InstallBin
-$manifestJson = @"
-{
-  "name": "$HostName",
-  "description": "Hover Bar Native Messaging Bridge (v$BridgeVersion)",
-  "path": "$escapedBin",
-  "type": "stdio",
-  "allowed_origins": [
-    "chrome-extension://$ExtensionId/"
-  ]
-}
-"@
+try {
+    if ($resolvedSourceBin -ine $InstallBin) {
+        $tmpBin = Join-Path $InstallDir (".hoverbar-bridge-" + [Guid]::NewGuid().ToString("N") + ".tmp")
+        Copy-Item -LiteralPath $resolvedSourceBin -Destination $tmpBin -Force
+        Move-Item -LiteralPath $tmpBin -Destination $InstallBin -Force
+        $tmpBin = $null
+    }
+    Write-Host "Installed binary: $InstallBin"
 
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$tmpManifest = Join-Path $InstallDir (".$HostName-" + [Guid]::NewGuid().ToString("N") + ".tmp")
-[System.IO.File]::WriteAllText($tmpManifest, $manifestJson + "`n", $utf8NoBom)
-Move-Item -Path $tmpManifest -Destination $ManifestPath -Force
-Write-Host "Installed manifest: $ManifestPath"
+    $manifestObj = [ordered]@{
+        name            = $HostName
+        description     = "Hover Bar Native Messaging Bridge (v$BridgeVersion)"
+        path            = $InstallBin
+        type            = "stdio"
+        allowed_origins = @("chrome-extension://$ExtensionId/")
+    }
+    $manifestJson = $manifestObj | ConvertTo-Json -Depth 3
+
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $tmpManifest = Join-Path $InstallDir (".$HostName-" + [Guid]::NewGuid().ToString("N") + ".tmp")
+    [System.IO.File]::WriteAllText($tmpManifest, $manifestJson + "`n", $utf8NoBom)
+    Move-Item -LiteralPath $tmpManifest -Destination $ManifestPath -Force
+    $tmpManifest = $null
+    Write-Host "Installed manifest: $ManifestPath"
+}
+finally {
+    foreach ($tmp in @($tmpBin, $tmpManifest)) {
+        if (-not [string]::IsNullOrEmpty($tmp) -and (Test-Path -LiteralPath $tmp)) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 
 foreach ($b in $targetBrowsers) {
     $regPath = $BrowserRegistryMap[$b]
-    if (-not (Test-Path -Path $regPath)) {
+    if (-not (Test-Path -LiteralPath $regPath)) {
         New-Item -Path $regPath -Force | Out-Null
     }
-    Set-ItemProperty -Path $regPath -Name "(Default)" -Value $ManifestPath
+    Set-ItemProperty -LiteralPath $regPath -Name "(Default)" -Value $ManifestPath
     Write-Host "Registered browser ($b): $regPath"
 }
 
-Invoke-PingSelfTest -BinPath $InstallBin
 Write-Host "Hover Bar bridge installation complete."

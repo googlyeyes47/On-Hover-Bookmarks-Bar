@@ -364,8 +364,13 @@ export class HoverBarWasmEngine {
       const u = new URL(url.trim());
       u.hash = "";
       let path = u.pathname;
-      if (path.length > 1 && path.endsWith("/")) path = path.replace(/\/+$/, "");
-      else if (path === "/" && !u.search) path = "";
+      if (path.length > 1 && path.endsWith("/")) {
+        let end = path.length;
+        while (end > 0 && path.charCodeAt(end - 1) === 0x2f) end--;
+        path = path.slice(0, end);
+      } else if (path === "/" && !u.search) {
+        path = "";
+      }
       return `${u.protocol}//${u.host.toLowerCase()}${path}${u.search}`;
     } catch {
       return url.trim().toLowerCase();

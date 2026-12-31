@@ -266,6 +266,13 @@ export class ExtensionPowerController {
     clearedConflictId?: string;
   }> {
     return await this.withLock(async () => {
+      const granted = await this.deps.adapter.hasManagementPermission();
+      if (!granted) {
+        throw new Error("Optional management permission not granted");
+      }
+      if (rawChord !== null && typeof rawChord !== "string") {
+        throw new Error("Invalid shortcut chord");
+      }
       const target = this.deps.adapter.target;
       const selfId = this.deps.getSelfId();
       if (!isValidExtensionId(id, target)) {
@@ -288,6 +295,11 @@ export class ExtensionPowerController {
         await this.persistPowerState({ ...state, extensionShortcuts: plain });
         this.deps.onStateChanged(await this.deps.adapter.hasManagementPermission());
         return { ok: true, id, chord: null, extensionShortcuts: plain };
+      }
+
+      const info = await this.deps.adapter.getInstalledExtension(id);
+      if (info?.type !== "extension") {
+        throw new Error("Extension not found");
       }
 
       const ownChords = await this.getOwnChords();
@@ -334,9 +346,12 @@ export class ExtensionPowerController {
     extensionProfiles: ExtensionProfile[];
   }> {
     return await this.withLock(async () => {
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        throw new Error("Invalid extension profile payload");
+      }
       const target = this.deps.adapter.target;
       const selfId = this.deps.getSelfId();
-      const name = sanitizeProfileName(input?.name);
+      const name = sanitizeProfileName(input.name);
       if (!name) {
         throw new Error("Profile name cannot be empty");
       }

@@ -52,9 +52,16 @@ type XGetWindowPropertyFn = unsafe extern "C" fn(
 type XFreeFn = unsafe extern "C" fn(*mut c_void) -> c_int;
 type XKeysymToKeycodeFn = unsafe extern "C" fn(*mut c_void, c_ulong) -> u8;
 type XSyncFn = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+type XErrorHandlerFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+type XSetErrorHandlerFn =
+    unsafe extern "C" fn(Option<XErrorHandlerFn>) -> Option<XErrorHandlerFn>;
 type XTestQueryExtensionFn =
     unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int, *mut c_int, *mut c_int) -> c_int;
 type XTestFakeKeyEventFn = unsafe extern "C" fn(*mut c_void, c_uint, c_int, c_ulong) -> c_int;
+
+unsafe extern "C" fn ignore_x11_error(_display: *mut c_void, _event: *mut c_void) -> c_int {
+    0
+}
 
 struct DynLib {
     handle: *mut c_void,
@@ -103,6 +110,7 @@ struct X11Fns {
     xfree: XFreeFn,
     keysym_to_keycode: XKeysymToKeycodeFn,
     sync: XSyncFn,
+    set_error_handler: XSetErrorHandlerFn,
     xtest_query_extension: XTestQueryExtensionFn,
     xtest_fake_key_event: XTestFakeKeyEventFn,
 }
@@ -125,11 +133,12 @@ impl Drop for XMemGuard {
 
 /// RAII session holding an X11 `Display*` and the dynamically loaded `libX11` + `libXtst` handles.
 ///
-/// Field declaration order guarantees `Drop::drop` closes `display` before `_libxtst` and `_libx11`
-/// are unloaded.
+/// Field declaration order guarantees `Drop::drop` closes `display` and restores the previous X11
+/// error handler before `_libxtst` and `_libx11` are unloaded.
 struct X11Session {
     display: *mut c_void,
     fns: X11Fns,
+    prev_error_handler: Option<XErrorHandlerFn>,
     _libxtst: DynLib,
     _libx11: DynLib,
 }
@@ -166,6 +175,9 @@ impl X11Session {
                 sync: libx11
                     .symbol(c"XSync")
                     .ok_or(DispatchError::DisplayUnavailable)?,
+                set_error_handler: libx11
+                    .symbol(c"XSetErrorHandler")
+                    .ok_or(DispatchError::DisplayUnavailable)?,
                 xtest_query_extension: libxtst
                     .symbol(c"XTestQueryExtension")
                     .ok_or(DispatchError::DisplayUnavailable)?,
@@ -182,9 +194,16 @@ impl X11Session {
             return Err(DispatchError::DisplayUnavailable);
         }
 
+        // Install a non-fatal error handler so a concurrent closed-window `BadWindow` race during
+        // `XGetWindowProperty` returns an error status (`Ok(false)`) instead of terminating via Xlib's
+        // default exit-on-error handler. Restored in `Drop`.
+        // SAFETY: `ignore_x11_error` is a valid `extern "C"` XErrorHandler and `libx11` remains loaded.
+        let prev_error_handler = unsafe { (fns.set_error_handler)(Some(ignore_x11_error)) };
+
         let session = Self {
             display,
             fns,
+            prev_error_handler,
             _libxtst: libxtst,
             _libx11: libx11,
         };
@@ -393,6 +412,11 @@ impl Drop for X11Session {
                 (self.fns.close_display)(self.display);
             }
             self.display = ptr::null_mut();
+        }
+        // SAFETY: `_libx11` is still loaded during `Drop::drop`; restore the previous handler
+        // so `ignore_x11_error` is not left installed after this session closes.
+        unsafe {
+            (self.fns.set_error_handler)(self.prev_error_handler);
         }
     }
 }
