@@ -447,6 +447,7 @@ describe("Settings sanitization, security validators & per-site rules", () => {
     // Static CSP check: zero url(...) or data:image/ in Shadow DOM & extension stylesheets
     for (const rel of [
       "src/content/styles.shadow.css",
+      "src/content/theme-effects.shadow.css",
       "src/options/preview.shadow.css",
       "src/options/options.css",
       "src/popup/popup.css",
@@ -456,8 +457,21 @@ describe("Settings sanitization, security validators & per-site rules", () => {
         /\/\*[\s\S]*?\*\//g,
         "",
       );
-      expect(css).not.toMatch(/data:image\//i);
-      expect(css).not.toMatch(/\burl\(/i);
+      expect(css, `${rel} must not contain data:image/`).not.toMatch(/data:image\//i);
+      expect(css, `${rel} must not contain url(`).not.toMatch(/\burl\(/i);
+    }
+
+    // Shadow DOM stylesheets must stay strictly px-only (zero rem/em host font-size leakage)
+    for (const rel of [
+      "src/content/styles.shadow.css",
+      "src/content/theme-effects.shadow.css",
+      "src/options/preview.shadow.css",
+    ]) {
+      const css = readFileSync(resolve(process.cwd(), rel), "utf8").replace(
+        /\/\*[\s\S]*?\*\//g,
+        "",
+      );
+      expect(css, `${rel} must not use rem or em units`).not.toMatch(/\d+(?:\.\d+)?(?:rem|em)\b/i);
     }
   });
 

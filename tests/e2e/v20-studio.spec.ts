@@ -169,9 +169,9 @@ test("v2.0 Test 1: options.html title is Hover Bar — Settings (no Settings Stu
       expect(text).not.toMatch(/settings studio/i);
     }
 
-    // Verify Settings page structural contract hooks
+    // Verify Settings page structural contract hooks (7 left-rail tabs including dedicated Extensions tab)
     await expect(optionsPage.locator('.tab-list[role="tablist"]')).toBeVisible();
-    await expect(optionsPage.locator('.tab-list[role="tablist"] [role="tab"]')).toHaveCount(6);
+    await expect(optionsPage.locator('.tab-list[role="tablist"] [role="tab"]')).toHaveCount(7);
     await expect(optionsPage.locator(".preview-shadow-host")).toBeAttached();
     await expect(optionsPage.locator(".sidebar-search")).toBeVisible();
 
@@ -3246,10 +3246,18 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
         metrics.push(measure(fxBadge, fxLabel, "fx-count"));
       }
 
-      // Segmented controls: Animated | Static | Off and Edge | Floating Pill
-      for (const btn of Array.from(document.querySelectorAll("#hb-pop-style-drawer .seg-btn"))) {
+      // Drawer tabs: Themes | Tune
+      for (const tab of Array.from(document.querySelectorAll("#hb-pop-style-drawer .drawer-tab"))) {
+        const span = tab.querySelector(".drawer-tab-label");
+        if (span) metrics.push(measure(tab, span, "drawer-tab"));
+      }
+
+      // Segmented controls visible in Themes tab: Animated | Static | Off
+      for (const btn of Array.from(
+        document.querySelectorAll("#hb-pop-drawer-panel-themes .seg-btn"),
+      )) {
         const txt = (btn.textContent ?? "").trim();
-        if (["Animated", "Static", "Off", "Edge", "Floating Pill"].includes(txt)) {
+        if (["Animated", "Static", "Off"].includes(txt)) {
           const span = btn.querySelector(".pop-btn-label");
           if (span) metrics.push(measure(btn, span, "seg-btn"));
         }
@@ -3271,6 +3279,47 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
       return { metrics, quickThemeMetrics, quickThemeLabels };
     });
 
+    // Switch to Tune tab so Edge | Floating Pill are visible when measured optically
+    await popupPage.locator("#hb-pop-drawer-tab-tune").click();
+    await expect(popupPage.locator("#hb-pop-drawer-panel-tune")).toBeVisible();
+    const tuneSegMetrics = await popupPage.evaluate(() => {
+      const out: Array<{
+        label: string;
+        textBoxTrim: string;
+        textBoxEdge: string;
+        deltaPx: number;
+        truncated: boolean;
+      }> = [];
+      for (const btn of Array.from(
+        document.querySelectorAll("#hb-pop-drawer-panel-tune .seg-btn"),
+      )) {
+        const txt = (btn.textContent ?? "").trim();
+        if (["Edge", "Floating Pill"].includes(txt)) {
+          const span = btn.querySelector(".pop-btn-label");
+          if (span) {
+            const cRect = btn.getBoundingClientRect();
+            const lRect = span.getBoundingClientRect();
+            const cs = window.getComputedStyle(span) as CSSStyleDeclaration & {
+              textBoxTrim?: string;
+              textBoxEdge?: string;
+            };
+            const deltaPx = Math.abs(
+              (lRect.top + lRect.bottom) / 2 - (cRect.top + cRect.bottom) / 2,
+            );
+            out.push({
+              label: `seg-btn:${txt}`,
+              textBoxTrim: cs.textBoxTrim ?? cs.getPropertyValue("text-box-trim").trim(),
+              textBoxEdge: cs.textBoxEdge ?? cs.getPropertyValue("text-box-edge").trim(),
+              deltaPx: Math.round(deltaPx * 1000) / 1000,
+              truncated: span.scrollWidth > span.clientWidth || btn.scrollWidth > btn.clientWidth,
+            });
+          }
+        }
+      }
+      return out;
+    });
+    const allPopupMetrics = [...popupAudit.metrics, ...tuneSegMetrics];
+
     expect(popupAudit.quickThemeLabels).toEqual([
       "Titanium",
       "Space Black",
@@ -3291,7 +3340,7 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
     ]);
 
     // Verify every required popup label was actually measured
-    const measuredPopupLabels = popupAudit.metrics.map((m) => m.label);
+    const measuredPopupLabels = allPopupMetrics.map((m) => m.label);
     for (const required of [
       "mode-tab:Bookmarks",
       "mode-tab:Extensions",
@@ -3299,8 +3348,10 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
       "header-btn:Try",
       "header-btn:Settings",
       "wasm-badge:Rust WASM",
-      "auto-btn:Auto",
+      "auto-btn:Match OS",
       "fx-count:2/5",
+      "drawer-tab:Themes",
+      "drawer-tab:Tune",
       "seg-btn:Animated",
       "seg-btn:Static",
       "seg-btn:Off",
@@ -3310,7 +3361,7 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
       expect(measuredPopupLabels, `Popup measured ${required}`).toContain(required);
     }
 
-    for (const item of [...popupAudit.metrics, ...popupAudit.quickThemeMetrics]) {
+    for (const item of [...allPopupMetrics, ...popupAudit.quickThemeMetrics]) {
       expect(item.textBoxTrim, `Popup ${item.label} text-box-trim`).toBe("trim-both");
       expect(item.textBoxEdge, `Popup ${item.label} text-box-edge`).toBe("cap alphabetic");
       expect(
@@ -3414,7 +3465,7 @@ test("v2.0 Test 11: Optical Text-Alignment Regression Guard (<= 1.0px), Zero-Tru
       return { navTabs, catChips, segOptions, juryBadges };
     });
 
-    expect(optionsMetrics.navTabs).toHaveLength(6);
+    expect(optionsMetrics.navTabs).toHaveLength(7);
     expect(optionsMetrics.catChips).toHaveLength(14);
     expect(optionsMetrics.segOptions.length).toBeGreaterThanOrEqual(6);
     expect(optionsMetrics.juryBadges).toHaveLength(10);

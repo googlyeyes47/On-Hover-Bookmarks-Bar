@@ -38,6 +38,7 @@ import {
   renderMetalSwatchToCanvas,
   TOP_5_JURY_METAL_IDS,
 } from "../../src/shared/metal-renderer";
+import { STUDIO_THEME_OPTIONS } from "../../src/shared/studio-themes";
 import {
   clearSurfaceCanvas,
   getSurfaceFinishDescriptorForPreset,
@@ -3312,27 +3313,96 @@ describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/E
     }
   });
 
-  it("enforces zero line-height: 1; and optical cap-alphabetic text-box-trim rules across all 5 extension & Shadow DOM stylesheets", () => {
-    const cssFiles = [
+  it("enforces zero line-height: 1;, zero url()/data:image/, zero Shadow DOM rem/em, and optical cap-alphabetic text-box-trim rules across all 6 extension & Shadow DOM stylesheets", () => {
+    const allCssFiles = [
+      "src/popup/popup.css",
+      "src/options/options.css",
+      "src/welcome/welcome.css",
+      "src/content/styles.shadow.css",
+      "src/content/theme-effects.shadow.css",
+      "src/options/preview.shadow.css",
+    ] as const;
+
+    const textBearingCssFiles = new Set<string>([
       "src/popup/popup.css",
       "src/options/options.css",
       "src/welcome/welcome.css",
       "src/content/styles.shadow.css",
       "src/options/preview.shadow.css",
-    ] as const;
+    ]);
 
-    for (const relPath of cssFiles) {
+    const shadowCssFiles = new Set<string>([
+      "src/content/styles.shadow.css",
+      "src/content/theme-effects.shadow.css",
+      "src/options/preview.shadow.css",
+    ]);
+
+    for (const relPath of allCssFiles) {
       const raw = readFileSync(resolve(process.cwd(), relPath), "utf8");
       const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "");
       expect(stripped, `${relPath} must contain zero line-height: 1;`).not.toMatch(
         /\bline-height\s*:\s*1(?:\.0+)?\s*(?:;|})/i,
       );
-      expect(stripped, `${relPath} must apply text-box-trim: trim-both`).toMatch(
-        /\btext-box-trim\s*:\s*trim-both\s*;/,
+      expect(stripped, `${relPath} must contain zero url(`).not.toMatch(/\burl\(/i);
+      expect(stripped, `${relPath} must contain zero data:image/`).not.toMatch(/data:image\//i);
+      if (shadowCssFiles.has(relPath)) {
+        expect(stripped, `${relPath} must stay strictly px-only (zero rem/em)`).not.toMatch(
+          /\d+(?:\.\d+)?(?:rem|em)\b/i,
+        );
+      }
+      if (textBearingCssFiles.has(relPath)) {
+        expect(stripped, `${relPath} must apply text-box-trim: trim-both`).toMatch(
+          /\btext-box-trim\s*:\s*trim-both\s*;/,
+        );
+        expect(stripped, `${relPath} must apply text-box-edge: cap alphabetic`).toMatch(
+          /\btext-box-edge\s*:\s*cap\s+alphabetic\s*;/,
+        );
+      }
+    }
+  });
+
+  it("enforces strict CSP / Trusted Types hygiene across newly modularized TS files and validates STUDIO_THEME_OPTIONS integrity", () => {
+    const modularFiles = [
+      "src/shared/icons.ts",
+      "src/shared/studio-themes.ts",
+      "src/options/live-preview.ts",
+      "src/options/theme-gallery.ts",
+      "src/options/extensions-studio.ts",
+      "src/popup/style-drawer.ts",
+    ] as const;
+
+    for (const relPath of modularFiles) {
+      const source = readFileSync(resolve(process.cwd(), relPath), "utf8");
+      expect(source, `${relPath} must not use innerHTML`).not.toMatch(/\binnerHTML\b/);
+      expect(source, `${relPath} must not use outerHTML`).not.toMatch(/\bouterHTML\b/);
+      expect(source, `${relPath} must not use insertAdjacentHTML`).not.toMatch(
+        /\binsertAdjacentHTML\b/,
       );
-      expect(stripped, `${relPath} must apply text-box-edge: cap alphabetic`).toMatch(
-        /\btext-box-edge\s*:\s*cap\s+alphabetic\s*;/,
+      expect(source, `${relPath} must not use setAttribute("style", ...)`).not.toMatch(
+        /\bsetAttribute\s*\(\s*["']style["']/,
       );
+    }
+
+    // STUDIO_THEME_OPTIONS integrity: exactly 6 themes, unique IDs matching StudioThemeMode, valid hex palettes
+    expect(STUDIO_THEME_OPTIONS).toHaveLength(6);
+    const ids = STUDIO_THEME_OPTIONS.map((opt) => opt.id);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids).toEqual([
+      "warm-obsidian",
+      "warm-paper",
+      "architectural-dark",
+      "architectural-light",
+      "browser",
+      "auto",
+    ]);
+    for (const opt of STUDIO_THEME_OPTIONS) {
+      expect(opt.label.trim().length, `${opt.id} label non-empty`).toBeGreaterThan(0);
+      expect(opt.tagline.trim().length, `${opt.id} tagline non-empty`).toBeGreaterThan(0);
+      expect(opt.title.trim().length, `${opt.id} title non-empty`).toBeGreaterThan(0);
+      for (const field of ["bg", "rail", "surface", "border", "muted", "accent"] as const) {
+        expect(opt[field], `${opt.id}.${field} valid hex`).toMatch(/^#[0-9a-f]{6}$/i);
+      }
+      expect(sanitizeSettings({ studioTheme: opt.id }).studioTheme).toBe(opt.id);
     }
   });
 });
