@@ -5335,6 +5335,68 @@ input.switch:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.range-wrap-stepper {
+  gap: 8px;
+  min-width: 280px;
+}
+
+.range-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.range-stepper .range-val {
+  min-width: 112px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.range-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--card-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: normal;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.range-step-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.range-step-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.range-step-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.range-step-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
 /* ============================================================================
    v1.8 Chrome Bookmarks Bar 2-Way Live Sync Banner
    ============================================================================ */

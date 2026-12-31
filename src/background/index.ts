@@ -972,7 +972,16 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // Keyboard shortcuts (Alt+B toggle bar OR openPopup fallback on restricted pages; Alt+Shift+P pin)
+const COMMAND_REPEAT_SUPPRESS_MS = 550;
+const lastCommandEventAt = new Map<string, number>();
+
 chrome.commands.onCommand.addListener(async (command) => {
+  const now = Date.now();
+  const prevAt = lastCommandEventAt.get(command) ?? 0;
+  lastCommandEventAt.set(command, now);
+  if (now - prevAt < COMMAND_REPEAT_SUPPRESS_MS) {
+    return;
+  }
   try {
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!activeTab?.id) {

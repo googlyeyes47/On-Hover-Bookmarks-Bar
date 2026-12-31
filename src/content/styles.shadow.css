@@ -307,162 +307,100 @@
    ========================================================================== */
 .hb-root[data-texture="brushed-metal"] {
   --hb-surface-texture:
-    /* (a) Vertical cylindrical satin chamfer curvature (clean bottom edge, zero dark rim) */
+    /* (a) Sleek vertical satin chamfer curvature (clean bottom edge, zero dark rim) */
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.56) 0%,
-      rgba(255, 255, 255, 0.24) 11%,
-      rgba(255, 255, 255, 0.04) 38%,
-      rgba(30, 41, 59, 0.06) 56%,
-      rgba(30, 41, 59, 0.11) 90%,
-      rgba(255, 255, 255, 0.16) 100%
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 255, 255, 0.14) 14%,
+      rgba(255, 255, 255, 0.02) 44%,
+      rgba(30, 41, 59, 0.03) 68%,
+      rgba(30, 41, 59, 0.06) 92%,
+      rgba(255, 255, 255, 0.1) 100%
     ),
-    /* (b) Bold multi-peak horizontal anisotropic studio sheen reflection bands */
-    linear-gradient(
-      90deg,
-      rgba(30, 41, 59, 0.07) 0%,
-      rgba(255, 255, 255, 0.44) 16%,
-      rgba(255, 255, 255, 0.14) 27%,
-      rgba(30, 41, 59, 0.13) 44%,
-      rgba(255, 255, 255, 0.06) 58%,
-      rgba(255, 255, 255, 0.48) 74%,
-      rgba(255, 255, 255, 0.12) 86%,
-      rgba(30, 41, 59, 0.08) 100%
-    ),
-    /* (c) Subtle asymmetric horizontal specular micro-breakup */
+    /* (b) Broad, whisper-smooth horizontal satin studio-light rolloff */
     linear-gradient(
       90deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.16) 9%,
-      rgba(30, 41, 59, 0.06) 22%,
-      rgba(255, 255, 255, 0.2) 35%,
-      rgba(30, 41, 59, 0.05) 51%,
-      rgba(255, 255, 255, 0.18) 65%,
-      rgba(30, 41, 59, 0.07) 82%,
-      rgba(255, 255, 255, 0.14) 93%,
-      transparent 100%
+      rgba(30, 41, 59, 0.03) 0%,
+      rgba(255, 255, 255, 0.16) 24%,
+      rgba(255, 255, 255, 0.04) 48%,
+      rgba(255, 255, 255, 0.14) 76%,
+      rgba(30, 41, 59, 0.035) 100%
     ),
-    /* (d) Multi-frequency prime-period horizontal linear hairline brush grooves (2px, 5px, 11px, 19px) */
-    repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.22) 0px,
-      rgba(255, 255, 255, 0.22) 1px,
-      rgba(30, 41, 59, 0.07) 1px,
-      rgba(30, 41, 59, 0.07) 2px
-    ),
-    repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.3) 0px,
-      rgba(255, 255, 255, 0.3) 1px,
-      transparent 1px,
-      transparent 3px,
-      rgba(30, 41, 59, 0.11) 3px,
-      rgba(30, 41, 59, 0.11) 4px,
-      transparent 4px,
-      transparent 5px
-    ),
-    repeating-linear-gradient(
-      180deg,
-      rgba(30, 41, 59, 0.09) 0px,
-      rgba(30, 41, 59, 0.09) 1px,
-      transparent 1px,
-      transparent 6px,
-      rgba(255, 255, 255, 0.24) 6px,
-      rgba(255, 255, 255, 0.24) 7px,
-      transparent 7px,
-      transparent 11px
-    ),
-    repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.2) 0px,
-      rgba(255, 255, 255, 0.2) 1px,
-      transparent 1px,
-      transparent 9px,
-      rgba(30, 41, 59, 0.1) 9px,
-      rgba(30, 41, 59, 0.1) 10px,
-      transparent 10px,
-      transparent 19px
+    /* (c) Soft diagonal satin ambient glaze (zero harsh scanline stripes) */
+    linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.12) 0%,
+      transparent 52%,
+      rgba(30, 41, 59, 0.03) 100%
     );
+  /* Calm, museum-grade anodized satin architectural menu surface (decoupled from bar texture) */
+  --hb-menu-texture:
+    /* (a) Subtle top-lip specular bevel */
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.04) 10%,
+      transparent 28%
+    ),
+    /* (b) Soft, broad diagonal satin ambient studio falloff */
+    linear-gradient(
+      160deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.04) 38%,
+      transparent 62%,
+      rgba(15, 23, 42, 0.035) 100%
+    ),
+    /* (c) Whisper-quiet bottom grounding depth */
+    linear-gradient(180deg, transparent 72%, rgba(0, 0, 0, 0.04) 100%);
 }
 
 .hb-root[data-theme="dark"][data-texture="brushed-metal"] {
   --hb-surface-texture:
-    /* (a) Vertical cylindrical dark-titanium chamfer curvature (clean bottom edge) */
+    /* (a) Sleek vertical dark-titanium satin chamfer curvature (clean bottom edge) */
     linear-gradient(
       180deg,
-      rgba(226, 236, 248, 0.18) 0%,
-      rgba(226, 236, 248, 0.07) 12%,
-      rgba(255, 255, 255, 0.01) 40%,
-      rgba(0, 0, 0, 0.14) 58%,
-      rgba(0, 0, 0, 0.22) 90%,
-      rgba(180, 198, 220, 0.05) 100%
+      rgba(228, 238, 252, 0.12) 0%,
+      rgba(228, 238, 252, 0.04) 14%,
+      rgba(255, 255, 255, 0.008) 44%,
+      rgba(0, 0, 0, 0.08) 68%,
+      rgba(0, 0, 0, 0.14) 92%,
+      rgba(196, 212, 232, 0.04) 100%
     ),
-    /* (b) Bold multi-peak horizontal anisotropic gunmetal sheen reflection bands */
-    linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.18) 0%,
-      rgba(218, 230, 245, 0.15) 16%,
-      rgba(218, 230, 245, 0.045) 28%,
-      rgba(0, 0, 0, 0.28) 44%,
-      rgba(218, 230, 245, 0.03) 58%,
-      rgba(224, 236, 250, 0.17) 74%,
-      rgba(218, 230, 245, 0.04) 86%,
-      rgba(0, 0, 0, 0.2) 100%
-    ),
-    /* (c) Subtle asymmetric horizontal specular micro-breakup */
+    /* (b) Broad, whisper-smooth horizontal anodized gunmetal studio-light rolloff */
     linear-gradient(
       90deg,
-      transparent 0%,
-      rgba(218, 230, 245, 0.07) 8%,
-      rgba(0, 0, 0, 0.12) 23%,
-      rgba(218, 230, 245, 0.085) 36%,
-      rgba(0, 0, 0, 0.1) 52%,
-      rgba(218, 230, 245, 0.075) 66%,
-      rgba(0, 0, 0, 0.13) 83%,
-      rgba(218, 230, 245, 0.06) 94%,
-      transparent 100%
+      rgba(0, 0, 0, 0.08) 0%,
+      rgba(224, 236, 250, 0.085) 24%,
+      rgba(224, 236, 250, 0.02) 48%,
+      rgba(224, 236, 250, 0.075) 76%,
+      rgba(0, 0, 0, 0.09) 100%
     ),
-    /* (d) Multi-frequency prime-period horizontal linear milled brush grooves (2px, 5px, 11px, 19px) */
-    repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.085) 0px,
-      rgba(255, 255, 255, 0.085) 1px,
-      rgba(0, 0, 0, 0.22) 1px,
-      rgba(0, 0, 0, 0.22) 2px
-    ),
-    repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.13) 0px,
-      rgba(255, 255, 255, 0.13) 1px,
-      transparent 1px,
-      transparent 3px,
-      rgba(0, 0, 0, 0.34) 3px,
-      rgba(0, 0, 0, 0.34) 4px,
-      transparent 4px,
-      transparent 5px
-    ),
-    repeating-linear-gradient(
-      180deg,
-      rgba(0, 0, 0, 0.28) 0px,
-      rgba(0, 0, 0, 0.28) 1px,
-      transparent 1px,
-      transparent 6px,
-      rgba(255, 255, 255, 0.11) 6px,
-      rgba(255, 255, 255, 0.11) 7px,
-      transparent 7px,
-      transparent 11px
-    ),
-    repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.095) 0px,
-      rgba(255, 255, 255, 0.095) 1px,
-      transparent 1px,
-      transparent 9px,
-      rgba(0, 0, 0, 0.3) 9px,
-      rgba(0, 0, 0, 0.3) 10px,
-      transparent 10px,
-      transparent 19px
+    /* (c) Soft diagonal satin ambient glaze (zero harsh scanline stripes) */
+    linear-gradient(
+      165deg,
+      rgba(228, 238, 252, 0.055) 0%,
+      transparent 52%,
+      rgba(0, 0, 0, 0.08) 100%
     );
+  /* Calm, museum-grade anodized satin architectural menu surface (decoupled from bar texture) */
+  --hb-menu-texture:
+    /* (a) Subtle top-lip specular bevel */
+    linear-gradient(
+      180deg,
+      rgba(232, 240, 252, 0.09) 0%,
+      rgba(232, 240, 252, 0.02) 10%,
+      transparent 28%
+    ),
+    /* (b) Soft, broad diagonal satin ambient studio falloff */
+    linear-gradient(
+      160deg,
+      rgba(232, 240, 252, 0.065) 0%,
+      rgba(232, 240, 252, 0.018) 38%,
+      transparent 62%,
+      rgba(0, 0, 0, 0.1) 100%
+    ),
+    /* (c) Whisper-quiet bottom grounding depth */
+    linear-gradient(180deg, transparent 68%, rgba(0, 0, 0, 0.16) 100%);
 }
 
 .hb-root[data-texture="anodized"] {

@@ -2,6 +2,8 @@ import {
   BROWSER_THEME_PRESET_MAP,
   getThemeFamilyId,
   isLegacyThemePresetId,
+  matchesSizePreset,
+  SIZE_PRESETS,
   sanitizeAccentHex,
 } from "../shared/defaults";
 import { ACCENT_PRESET_OPTIONS, clearNode, el } from "../shared/dom";
@@ -44,7 +46,19 @@ export interface StyleDrawerController {
 interface SegmentedOption<V extends string> {
   value: V;
   label: string;
+  title?: string;
   dataset?: Record<string, string>;
+}
+
+type SizePresetId = "compact" | "standard" | "comfortable" | "large";
+
+function resolveActiveSizePresetId(settings: Settings): SizePresetId | null {
+  for (const preset of SIZE_PRESETS) {
+    if (matchesSizePreset(settings, preset)) {
+      return preset.id as SizePresetId;
+    }
+  }
+  return null;
 }
 
 interface QuickThemeEntry {
@@ -150,6 +164,7 @@ function buildSegmentedRow<V extends string>(
       {
         className: "seg-btn",
         type: "button",
+        title: opt.title,
         attrs: { "aria-pressed": String(initialValue !== null && opt.value === initialValue) },
         dataset: opt.dataset,
         on: {
@@ -781,6 +796,25 @@ export function createStyleDrawer(options: StyleDrawerOptions): StyleDrawerContr
   );
   drawerSyncFns.push((s) => folderStyleRow.sync(s.folderIconStyle));
 
+  const sizeRow = buildSegmentedRow<SizePresetId>(
+    "Size",
+    SIZE_PRESETS.map((preset) => ({
+      value: preset.id as SizePresetId,
+      label: preset.name,
+      title: `${preset.name} (${preset.tagline})`,
+      dataset: { popSize: preset.id },
+    })),
+    resolveActiveSizePresetId(currentSettings),
+    (value) => {
+      const preset = SIZE_PRESETS.find((p) => p.id === value);
+      if (preset) {
+        void options.onPatchSettings(preset.patch);
+      }
+    },
+    { rowKey: "size", ariaLabel: "Bar Size" },
+  );
+  drawerSyncFns.push((s) => sizeRow.sync(resolveActiveSizePresetId(s)));
+
   const savedLooksSection = el("div", {
     id: "hb-pop-saved-looks",
     className: "drawer-looks",
@@ -901,6 +935,7 @@ export function createStyleDrawer(options: StyleDrawerOptions): StyleDrawerContr
     shadowRow.row,
     depthRow.row,
     folderStyleRow.row,
+    sizeRow.row,
     savedLooksSection,
   );
   tunePanel.hidden = true;

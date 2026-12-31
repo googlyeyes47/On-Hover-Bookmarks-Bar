@@ -80,9 +80,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Reveal & Pinning
   triggerMode: "smart-dwell",
   showMicroHandle: false,
-  dwellMs: 180,
+  dwellMs: 0,
   closeDelayMs: 280,
-  triggerZonePx: 4,
+  triggerZonePx: 14,
   modifierKey: "alt",
   doubleClickPin: true,
   pinScope: "tab",
@@ -1623,9 +1623,9 @@ export function sanitizeSettings(raw: unknown): Settings {
       typeof input.showMicroHandle === "boolean"
         ? input.showMicroHandle
         : DEFAULT_SETTINGS.showMicroHandle,
-    dwellMs: clampInt(input.dwellMs, 0, 1000, DEFAULT_SETTINGS.dwellMs),
+    dwellMs: Math.round(clampInt(input.dwellMs, 0, 2000, DEFAULT_SETTINGS.dwellMs) / 10) * 10,
     closeDelayMs: clampInt(input.closeDelayMs, 80, 1500, DEFAULT_SETTINGS.closeDelayMs),
-    triggerZonePx: clampInt(input.triggerZonePx, 2, 16, DEFAULT_SETTINGS.triggerZonePx),
+    triggerZonePx: clampInt(input.triggerZonePx, 4, 32, DEFAULT_SETTINGS.triggerZonePx),
     modifierKey:
       typeof input.modifierKey === "string" && MODIFIER_KEYS.has(input.modifierKey as ModifierKey)
         ? (input.modifierKey as ModifierKey)
@@ -1719,11 +1719,11 @@ export function sanitizeSettings(raw: unknown): Settings {
       OVERFLOW_MODES.has(input.overflowMode as OverflowMode)
         ? (input.overflowMode as OverflowMode)
         : DEFAULT_SETTINGS.overflowMode,
-    barHeightPx: clampInt(input.barHeightPx, 24, 56, DEFAULT_SETTINGS.barHeightPx),
+    barHeightPx: clampInt(input.barHeightPx, 24, 64, DEFAULT_SETTINGS.barHeightPx),
     barMaxWidthPct: clampInt(input.barMaxWidthPct, 50, 100, DEFAULT_SETTINGS.barMaxWidthPct),
     barPaddingXPx: clampInt(input.barPaddingXPx, 4, 24, DEFAULT_SETTINGS.barPaddingXPx),
     fontSizePx: clampInt(input.fontSizePx, 10, 18, DEFAULT_SETTINGS.fontSizePx),
-    iconSizePx: clampInt(input.iconSizePx, 12, 24, DEFAULT_SETTINGS.iconSizePx),
+    iconSizePx: clampInt(input.iconSizePx, 12, 32, DEFAULT_SETTINGS.iconSizePx),
     itemPaddingXPx: clampInt(input.itemPaddingXPx, 2, 18, DEFAULT_SETTINGS.itemPaddingXPx),
     itemMaxWidthPx: clampInt(input.itemMaxWidthPx, 80, 320, DEFAULT_SETTINGS.itemMaxWidthPx),
     itemGapPx: clampInt(input.itemGapPx, 0, 20, DEFAULT_SETTINGS.itemGapPx),
