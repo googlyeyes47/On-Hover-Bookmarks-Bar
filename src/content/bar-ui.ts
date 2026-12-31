@@ -60,7 +60,7 @@ import type {
   TriggerExtensionShortcutResult,
   UndoExtensionProfileResult,
 } from "../shared/types";
-import HOVER_BAR_CSS from "./styles.shadow.css";
+import { HOVER_BAR_CSS } from "./shadow-styles";
 
 const HOST_TAG = "hoverbar-root";
 

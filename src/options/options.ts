@@ -1,4 +1,4 @@
-import HOVER_BAR_CSS from "../content/styles.shadow.css";
+import { HOVER_BAR_CSS } from "../content/shadow-styles";
 import {
   BROWSER_THEME_PRESET_MAP,
   BROWSER_THEME_PRESETS,

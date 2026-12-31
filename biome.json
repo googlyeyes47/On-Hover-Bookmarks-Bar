@@ -17,7 +17,11 @@
   },
   "overrides": [
     {
-      "includes": ["src/content/styles.shadow.css", "src/options/preview.shadow.css"],
+      "includes": [
+        "src/content/styles.shadow.css",
+        "src/content/theme-effects.shadow.css",
+        "src/options/preview.shadow.css"
+      ],
       "linter": {
         "rules": {
           "complexity": {
