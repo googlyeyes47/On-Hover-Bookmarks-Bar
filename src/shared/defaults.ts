@@ -913,6 +913,21 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
     pbrFinishId: "aerospace-carbon",
     juryScore: 95,
   },
+  {
+    id: "carbon-cubed",
+    name: "Carbon Cubed",
+    tagline: "High-resolution 3K 2×2 diagonal twill carbon weave under smoked clear coat",
+    category: "classic",
+    barHex: "#12151b",
+    menuHex: "#191e26",
+    surfaceTexture: "carbon",
+    suggestedAccent: "blue",
+    isDark: true,
+    familyId: "carbon-cubed",
+    editionName: "Autoclave 3K 2×2 Twill Carbon",
+    pbrFinishId: "carbon-cubed",
+    juryScore: 96,
+  },
 ];
 
 const LEGACY_ORIGINAL_TAGLINES: Readonly<Record<LegacyBaseThemeId, string>> = {

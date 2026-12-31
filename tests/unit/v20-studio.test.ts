@@ -85,7 +85,7 @@ import { HoverBarWasmEngine, type IndexableBookmark } from "../../src/shared/was
 const ALLOWED_SVG_TAGS = new Set(["path", "circle", "rect", "line", "polyline", "polygon"]);
 
 describe("v2.0 Chrome manifest hygiene", () => {
-  it("enforces version 2.0.0, concise description <= 132 chars, minimal permissions, and zero web_accessible_resources", () => {
+  it("enforces version 2.0.1, concise description <= 132 chars, minimal permissions, and zero web_accessible_resources", () => {
     const manifest = JSON.parse(
       readFileSync(resolve(process.cwd(), "manifests/chrome.json"), "utf8"),
     ) as {
@@ -98,7 +98,7 @@ describe("v2.0 Chrome manifest hygiene", () => {
     };
 
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("2.0.0");
+    expect(manifest.version).toBe("2.0.1");
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.description.length).toBeLessThanOrEqual(132);
     expect(manifest.permissions).toEqual([
@@ -857,10 +857,10 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     );
   });
 
-  it("contains all 33 perfected primary themes (15 non-machined metals + 18 single-winner PBR surfaces) and 17 toggleable legacy themes (50 total)", () => {
-    expect(PRIMARY_THEME_PRESETS).toHaveLength(33);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
-    expect(BROWSER_THEME_PRESET_MAP.size).toBe(50);
+  it("contains all 34 perfected primary themes (15 non-machined metals + 19 single-winner PBR surfaces) and 17 toggleable legacy themes (51 total)", () => {
+    expect(PRIMARY_THEME_PRESETS).toHaveLength(34);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(51);
+    expect(BROWSER_THEME_PRESET_MAP.size).toBe(51);
 
     const byCategory = (cat: ThemePresetCategory) =>
       PRIMARY_THEME_PRESETS.filter((preset) => preset.category === cat);
@@ -900,8 +900,9 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     expect(weather).toHaveLength(2);
     expect(weather.map((p) => p.id)).toEqual(["rainy-day", "sunny-day"]);
 
-    expect(classic).toHaveLength(10);
+    expect(classic).toHaveLength(11);
     expect(classic.map((p) => p.id)).toContain("aerospace-carbon");
+    expect(classic.map((p) => p.id)).toContain("carbon-cubed");
 
     expect(
       metals.length +
@@ -910,7 +911,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
         daylight.length +
         weather.length +
         classic.length,
-    ).toBe(33);
+    ).toBe(34);
 
     // Total primary presets backed by the non-machined luxury metal engine = 15 (11 in "metals" + 4 across dark/daylight/classic)
     const metalBackedPresets = PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId));
@@ -929,10 +930,10 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       "daylight-brushed-metal",
     ]);
 
-    // Total primary presets backed by non-metal PBR surfaces = 18 (17 original winners + standalone aerospace-carbon)
+    // Total primary presets backed by non-metal PBR surfaces = 19 (17 original winners + standalone aerospace-carbon & carbon-cubed)
     const primaryPbrPresets = PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.pbrFinishId));
-    expect(primaryPbrPresets).toHaveLength(18);
-    expect(PBR_EDITION_PRESETS).toHaveLength(18);
+    expect(primaryPbrPresets).toHaveLength(19);
+    expect(PBR_EDITION_PRESETS).toHaveLength(19);
     expect(PBR_EDITION_PRESETS.map((p) => p.id)).toEqual(primaryPbrPresets.map((p) => p.id));
     for (const preset of PBR_EDITION_PRESETS) {
       expect(preset.metalFinishId, `${preset.id} must not have metalFinishId`).toBeUndefined();
@@ -947,7 +948,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(getThemeFamilyId(preset.id), `getThemeFamilyId(${preset.id})`).toBe(preset.id);
     }
 
-    // All 17 Legacy pure-CSS themes (aerospace-carbon is standalone PBR only)
+    // All 17 Legacy pure-CSS themes (aerospace-carbon & carbon-cubed are standalone PBR only)
     expect(LEGACY_THEME_PRESETS).toHaveLength(17);
     expect(LEGACY_THEME_BY_FAMILY.size).toBe(17);
     for (const legacy of LEGACY_THEME_PRESETS) {
@@ -966,6 +967,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       "winter-frost",
       "aerospace-carbon",
       "legacy-aerospace-carbon",
+      "carbon-cubed",
+      "legacy-carbon-cubed",
       "winter-frost-e2",
       "botanical-porcelain-e3",
       "natural-titanium",
@@ -978,8 +981,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(isLegacyThemePresetId(nonLegacy), `isLegacyThemePresetId(${nonLegacy})`).toBe(false);
     }
 
-    // Total 33 primary + 17 legacy = 50 unique presets
-    expect(new Set(BROWSER_THEME_PRESETS.map((p) => p.id)).size).toBe(50);
+    // Total 34 primary + 17 legacy = 51 unique presets
+    expect(new Set(BROWSER_THEME_PRESETS.map((p) => p.id)).size).toBe(51);
 
     // Every preset must be retrievable by ID and have valid hex colors, texture, and sanitizer support
     for (const preset of BROWSER_THEME_PRESETS) {
@@ -996,8 +999,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     }
   });
 
-  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 50 themes", () => {
-    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
+  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 51 themes", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(51);
 
     for (const preset of BROWSER_THEME_PRESETS) {
       const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
@@ -1199,13 +1202,13 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
     };
   }
 
-  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 33 primary families (165 globally unique valid IDs) and inherits cleanly across all 50 presets", () => {
+  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 34 primary families (170 globally unique valid IDs) and inherits cleanly across all 51 presets", () => {
     expect(MAX_EFFECTS_PER_THEME).toBe(5);
-    expect(PRIMARY_THEME_PRESETS).toHaveLength(33);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
+    expect(PRIMARY_THEME_PRESETS).toHaveLength(34);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(51);
 
     const catalogKeys = Object.keys(THEME_EFFECTS_BY_PRESET);
-    expect(catalogKeys).toHaveLength(33);
+    expect(catalogKeys).toHaveLength(34);
 
     const globalIds = new Set<string>();
     const hex6Re = /^#[0-9a-f]{6}$/;
@@ -1243,10 +1246,10 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
       expect(perThemeIds.size).toBe(5);
     }
 
-    expect(globalIds.size).toBe(165);
-    expect(ALL_THEME_EFFECT_MAP.size).toBe(165);
+    expect(globalIds.size).toBe(170);
+    expect(ALL_THEME_EFFECT_MAP.size).toBe(170);
 
-    // ALL 50 presets (33 primary + 17 legacy-* variants) resolve 5 valid family effects
+    // ALL 51 presets (34 primary + 17 legacy-* variants) resolve 5 valid family effects
     for (const preset of BROWSER_THEME_PRESETS) {
       const familyId = resolvePrimaryThemePresetId(preset.id);
       expect(getThemeFamilyId(preset.id), `getThemeFamilyId(${preset.id})`).toBe(familyId);
@@ -2423,10 +2426,11 @@ describe("v2.0 Unified PBR Surface Renderer (18 Perfected Non-Metal PBR Surfaces
     }
   });
 
-  it("validates PBR_SURFACE_FINISH_IDS (18), isPbrSurfaceFinishId(), isAnyProceduralSurfaceId(), and getSurfaceFinishDescriptorForPreset()", () => {
-    expect(PBR_SURFACE_FINISH_IDS).toHaveLength(18);
-    expect(new Set(PBR_SURFACE_FINISH_IDS).size).toBe(18);
+  it("validates PBR_SURFACE_FINISH_IDS (19), isPbrSurfaceFinishId(), isAnyProceduralSurfaceId(), and getSurfaceFinishDescriptorForPreset()", () => {
+    expect(PBR_SURFACE_FINISH_IDS).toHaveLength(19);
+    expect(new Set(PBR_SURFACE_FINISH_IDS).size).toBe(19);
     expect(PBR_SURFACE_FINISH_IDS).toContain("aerospace-carbon");
+    expect(PBR_SURFACE_FINISH_IDS).toContain("carbon-cubed");
 
     for (const id of PBR_SURFACE_FINISH_IDS) {
       expect(isPbrSurfaceFinishId(id), `isPbrSurfaceFinishId(${id})`).toBe(true);
@@ -2983,6 +2987,7 @@ describe("v2.0 Unified PBR Surface Renderer (18 Perfected Non-Metal PBR Surfaces
       expect(BROWSER_THEME_PRESET_MAP.has(`legacy-${key}`)).toBe(true);
     }
     expect(LEGACY_THEME_BY_FAMILY.has("aerospace-carbon" as LegacyBaseThemeId)).toBe(false);
+    expect(LEGACY_THEME_BY_FAMILY.has("carbon-cubed" as LegacyBaseThemeId)).toBe(false);
 
     // Serialized DEFAULT_SETTINGS remains comfortably under 2400 chars
     const serialized = JSON.stringify(DEFAULT_SETTINGS);

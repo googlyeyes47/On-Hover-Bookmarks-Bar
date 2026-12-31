@@ -74,7 +74,7 @@ export type LegacyBaseThemeId =
   | "anodized-rose"
   | "midnight-ink";
 
-export type BaseNonMetalThemeId = LegacyBaseThemeId | "aerospace-carbon";
+export type BaseNonMetalThemeId = LegacyBaseThemeId | "aerospace-carbon" | "carbon-cubed";
 
 export type PbrSurfaceFinishId = BaseNonMetalThemeId;
 

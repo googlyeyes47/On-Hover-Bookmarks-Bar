@@ -25,7 +25,8 @@ export type Lab3FinishId =
   | "warm-sand"
   | "anodized-rose"
   | "midnight-ink"
-  | "aerospace-carbon";
+  | "aerospace-carbon"
+  | "carbon-cubed";
 
 export interface Lab3ThemeSpec {
   readonly id: Lab3FinishId;
@@ -210,6 +211,21 @@ export const LAB3_THEME_SPECS: readonly Lab3ThemeSpec[] = [
     textHex: "#ffffff",
     swatchHex: "#161B22",
     targetMinCR: 8.15,
+    targetMaxMs: 12.0,
+  },
+  {
+    id: "carbon-cubed",
+    name: "Carbon Cubed",
+    editionTitle: "Autoclave 3K 2×2 Twill Carbon",
+    subtitle:
+      "High-resolution 3K 2×2 diagonal twill carbon weave under smoked autoclave clear coat",
+    section: "craft-carbon",
+    badge: "3K TWILL · AUTOCLAVE",
+    targetModule: "craft-carbon.ts",
+    isDark: true,
+    textHex: "#ffffff",
+    swatchHex: "#12151B",
+    targetMinCR: 10.5,
     targetMaxMs: 12.0,
   },
 ];
@@ -4283,6 +4299,275 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
 }
 
 // ============================================================================
+// 13. STANDALONE: carbon-cubed — High-Resolution Autoclave 3K 2×2 Diagonal
+//     Twill Carbon Fiber (4-tap RGSS anti-aliased physical CSS scale, opposing
+//     warp/weft anisotropic graphite shimmer, deep obsidian epoxy crevices; >= 10.6:1!)
+// ============================================================================
+
+const CC_CROSS_LUT = new Float32Array(256);
+const CC_ARCH_LUT = new Float32Array(256);
+const CC_FIL_LUT = new Float32Array(256);
+const CC_ANISO_A = new Float32Array(256);
+const CC_ANISO_B = new Float32Array(256);
+
+for (let i = 0; i < 256; i++) {
+  const t = i / 255;
+  const edgeDist = t < 0.5 ? t : 1 - t;
+  const bevel = edgeDist >= 0.1 ? 1.0 : Math.sin((edgeDist / 0.1) * (Math.PI * 0.5));
+  const dome = Math.sin(t * Math.PI) ** 0.52;
+  CC_CROSS_LUT[i] = bevel * (0.28 + 0.72 * dome);
+  CC_ARCH_LUT[i] = 0.24 + 0.76 * Math.sin(t * Math.PI) ** 0.42;
+  CC_FIL_LUT[i] = Math.sin(t * Math.PI * 6.0) * 0.55 + Math.sin(t * Math.PI * 10.0 + 0.8) * 0.45;
+  const slope = Math.cos(t * Math.PI);
+  CC_ANISO_A[i] = Math.exp(-(((slope - 0.26) / 0.52) ** 2));
+  CC_ANISO_B[i] = Math.exp(-(((slope + 0.24) / 0.52) ** 2));
+}
+
+export function renderCarbonCubedTwillIntoImageData(
+  imageData: ImageData,
+  opts: PbrModuleRenderOpts,
+): void {
+  const W = imageData.width;
+  const H = imageData.height;
+  if (W <= 0 || H <= 0) return;
+  const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
+  const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte)));
+  const seed = hashString("carbon-cubed__3k_twill_rgss_v5") ^ 0x20261231;
+
+  const rig = getStudioRigLut("carbon_cubed_twill_v5", {
+    x0: 0.28,
+    wL0: 0.14,
+    wR0: 0.22,
+    a0: 0.96,
+    coreW: 0.055,
+    coreA: 0.2,
+    x1: 0.76,
+    wL1: 0.13,
+    wR1: 0.2,
+    a1: 0.82,
+    negX: 0.52,
+    negW: 0.14,
+    negA: 0.16,
+    edgeBounce: 0.14,
+    ambient: 0.2,
+    toePow: 1.38,
+    knee: 0.34,
+  });
+  const rigL = rig.light;
+  const rigS = rig.spec;
+
+  const lut2d = getMaterialLut2D(
+    "carbon_cubed_twill_lut_v5",
+    {
+      shadow: [5, 6, 8],
+      mid: [20, 23, 28],
+      high: [46, 51, 59],
+      glint: [64, 70, 80],
+      tintLow: {
+        shadow: [4, 5, 7],
+        mid: [15, 18, 24],
+        high: [37, 43, 52],
+        glint: [54, 61, 72],
+      },
+      tintHigh: {
+        shadow: [7, 8, 10],
+        mid: [25, 28, 33],
+        high: [53, 58, 66],
+        glint: [71, 77, 86],
+      },
+    },
+    true,
+    10.6,
+    alphaByte,
+  );
+
+  const safeCssW = Math.max(
+    16,
+    Number.isFinite(opts.widthCss) && opts.widthCss > 0 ? opts.widthCss : W,
+  );
+  const safeCssH = Math.max(
+    16,
+    Number.isFinite(opts.heightCss) && opts.heightCss > 0 ? opts.heightCss : H,
+  );
+  const cssPerPxX = safeCssW / W;
+  const cssPerPxY = safeCssH / H;
+
+  const towCss = opts.isSwatch ? 6.6 : 5.6;
+  const invTow = 1 / towCss;
+  const stepX = cssPerPxX * invTow;
+  const stepY = cssPerPxY * invTow;
+
+  const dx0 = -0.375 * stepX;
+  const dy0 = -0.125 * stepY;
+  const dx1 = 0.125 * stepX;
+  const dy1 = -0.375 * stepY;
+  const dx2 = 0.375 * stepX;
+  const dy2 = 0.125 * stepY;
+  const dx3 = -0.125 * stepX;
+  const dy3 = 0.375 * stepY;
+
+  const invW = 1 / Math.max(1, W - 1);
+  const invH = 1 / Math.max(1, H - 1);
+  const uOff = opts.isSwatch ? 0.1 : 0.0;
+  const uSpan = opts.isSwatch ? 0.55 : 1.0;
+  const tiltShear = (H * -0.075 * uSpan) / Math.max(1, W);
+  const rStep = uSpan * invW * 393.0769;
+
+  const vertClear = ensureFloat("r0", H);
+  for (let y = 0; y < H; y++) {
+    const v = y * invH;
+    vertClear[y] = fastExpNeg(((v - 0.2) / 0.26) ** 2) * 0.095;
+  }
+
+  const ox = (seed & 255) * 0.43;
+  const oy = ((seed >>> 8) & 255) * 0.67;
+  const cw = (W >> 3) + 4;
+  const ch = (H >> 3) + 4;
+  const resinMod = ensureFloat("c1", cw * ch);
+  for (let cy = 0; cy < ch; cy++) {
+    const wy = cy * 8 * cssPerPxY;
+    const row = cy * cw;
+    for (let cx = 0; cx < cw; cx++) {
+      const wx = cx * 8 * cssPerPxX;
+      resinMod[row + cx] = fastNoise2D(wx * 0.0085, wy * 0.022, ox, oy) * 0.075;
+    }
+  }
+  const rResin = ensureFloat("r1", cw);
+
+  let dith = splitmix32(seed ^ 0x41524342) | 1;
+
+  let tapLum = 0;
+  let tapTint = 0;
+  const evalTwillTap = (ux: number, uy: number, studioL: number, specL: number): void => {
+    const ix = Math.floor(ux);
+    const iy = Math.floor(uy);
+    const fx = ux - ix;
+    const fy = uy - iy;
+    const phase = (ix + iy) & 3;
+    if (phase < 2) {
+      const ci = (fx * 255) | 0;
+      const ai = ((phase + fy) * 0.5 * 255) | 0;
+      const cross = CC_CROSS_LUT[ci] as number;
+      const arch = CC_ARCH_LUT[ai] as number;
+      const fil = CC_FIL_LUT[ci] as number;
+      const aniso = CC_ANISO_A[ci] as number;
+      const body = cross * arch;
+      const base = 0.06 + body * (0.28 + 0.34 * studioL);
+      const sheen =
+        body * aniso * (0.26 + 0.42 * specL) + body * fil * 0.045 * (0.4 + 0.6 * studioL);
+      tapLum = base + sheen;
+      tapTint = 0.64 + aniso * 0.24 - (1 - cross) * 0.4;
+    } else {
+      const ci = (fy * 255) | 0;
+      const ai = ((phase - 2 + fx) * 0.5 * 255) | 0;
+      const cross = CC_CROSS_LUT[ci] as number;
+      const arch = CC_ARCH_LUT[ai] as number;
+      const fil = CC_FIL_LUT[ci] as number;
+      const aniso = CC_ANISO_B[ci] as number;
+      const body = cross * arch;
+      const base = 0.04 + body * (0.14 + 0.22 * studioL);
+      const sheen =
+        body * aniso * (0.15 + 0.28 * specL) + body * fil * 0.036 * (0.4 + 0.6 * studioL);
+      tapLum = base + sheen;
+      tapTint = 0.26 + aniso * 0.22 - (1 - cross) * 0.35;
+    }
+  };
+
+  for (let y = 0; y < H; y++) {
+    const rowOff = y * W;
+    const v = y * invH;
+    const uyCenter = (y + 0.5) * stepY;
+    const clearVert = vertClear[y] ?? 0;
+    let rPos = (uOff + tiltShear * (v - 0.5) + 0.15) * 393.0769;
+
+    const cy0 = y >> 3;
+    const fy8 = (y & 7) * 0.125;
+    const invFy8 = 1 - fy8;
+    const cR0 = cy0 * cw;
+    const cR1 = cR0 + cw;
+    for (let cx = 0; cx < cw; cx++) {
+      rResin[cx] = (resinMod[cR0 + cx] ?? 0) * invFy8 + (resinMod[cR1 + cx] ?? 0) * fy8;
+    }
+
+    for (let bx = 0; bx < W; bx += 8) {
+      const cx0 = bx >> 3;
+      const xEnd = Math.min(bx + 8, W);
+      let resin = rResin[cx0] as number;
+      const dResin = ((rResin[cx0 + 1] as number) - resin) * 0.125;
+
+      for (let x = bx; x < xEnd; x++) {
+        let ri = (rPos + resin * 36.0) | 0;
+        if (ri < 0) ri = 0;
+        else if (ri > 511) ri = 511;
+        const studioL = rigL[ri] as number;
+        const specL = rigS[ri] as number;
+
+        const uxCenter = (x + 0.5) * stepX;
+
+        evalTwillTap(uxCenter + dx0, uyCenter + dy0, studioL, specL);
+        let accL = tapLum;
+        let accT = tapTint;
+        evalTwillTap(uxCenter + dx1, uyCenter + dy1, studioL, specL);
+        accL += tapLum;
+        accT += tapTint;
+        evalTwillTap(uxCenter + dx2, uyCenter + dy2, studioL, specL);
+        accL += tapLum;
+        accT += tapTint;
+        evalTwillTap(uxCenter + dx3, uyCenter + dy3, studioL, specL);
+        accL += tapLum;
+        accT += tapTint;
+
+        const weaveL = accL * 0.25;
+        const weaveT = accT * 0.25;
+        const clearCoat = specL * specL * 0.12 + clearVert * (0.45 + 0.65 * studioL);
+
+        dith ^= dith << 13;
+        dith ^= dith >>> 17;
+        dith ^= dith << 5;
+        const dv = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000018;
+
+        let L = weaveL + clearCoat + resin * (0.35 + 0.5 * studioL) + dv;
+        if (L > 0.9) {
+          const e = L - 0.9;
+          L = 0.9 + 0.1 * (e / (e + 0.16));
+        } else if (L < 0.0) {
+          L = 0.0;
+        }
+
+        const tint = weaveT + clearCoat * 0.35;
+        const ti = tint <= 0 ? 0 : tint >= 1 ? 15 : (tint * 15.99) | 0;
+        out32[rowOff + x] = lut2d[(ti << 9) | ((L * 511) | 0)] as number;
+
+        resin += dResin;
+        rPos += rStep;
+      }
+    }
+  }
+
+  if (opts.showChamfer && !opts.isSwatch) {
+    const lipR = 42;
+    const lipG = 48;
+    const lipB = 58;
+    for (let x = 0; x < W; x++) {
+      const u = x * invW;
+      const edgeFade = Math.sin(u * Math.PI) ** 0.45;
+      const a = 0.2 * edgeFade;
+      const ia = 1 - a;
+      const px = out32[x] as number;
+      const r = px & 255;
+      const g = (px >>> 8) & 255;
+      const b = (px >>> 16) & 255;
+      out32[x] = packRgba32(
+        Math.round(r * ia + lipR * a),
+        Math.round(g * ia + lipG * a),
+        Math.round(b * ia + lipB * a),
+        alphaByte,
+      );
+    }
+  }
+}
+
+// ============================================================================
 // UNIFIED LAB 3 DISPATCHER
 // ============================================================================
 
@@ -4328,6 +4613,9 @@ export function renderLab3FinishIntoImageData(
     case "aerospace-carbon":
       renderAerospaceCarbonUDPerfectedIntoImageData(imageData, opts);
       return;
+    case "carbon-cubed":
+      renderCarbonCubedTwillIntoImageData(imageData, opts);
+      return;
   }
 }
 
@@ -4347,6 +4635,7 @@ export const DAYLIGHT_CLASSIC_CARBON_PBR_IDS: ReadonlySet<string> =
     "anodized-rose",
     "midnight-ink",
     "aerospace-carbon",
+    "carbon-cubed",
   ]);
 
 export function renderDaylightClassicCarbonPbrIntoImageData(

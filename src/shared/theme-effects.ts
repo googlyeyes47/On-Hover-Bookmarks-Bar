@@ -1235,6 +1235,61 @@ export const THEME_EFFECTS_BY_PRESET: Record<PrimaryThemePresetId, readonly Them
     ),
   ],
 
+  "carbon-cubed": [
+    fx(
+      "cubed-sheen",
+      "Twill Specular Sweep",
+      "Anisotropic 3K weave light glide",
+      "metal-sheen",
+      "#d4e4f7",
+      "#4a5e78",
+      "Crisp directional studio sheen gliding across alternating 3K carbon tows",
+      "Balanced diagonal clear-coat reflection across woven carbon bundles",
+      true,
+    ),
+    fx(
+      "cubed-chamfer",
+      "Monocoque Edge Glint",
+      "Subtle obsidian resin edge catch",
+      "chamfer",
+      "#dce8f8",
+      "#6f88a8",
+      "Whisper-fine specular edge highlight tracing the smoked epoxy lip",
+      "Precision dark-titanium autoclave rim catchlight",
+      true,
+    ),
+    fx(
+      "cubed-grid",
+      "Autoclave Matrix Grid",
+      "Micro-telemetry weave lattice",
+      "micro-grid",
+      "#8eb0d6",
+      "#212d3d",
+      "Subtle shimmering composite calibration micro-mesh",
+      "Ultra-fine stealth-slate engineering matrix overlay",
+    ),
+    fx(
+      "cubed-sparks",
+      "Carbon Micro-Glints",
+      "Pinpoint graphite facet glints",
+      "sparks",
+      "#d6e6ff",
+      "#6e8eb8",
+      "Rare crisp specular facet glints across curved 3K carbon tows",
+      "Subtle frosted graphite pinpoint highlights along outer edges",
+    ),
+    fx(
+      "cubed-vignette",
+      "Smoked Epoxy Depth",
+      "Deep clear-coat perimeter framing",
+      "vignette",
+      "#080b10",
+      "#2e3d52",
+      "Quiet breathing deep-resin optical depth around the weave",
+      "Deep obsidian clear-coat edge vignette",
+    ),
+  ],
+
   // ── Non-Machined Luxury Metal Finishes (5 bespoke effects each) ───────────
   "natural-titanium": [
     fx(
