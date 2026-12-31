@@ -85,7 +85,7 @@ import { HoverBarWasmEngine, type IndexableBookmark } from "../../src/shared/was
 const ALLOWED_SVG_TAGS = new Set(["path", "circle", "rect", "line", "polyline", "polygon"]);
 
 describe("v2.0 Chrome manifest hygiene", () => {
-  it("enforces version 2.0.1, concise description <= 132 chars, minimal permissions, and zero web_accessible_resources", () => {
+  it("enforces version 2.0.2, concise description <= 132 chars, minimal permissions, and zero web_accessible_resources", () => {
     const manifest = JSON.parse(
       readFileSync(resolve(process.cwd(), "manifests/chrome.json"), "utf8"),
     ) as {
@@ -98,7 +98,7 @@ describe("v2.0 Chrome manifest hygiene", () => {
     };
 
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("2.0.1");
+    expect(manifest.version).toBe("2.0.2");
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.description.length).toBeLessThanOrEqual(132);
     expect(manifest.permissions).toEqual([
