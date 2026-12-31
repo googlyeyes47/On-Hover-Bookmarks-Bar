@@ -313,12 +313,14 @@ async function initPopup(): Promise<void> {
     let activeMode: PopupMode = "bookmarks";
     let extensionsLoaded = false;
     let extensionsPermissionGranted = false;
+    let extensionsLoadError: string | null = null;
     let extensionsNativeBridgePermissionGranted = false;
     let extensionsItems: InstalledExtensionInfo[] = [];
     let pinnedExtensionIds: string[] = [];
     let extensionProfiles: ExtensionProfile[] = [];
     let activeExtensionProfileId: string | null = null;
     let extLoadSeq = 0;
+    let extLoadInFlight = false;
     let permRequestPending = false;
     let pendingProfileId: string | null = null;
     let undoInFlight = false;
@@ -526,7 +528,7 @@ async function initPopup(): Promise<void> {
     };
 
     const syncExtCountBadge = () => {
-      if (!extensionsPermissionGranted) {
+      if (extensionsLoadError || !extensionsPermissionGranted) {
         extCountBadge.hidden = true;
         extCountLabel.textContent = "";
         return;
@@ -954,12 +956,14 @@ async function initPopup(): Promise<void> {
       force = false,
       preserveSelectedId?: string,
     ): Promise<void> => {
-      if (extensionsLoaded && !force) return;
+      if (!force && (extensionsLoaded || extLoadInFlight)) return;
       const seq = ++extLoadSeq;
+      extLoadInFlight = true;
       try {
         const state = await sendBg<ExtensionsStatePayload>({ type: "GET_EXTENSIONS_STATE" });
         if (seq !== extLoadSeq) return;
         extensionsLoaded = true;
+        extensionsLoadError = null;
         extensionsPermissionGranted = Boolean(state.permissionGranted);
         extensionsNativeBridgePermissionGranted = Boolean(state.nativeBridgePermissionGranted);
         extensionsItems = Array.isArray(state.items) ? state.items : [];
@@ -972,9 +976,13 @@ async function initPopup(): Promise<void> {
         if (activeMode === "extensions") {
           renderExtensions(preserveSelectedId);
         }
-      } catch {
+      } catch (err) {
         if (seq !== extLoadSeq) return;
         extensionsLoaded = true;
+        extensionsLoadError =
+          err instanceof Error && err.message.trim()
+            ? stripControlChars(err.message.trim())
+            : "Unable to load installed extensions.";
         extensionsPermissionGranted = false;
         extensionsNativeBridgePermissionGranted = false;
         extensionsItems = [];
@@ -984,6 +992,10 @@ async function initPopup(): Promise<void> {
         syncExtCountBadge();
         if (activeMode === "extensions") {
           renderExtensions();
+        }
+      } finally {
+        if (seq === extLoadSeq) {
+          extLoadInFlight = false;
         }
       }
     };
@@ -1311,9 +1323,61 @@ async function initPopup(): Promise<void> {
         return;
       }
 
+      if (extensionsLoadError) {
+        crumbEl.classList.remove("ext-crumb");
+        crumbEl.appendChild(el("span", { text: "Extensions · Unable to load" }));
+        listEl.appendChild(
+          el(
+            "div",
+            { className: "ext-empty", attrs: { role: "status" } },
+            el("span", { text: extensionsLoadError }),
+            el(
+              "div",
+              { className: "ext-perm-actions" },
+              el(
+                "button",
+                {
+                  className: "btn-primary",
+                  type: "button",
+                  on: {
+                    click: () => {
+                      extensionsLoadError = null;
+                      extensionsLoaded = false;
+                      renderExtensions();
+                      void loadExtensionsState(true);
+                    },
+                  },
+                },
+                el("span", { className: "pop-btn-label", text: "Retry" }),
+              ),
+              el(
+                "button",
+                {
+                  className: "btn-small",
+                  type: "button",
+                  on: {
+                    click: async () => {
+                      try {
+                        await sendBg({ type: "OPEN_EXTENSIONS_PAGE", tab: "extensions" });
+                        window.close();
+                      } catch {
+                        // Ignore transient RPC failure
+                      }
+                    },
+                  },
+                },
+                el("span", { className: "pop-btn-label", text: "Manage in Chrome" }),
+              ),
+            ),
+          ),
+        );
+        syncActiveDescendant();
+        return;
+      }
+
       if (!extensionsPermissionGranted) {
         crumbEl.classList.remove("ext-crumb");
-        crumbEl.appendChild(el("span", { text: "Extensions · Optional access required" }));
+        crumbEl.appendChild(el("span", { text: "Extensions · Access required" }));
 
         const enableBtn = el(
           "button",
@@ -1327,27 +1391,42 @@ async function initPopup(): Promise<void> {
           if (permRequestPending) return;
           permRequestPending = true;
           enableBtn.disabled = true;
-          let requestPromise: Promise<boolean>;
-          try {
-            requestPromise = chrome.permissions
-              .request({ permissions: ["management", "offscreen"] })
-              .catch(() => chrome.permissions.request({ permissions: ["management"] }));
-          } catch {
+          const finish = () => {
             permRequestPending = false;
             enableBtn.disabled = false;
-            return;
-          }
-          void requestPromise
+          };
+          const requestAccess = async (): Promise<boolean> => {
+            if (typeof chrome.permissions?.contains === "function") {
+              try {
+                if (await chrome.permissions.contains({ permissions: ["management"] })) {
+                  return true;
+                }
+              } catch {
+                // Fall through to permission request
+              }
+            }
+            if (typeof chrome.permissions?.request !== "function") {
+              return false;
+            }
+            return chrome.permissions
+              .request({ permissions: ["management", "offscreen"] })
+              .catch(() => chrome.permissions.request({ permissions: ["management"] }))
+              .catch(() => false);
+          };
+          void requestAccess()
             .then(async (granted) => {
               if (granted) {
                 extensionsPermissionGranted = true;
+                extensionsLoadError = null;
                 await loadExtensionsState(true);
               } else {
-                enableBtn.disabled = false;
+                showToast("Extensions access was not granted.", undefined, 4000);
+                finish();
               }
             })
             .catch(() => {
-              enableBtn.disabled = false;
+              showToast("Could not request extensions access.", undefined, 4000);
+              finish();
             })
             .finally(() => {
               permRequestPending = false;
@@ -1384,7 +1463,7 @@ async function initPopup(): Promise<void> {
           el("h2", { className: "ext-perm-title", text: "Manage Extensions Anywhere" }),
           el("p", {
             className: "ext-perm-copy",
-            text: "Grant optional access to toggle extensions and open their settings — works even on chrome:// and New Tab pages.",
+            text: "Grant extensions access to toggle extensions and open their settings — works even on chrome:// and New Tab pages.",
           }),
           el("div", { className: "ext-perm-actions" }, enableBtn, settingsBtn),
         );
@@ -1847,6 +1926,11 @@ async function initPopup(): Promise<void> {
       if (isBookmarks) {
         profilesStripEl.hidden = true;
         renderFolder();
+      } else if (extensionsLoadError) {
+        extensionsLoadError = null;
+        extensionsLoaded = false;
+        renderExtensions();
+        void loadExtensionsState(true);
       } else {
         renderExtensions();
         if (!extensionsLoaded) {
@@ -2572,6 +2656,7 @@ async function initPopup(): Promise<void> {
     };
     const handlePermissionsRemoved = (perms: chrome.permissions.Permissions) => {
       if (perms.permissions?.includes("management")) {
+        extensionsLoadError = null;
         extensionsPermissionGranted = false;
         extensionsItems = [];
         pinnedExtensionIds = [];
@@ -2600,6 +2685,7 @@ async function initPopup(): Promise<void> {
         }
         scheduleBookmarksRefresh(true);
       } else if (ev.type === "EXTENSIONS_UPDATED") {
+        extensionsLoadError = null;
         extensionsPermissionGranted = Boolean(ev.permissionGranted);
         if (!extensionsPermissionGranted) {
           extensionsItems = [];

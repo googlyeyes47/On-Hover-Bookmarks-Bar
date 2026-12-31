@@ -101,7 +101,7 @@ export class ExtensionPowerController {
 
   private async getOwnChords(): Promise<string[]> {
     const cmds = await this.deps.adapter.getOwnCommandShortcuts();
-    const out = new Set<string>(["Alt+B", "Alt+Shift+P"]);
+    const out = new Set<string>(["Alt+B", "Alt+Shift+L"]);
     for (const c of cmds) {
       if (c) out.add(c);
     }

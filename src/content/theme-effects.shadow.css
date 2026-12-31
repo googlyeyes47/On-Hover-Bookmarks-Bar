@@ -427,30 +427,33 @@
   position: absolute;
   inset: 0;
   color: var(--hb-fx-tint);
-  opacity: 0.78;
+  opacity: 0.44;
 }
 
 .hb-fx-layer[data-fx-primitive="kintsugi"]::after {
   content: "";
   position: absolute;
-  inset: 0 -30%;
+  left: -20%;
+  right: -20%;
+  bottom: 0;
+  height: 2px;
   background: linear-gradient(
-    102deg,
-    transparent 34%,
-    color-mix(in srgb, var(--hb-fx-tint2) 26%, transparent) 49%,
-    color-mix(in srgb, var(--hb-fx-tint) 18%, transparent) 54%,
-    transparent 68%
+    90deg,
+    transparent 38%,
+    color-mix(in srgb, var(--hb-fx-tint2) 36%, transparent) 50%,
+    color-mix(in srgb, var(--hb-fx-tint) 22%, transparent) 54%,
+    transparent 64%
   );
-  opacity: 0.48;
-  transform: translate3d(-10%, 0, 0);
+  opacity: 0.24;
+  transform: translate3d(-12%, 0, 0);
 }
 
 .hb-fx-layer[data-fx-primitive="kintsugi"][data-fx-animated="true"] .hb-fx-veins {
-  animation: hb-fx-soft-breathe 7.5s ease-in-out infinite;
+  animation: hb-fx-kintsugi-breathe 8.5s ease-in-out infinite;
 }
 
 .hb-fx-layer[data-fx-primitive="kintsugi"][data-fx-animated="true"]::after {
-  animation: hb-fx-band-sweep 9.5s ease-in-out infinite;
+  animation: hb-fx-kintsugi-glint 10.5s ease-in-out infinite;
 }
 
 /* 8. Crackle */
@@ -674,13 +677,53 @@
 }
 
 .hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb {
-  width: 5px;
-  height: 4px;
-  border-radius: 1px 4px 1px 3px;
-  background: linear-gradient(135deg, var(--hb-fx-tint2) 0%, var(--hb-fx-tint) 70%);
-  box-shadow: 0 0 4px color-mix(in srgb, var(--hb-fx-tint) 45%, transparent);
-  opacity: 0.72;
+  width: 2px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: linear-gradient(135deg, var(--hb-fx-tint2) 0%, var(--hb-fx-tint) 80%);
+  box-shadow: none;
+  opacity: 0.28;
   transform: rotate(22deg);
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-1 {
+  left: 3%;
+  top: auto;
+  bottom: 4px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-2 {
+  left: 8%;
+  top: auto;
+  bottom: 8px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-3 {
+  left: 14%;
+  top: auto;
+  bottom: 3px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-4 {
+  left: 22%;
+  top: auto;
+  bottom: 6px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-5 {
+  left: 78%;
+  top: auto;
+  bottom: 5px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-6 {
+  left: 85%;
+  top: auto;
+  bottom: 8px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-7 {
+  left: 91%;
+  top: auto;
+  bottom: 3px;
+}
+.hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb-8 {
+  left: 96%;
+  top: auto;
+  bottom: 7px;
 }
 
 .hb-fx-layer[data-fx-primitive="sparks"] .hb-fx-orb {
@@ -723,10 +766,10 @@
   opacity: 0.62;
 }
 .hb-fx-layer[data-fx-primitive="goldleaf"] .hb-fx-orb:nth-child(even) {
-  width: 4px;
-  height: 3px;
+  width: 1.5px;
+  height: 1.5px;
   transform: rotate(-34deg);
-  opacity: 0.6;
+  opacity: 0.2;
 }
 .hb-fx-layer[data-fx-primitive="sparks"] .hb-fx-orb:nth-child(even) {
   width: 2px;
@@ -2015,12 +2058,34 @@
 @keyframes hb-fx-goldleaf-drift {
   0%,
   100% {
-    transform: translate3d(-5px, 3px, 0) rotate(12deg);
-    opacity: 0.46;
+    transform: translate3d(-2px, 1px, 0) rotate(12deg);
+    opacity: 0.14;
   }
   50% {
-    transform: translate3d(8px, -4px, 0) rotate(48deg);
-    opacity: 0.88;
+    transform: translate3d(3px, -1px, 0) rotate(36deg);
+    opacity: 0.32;
+  }
+}
+
+@keyframes hb-fx-kintsugi-breathe {
+  0%,
+  100% {
+    opacity: 0.34;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes hb-fx-kintsugi-glint {
+  0%,
+  100% {
+    transform: translate3d(-14%, 0, 0);
+    opacity: 0.14;
+  }
+  50% {
+    transform: translate3d(14%, 0, 0);
+    opacity: 0.3;
   }
 }
 

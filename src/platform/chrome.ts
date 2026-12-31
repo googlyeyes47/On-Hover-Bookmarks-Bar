@@ -479,27 +479,44 @@ export class ChromePlatformAdapter implements PlatformAdapter {
   }
 
   async hasManagementPermission(): Promise<boolean> {
+    if (typeof chrome.management?.getAll !== "function") return false;
     try {
-      return await chrome.permissions.contains({ permissions: ["management"] });
+      if (typeof chrome.permissions?.contains === "function") {
+        return await chrome.permissions.contains({ permissions: ["management"] });
+      }
+      return true;
     } catch {
       return false;
     }
   }
 
   async getInstalledExtensions(): Promise<RawInstalledExtension[]> {
+    if (typeof chrome.management?.getAll !== "function") return [];
     if (!(await this.hasManagementPermission())) return [];
     try {
       const list = await chrome.management.getAll();
-      return list.map(toRawInstalledExtension);
+      if (!Array.isArray(list)) return [];
+      const out: RawInstalledExtension[] = [];
+      for (const raw of list) {
+        try {
+          if (!raw || typeof raw.id !== "string" || !raw.id) continue;
+          out.push(toRawInstalledExtension(raw));
+        } catch {
+          // Skip malformed or unusual extension entries so one item never wipes the list
+        }
+      }
+      return out;
     } catch {
       return [];
     }
   }
 
   async getInstalledExtension(id: string): Promise<RawInstalledExtension | null> {
+    if (typeof chrome.management?.get !== "function") return null;
     if (!(await this.hasManagementPermission()) || !isValidExtensionId(id, "chrome")) return null;
     try {
       const info = await chrome.management.get(id);
+      if (!info || typeof info.id !== "string" || !info.id) return null;
       return toRawInstalledExtension(info);
     } catch {
       return null;
@@ -507,8 +524,11 @@ export class ChromePlatformAdapter implements PlatformAdapter {
   }
 
   async setExtensionEnabled(id: string, enabled: boolean): Promise<void> {
-    if (!(await this.hasManagementPermission())) {
-      throw new Error("Optional management permission not granted");
+    if (
+      typeof chrome.management?.setEnabled !== "function" ||
+      !(await this.hasManagementPermission())
+    ) {
+      throw new Error("Management permission not granted");
     }
     if (!isValidExtensionId(id, "chrome")) {
       throw new Error("Invalid extension ID");
@@ -517,8 +537,11 @@ export class ChromePlatformAdapter implements PlatformAdapter {
   }
 
   async uninstallExtension(id: string): Promise<{ uninstalled: boolean; canceled?: boolean }> {
-    if (!(await this.hasManagementPermission())) {
-      throw new Error("Optional management permission not granted");
+    if (
+      typeof chrome.management?.uninstall !== "function" ||
+      !(await this.hasManagementPermission())
+    ) {
+      throw new Error("Management permission not granted");
     }
     if (!isValidExtensionId(id, "chrome")) {
       throw new Error("Invalid extension ID");
@@ -541,8 +564,11 @@ export class ChromePlatformAdapter implements PlatformAdapter {
 
   private async ensureOffscreenDocument(): Promise<boolean> {
     try {
-      const hasOffscreen = await chrome.permissions.contains({ permissions: ["offscreen"] });
-      if (!hasOffscreen || !chrome.offscreen?.createDocument) return false;
+      if (!chrome.offscreen?.createDocument) return false;
+      if (typeof chrome.permissions?.contains === "function") {
+        const hasOffscreen = await chrome.permissions.contains({ permissions: ["offscreen"] });
+        if (!hasOffscreen) return false;
+      }
       const offscreenUrl = chrome.runtime.getURL("offscreen.html");
       const getContexts = (
         chrome.runtime as unknown as {
@@ -895,18 +921,24 @@ function pickBestExtensionIconUrl(
 function toRawInstalledExtension(
   raw: chrome.management.ExtensionInfo & { versionName?: string; mayEnable?: boolean },
 ): RawInstalledExtension {
+  const name = typeof raw.name === "string" ? raw.name : "";
+  const shortName = typeof raw.shortName === "string" && raw.shortName ? raw.shortName : name;
   return {
     id: raw.id,
-    name: raw.name,
-    shortName: raw.shortName || raw.name,
-    description: raw.description || "",
-    version: raw.versionName || raw.version || "",
+    name,
+    shortName,
+    description: typeof raw.description === "string" ? raw.description : "",
+    version:
+      (typeof raw.versionName === "string" && raw.versionName) ||
+      (typeof raw.version === "string" && raw.version) ||
+      "",
     enabled: Boolean(raw.enabled),
     mayDisable: Boolean(raw.mayDisable),
     mayEnable: raw.mayEnable !== false,
     type: raw.type,
-    optionsUrl: raw.optionsUrl || undefined,
-    homepageUrl: raw.homepageUrl || undefined,
+    optionsUrl: typeof raw.optionsUrl === "string" && raw.optionsUrl ? raw.optionsUrl : undefined,
+    homepageUrl:
+      typeof raw.homepageUrl === "string" && raw.homepageUrl ? raw.homepageUrl : undefined,
     iconUrl: pickBestExtensionIconUrl(raw.id, raw.icons),
   };
 }

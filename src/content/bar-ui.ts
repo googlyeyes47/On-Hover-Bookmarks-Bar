@@ -37,10 +37,12 @@ import {
 import { syncThemeEffectsStage } from "../shared/theme-effects";
 import type {
   ApplyExtensionProfileResult,
+  BarLayout,
   BgRequest,
   BookmarkClipboardSummary,
   BookmarkNode,
   BrowserThemeColors,
+  Depth3DMode,
   ExtensionProfile,
   ExtensionProfileMode,
   ExtensionsStatePayload,
@@ -52,6 +54,7 @@ import type {
   PasteBookmarkResult,
   SearchResultItem,
   Settings,
+  ThemeMode,
   TriggerExtensionShortcutResult,
   UndoExtensionProfileResult,
 } from "../shared/types";
@@ -68,6 +71,7 @@ export interface BarUIHooks {
   onMicroHandlePullDown: () => void;
   onMicroHandleDoubleClick: () => void;
   onRequestHide: () => void;
+  onGeometryChange?: (patch: { barHeightPx: number; barMaxWidthPct: number }) => void;
 }
 
 async function sendBg<T>(req: BgRequest): Promise<T> {
@@ -519,6 +523,9 @@ export class HoverBarUI {
   private actionDividerEl: HTMLElement;
   private pinBtn: HTMLButtonElement;
   private settingsBtn: HTMLButtonElement;
+  private resizeHandleSw: HTMLButtonElement;
+  private resizeHandleSe: HTMLButtonElement;
+  private resizeHudEl: HTMLElement;
   private toastEl: HTMLElement;
   private dialogEl: HTMLDialogElement;
 
@@ -542,10 +549,26 @@ export class HoverBarUI {
   private lastSearchQuery = "";
   private dialogFolderSeq = 0;
   private lastLayoutWidth = -1;
+  private lastLayoutMultiline = false;
+  private lastLayoutWheelScroll = false;
+  private wheelScrollActive = false;
   private lastAdaptiveMax = "";
   private layoutRafId: number | null = null;
   private scrollOverflowRafId: number | null = null;
   private spatialRafId: number | null = null;
+  private resizeMetalRafId: number | null = null;
+  private activeCornerResize: {
+    corner: "sw" | "se";
+    pointerId: number;
+    handleEl: HTMLElement;
+    barTop: number;
+    minWidthPx: number;
+    maxHeightPx: number;
+    viewportW: number;
+    currentHeightPx: number;
+    currentWidthPct: number;
+    moved: boolean;
+  } | null = null;
   private pillRafId: number | null = null;
   private pillSnapClearRafId: number | null = null;
   private hidePopoverTimer: number | null = null;
@@ -633,6 +656,7 @@ export class HoverBarUI {
   private contextSubTimer: number | null = null;
   private contextPrevFocusEl: HTMLElement | null = null;
   private searchMenuEl: HTMLElement | null = null;
+  private quickSettingsMenuEl: HTMLElement | null = null;
   private searchResults: SearchResultItem[] = [];
   private searchSelectedIdx = 0;
   private activeDrag: {
@@ -1019,16 +1043,20 @@ export class HoverBarUI {
     this.settingsBtn = el(
       "button",
       {
-        className: "hb-icon-btn",
+        className: "hb-icon-btn hb-settings-btn",
         type: "button",
-        title: "Hover Bar Settings",
-        attrs: { "aria-label": "Hover Bar Settings" },
+        title: "Quick Settings",
+        attrs: {
+          "aria-label": "Hover Bar Settings",
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
+        },
       },
       cloneIcon("settings"),
     );
     this.settingsBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      void sendBg({ type: "OPEN_OPTIONS" }).catch(() => {});
+      this.toggleQuickSettingsMenu(e.detail === 0);
     });
 
     this.pinnedExtStripEl = el("div", {
@@ -1118,6 +1146,33 @@ export class HoverBarUI {
       attrs: { "aria-hidden": "true" },
     });
 
+    this.resizeHandleSw = el("button", {
+      className: "hb-resize-handle",
+      type: "button",
+      title: "Drag corner to resize · Double-click to reset",
+      dataset: { corner: "sw" },
+      attrs: {
+        "aria-label": "Drag bottom-left corner to resize bookmarks bar (double-click to reset)",
+        tabindex: "-1",
+      },
+    });
+    this.resizeHandleSe = el("button", {
+      className: "hb-resize-handle",
+      type: "button",
+      title: "Drag corner to resize · Double-click to reset",
+      dataset: { corner: "se" },
+      attrs: {
+        "aria-label": "Drag bottom-right corner to resize bookmarks bar (double-click to reset)",
+        tabindex: "-1",
+      },
+    });
+    this.resizeHudEl = el("div", {
+      className: "hb-resize-hud",
+      attrs: { "aria-hidden": "true", hidden: "" },
+    });
+    this.setupCornerResizeHandle(this.resizeHandleSw, "sw");
+    this.setupCornerResizeHandle(this.resizeHandleSe, "se");
+
     this.bar = el(
       "div",
       {
@@ -1138,6 +1193,9 @@ export class HoverBarUI {
       this.pinnedExtStripEl,
       this.actionsEl,
       gripStrip,
+      this.resizeHandleSw,
+      this.resizeHandleSe,
+      this.resizeHudEl,
     );
 
     this.bar.addEventListener("keydown", (e) => this.handleBarKeyDown(e));
@@ -1199,6 +1257,65 @@ export class HoverBarUI {
       }
       this.handlePointerLeaveSurface(e);
     });
+    this.bar.addEventListener(
+      "wheel",
+      (e) => {
+        if (!this.isOpen || this.isResizing() || this.root.dataset.multiline === "true") return;
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest(".hb-menu, .hb-dialog, .hb-search-input")) return;
+
+        const barRect = this.bar.getBoundingClientRect();
+        const inRightThird =
+          barRect.width > 0 && e.clientX >= barRect.left + barRect.width * (2 / 3);
+        if (!inRightThird) return;
+
+        const rawDelta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        if (rawDelta === 0) return;
+
+        // Avoid double-scrolling if itemsEl's own scroll-mode wheel handler already handled it
+        if (e.defaultPrevented) return;
+
+        this.hideTooltip(false);
+
+        if (this.settings.overflowMode === "menu" && !this.wheelScrollActive) {
+          const hasOverflow =
+            this.overflowItems.length > 0 ||
+            this.itemsEl.scrollWidth > this.itemsEl.clientWidth + 1;
+          if (!hasOverflow || rawDelta <= 0) return;
+          this.wheelScrollActive = true;
+          this.root.dataset.wheelScroll = "true";
+          const children = this.getFlowItemChildren();
+          for (const child of children) {
+            if (child.hidden) child.hidden = false;
+          }
+          this.overflowBtn.hidden = true;
+          this.syncActionsVisibility();
+        }
+
+        if (this.settings.overflowMode === "scroll" || this.wheelScrollActive) {
+          const maxScroll = Math.max(0, this.itemsEl.scrollWidth - this.itemsEl.clientWidth);
+          if (maxScroll <= 0 && !this.wheelScrollActive) return;
+          e.preventDefault();
+          const nextLeft = Math.max(0, Math.min(maxScroll, this.itemsEl.scrollLeft + rawDelta));
+          this.itemsEl.scrollLeft = nextLeft;
+          this.hideHoverPill(false);
+          if (this.openMenus.length > 0 || this.contextMenuEl || this.quickSettingsMenuEl) {
+            this.closeAllMenus();
+          }
+
+          if (this.wheelScrollActive && rawDelta < 0 && this.itemsEl.scrollLeft <= 1) {
+            this.itemsEl.scrollLeft = 0;
+            this.wheelScrollActive = false;
+            delete this.root.dataset.wheelScroll;
+            this.layoutItemsAndOverflow(true);
+            return;
+          }
+
+          this.updateScrollOverflowState();
+        }
+      },
+      { passive: false },
+    );
     this.bar.addEventListener("transitionend", (e) => {
       if (
         e.target === this.bar &&
@@ -1257,6 +1374,7 @@ export class HoverBarUI {
 
     this.resizeObserver = new ResizeObserver(() => {
       this.barRect = null;
+      if (this.activeCornerResize !== null) return;
       if (this.isOpen && this.state) {
         this.scheduleLayout(false);
       }
@@ -1274,11 +1392,283 @@ export class HoverBarUI {
     });
     window.addEventListener("dragend", this.handleGlobalDragEnd, { capture: true });
     window.addEventListener("keydown", this.handleGlobalKeyDown, { capture: false });
+    window.addEventListener("keydown", this.handleGlobalAltSlashCapture, { capture: true });
     window.addEventListener("blur", this.handleWindowBlur);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
     this.applyAppearance();
     this.syncMicroHandleVisibility();
+  }
+
+  public isResizing(): boolean {
+    return this.activeCornerResize !== null;
+  }
+
+  public resetBarScroll(announce = false): void {
+    this.itemsEl.scrollLeft = 0;
+    this.itemsEl.scrollTop = 0;
+    this.wheelScrollActive = false;
+    delete this.root.dataset.wheelScroll;
+    delete this.itemsEl.dataset.scrollLeft;
+    delete this.itemsEl.dataset.scrollRight;
+    this.layoutItemsAndOverflow(true);
+    if (this.settings.overflowMode === "scroll" && this.root.dataset.multiline !== "true") {
+      this.updateScrollOverflowState();
+    }
+    if (announce) {
+      this.showToast("Bookmarks bar scroll reset", undefined, 1800);
+    }
+  }
+
+  private scheduleResizeMetalCanvasSync(): void {
+    if (this.resizeMetalRafId !== null) return;
+    this.resizeMetalRafId = window.requestAnimationFrame(() => {
+      this.resizeMetalRafId = null;
+      if (this.isOpen) {
+        this.syncMetalCanvas();
+      }
+    });
+  }
+
+  private setupCornerResizeHandle(handleEl: HTMLButtonElement, corner: "sw" | "se"): void {
+    handleEl.addEventListener("pointerdown", (e) => {
+      if (
+        !this.settings.allowCornerResize ||
+        e.button !== 0 ||
+        !this.isOpen ||
+        this.disabledOrSuppressed ||
+        this.dialogEl.open ||
+        this.activeDrag !== null ||
+        this.root.dataset.preview === "true"
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (this.activeCornerResize !== null) {
+        this.endCornerResize(false);
+      }
+
+      // Lock HoverIntentController before closing open menus so the bar never closes mid-drag
+      this.hooks.onLockChange("resize", true);
+      this.hideTooltip(false);
+      this.hideHoverPill(true);
+      this.closeAllMenus();
+      this.closeContextMenu();
+      this.resetBarSpatialEffects();
+
+      const zoom = Math.max(0.25, this.zoom);
+      const viewportW = Math.max(1, window.innerWidth);
+      const stageW = Math.max(1, viewportW * zoom);
+      const barRect = this.bar.getBoundingClientRect();
+      const firstItem = this.itemsEl.querySelector<HTMLElement>(".hb-item");
+      const firstItemW = firstItem && firstItem.offsetWidth > 0 ? firstItem.offsetWidth : 88;
+      const actionsW =
+        !this.actionsEl.hidden && this.actionsEl.offsetWidth > 0 ? this.actionsEl.offsetWidth : 44;
+      const minWidthPx = Math.max(
+        148,
+        Math.min(Math.min(320, stageW), Math.ceil(firstItemW + actionsW + 28)),
+      );
+      const maxHeightPx = Math.max(48, Math.min(540, Math.floor(window.innerHeight * 0.5 * zoom)));
+      const currentHeightPx = Math.max(24, Math.min(maxHeightPx, this.settings.barHeightPx));
+      const currentWidthPct = Math.max(10, Math.min(100, this.settings.barMaxWidthPct));
+
+      this.activeCornerResize = {
+        corner,
+        pointerId: e.pointerId,
+        handleEl,
+        barTop: barRect.top,
+        minWidthPx,
+        maxHeightPx,
+        viewportW,
+        currentHeightPx,
+        currentWidthPct,
+        moved: false,
+      };
+
+      try {
+        handleEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore pointer capture errors on synthetic or unsupported events
+      }
+      window.addEventListener("pointermove", this.handleCornerResizePointerMove, { capture: true });
+      window.addEventListener("pointerup", this.handleCornerResizePointerUp, { capture: true });
+      window.addEventListener("pointercancel", this.handleCornerResizePointerCancel, {
+        capture: true,
+      });
+
+      this.bar.dataset.resizing = "true";
+      this.resizeHudEl.textContent =
+        currentWidthPct === 100
+          ? `Full width × ${currentHeightPx}px`
+          : `${currentWidthPct}% × ${currentHeightPx}px`;
+      this.resizeHudEl.hidden = false;
+    });
+
+    handleEl.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this.settings.allowCornerResize || this.root.dataset.preview === "true") return;
+      if (this.activeCornerResize !== null) {
+        this.endCornerResize(false);
+      }
+      const nextHeightPx = 34;
+      const nextWidthPct = 100;
+      this.settings = {
+        ...this.settings,
+        barHeightPx: nextHeightPx,
+        barMaxWidthPct: nextWidthPct,
+      };
+      this.root.style.setProperty("--hb-height", `${nextHeightPx}px`);
+      this.root.style.setProperty("--hb-bar-max-w-pct", `${nextWidthPct}%`);
+      this.root.dataset.barInset = "false";
+      this.root.dataset.multiline = "false";
+      this.hooks.onGeometryChange?.({
+        barHeightPx: nextHeightPx,
+        barMaxWidthPct: nextWidthPct,
+      });
+      this.lastLayoutWidth = -1;
+      this.layoutItemsAndOverflow();
+      this.syncMetalCanvas();
+      this.showToast("Bar size reset to default", undefined, 1800);
+      void sendBg<Settings>({
+        type: "SET_BAR_GEOMETRY",
+        barHeightPx: nextHeightPx,
+        barMaxWidthPct: nextWidthPct,
+      }).catch(() => {});
+    });
+  }
+
+  private handleCornerResizePointerMove = (e: PointerEvent): void => {
+    const st = this.activeCornerResize;
+    if (!st || st.pointerId !== e.pointerId) return;
+    if (e.buttons === 0) {
+      this.endCornerResize(st.moved, e);
+      return;
+    }
+
+    const zoom = Math.max(0.25, this.zoom);
+    const stageW = Math.max(1, st.viewportW * zoom);
+    const rawH = Math.round((e.clientY - st.barTop) * zoom);
+    const nextH = Math.max(24, Math.min(st.maxHeightPx, rawH));
+
+    const centerX = st.viewportW / 2;
+    const distFromCenter =
+      st.corner === "se" ? Math.max(0, e.clientX - centerX) : Math.max(0, centerX - e.clientX);
+    const rawW = Math.round(distFromCenter * 2 * zoom);
+    let nextPct: number;
+    if (rawW >= stageW - 16 * zoom) {
+      nextPct = 100;
+    } else {
+      const clampedW = Math.max(st.minWidthPx, Math.min(stageW, rawW));
+      nextPct = Math.max(10, Math.min(100, Math.round((clampedW / stageW) * 100)));
+    }
+
+    if (nextH !== st.currentHeightPx || nextPct !== st.currentWidthPct) {
+      st.moved = true;
+      st.currentHeightPx = nextH;
+      st.currentWidthPct = nextPct;
+    }
+
+    this.root.style.setProperty("--hb-height", `${nextH}px`);
+    this.root.style.setProperty("--hb-bar-max-w-pct", `${nextPct}%`);
+    this.root.dataset.barInset = String(nextPct < 100);
+    this.root.dataset.multiline = String(nextH >= 64);
+    this.resizeHudEl.textContent =
+      nextPct === 100 ? `Full width × ${nextH}px` : `${nextPct}% × ${nextH}px`;
+
+    this.layoutItemsAndOverflow();
+    this.barRect = this.bar.getBoundingClientRect();
+    this.scheduleResizeMetalCanvasSync();
+  };
+
+  private handleCornerResizePointerUp = (e: PointerEvent): void => {
+    const st = this.activeCornerResize;
+    if (!st || st.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.endCornerResize(true, e);
+  };
+
+  private handleCornerResizePointerCancel = (e: PointerEvent): void => {
+    const st = this.activeCornerResize;
+    if (!st || st.pointerId !== e.pointerId) return;
+    this.endCornerResize(false, e);
+  };
+
+  private endCornerResize(commit: boolean, pointerEvent?: PointerEvent): void {
+    const st = this.activeCornerResize;
+    if (!st) return;
+    this.activeCornerResize = null;
+    window.removeEventListener("pointermove", this.handleCornerResizePointerMove, {
+      capture: true,
+    });
+    window.removeEventListener("pointerup", this.handleCornerResizePointerUp, { capture: true });
+    window.removeEventListener("pointercancel", this.handleCornerResizePointerCancel, {
+      capture: true,
+    });
+    if (this.resizeMetalRafId !== null) {
+      window.cancelAnimationFrame(this.resizeMetalRafId);
+      this.resizeMetalRafId = null;
+    }
+    try {
+      if (st.handleEl.hasPointerCapture(st.pointerId)) {
+        st.handleEl.releasePointerCapture(st.pointerId);
+      }
+    } catch {
+      // Ignore release errors when pointer is already detached
+    }
+    delete this.bar.dataset.resizing;
+    this.resizeHudEl.hidden = true;
+    this.barRect = null;
+
+    if (commit && st.moved) {
+      const nextHeightPx = Math.max(24, Math.min(540, Math.round(st.currentHeightPx)));
+      const nextWidthPct = Math.max(10, Math.min(100, Math.round(st.currentWidthPct)));
+      this.settings = {
+        ...this.settings,
+        barHeightPx: nextHeightPx,
+        barMaxWidthPct: nextWidthPct,
+      };
+      this.root.style.setProperty("--hb-height", `${nextHeightPx}px`);
+      this.root.style.setProperty("--hb-bar-max-w-pct", `${nextWidthPct}%`);
+      this.root.dataset.barInset = String(nextWidthPct < 100);
+      this.root.dataset.multiline = String(nextHeightPx >= 64);
+      this.hooks.onGeometryChange?.({
+        barHeightPx: nextHeightPx,
+        barMaxWidthPct: nextWidthPct,
+      });
+      this.lastLayoutWidth = -1;
+      this.layoutItemsAndOverflow();
+      this.syncMetalCanvas();
+      void sendBg<Settings>({
+        type: "SET_BAR_GEOMETRY",
+        barHeightPx: nextHeightPx,
+        barMaxWidthPct: nextWidthPct,
+      }).catch(() => {});
+    } else if (!commit) {
+      this.root.style.setProperty("--hb-height", `${this.settings.barHeightPx}px`);
+      this.root.style.setProperty("--hb-bar-max-w-pct", `${this.settings.barMaxWidthPct}%`);
+      this.root.dataset.barInset = String(this.settings.barMaxWidthPct < 100);
+      this.root.dataset.multiline = String(this.settings.barHeightPx >= 64);
+      this.lastLayoutWidth = -1;
+      this.layoutItemsAndOverflow();
+      this.syncMetalCanvas();
+    }
+
+    if (pointerEvent && this.isOpen) {
+      const rect = this.bar.getBoundingClientRect();
+      if (
+        pointerEvent.clientX >= rect.left &&
+        pointerEvent.clientX <= rect.right &&
+        pointerEvent.clientY >= rect.top &&
+        pointerEvent.clientY <= rect.bottom
+      ) {
+        this.hooks.onBarEnter();
+      }
+    }
+    this.hooks.onLockChange("resize", false);
   }
 
   private handleThemeChange = (): void => {
@@ -1290,6 +1680,7 @@ export class HoverBarUI {
   };
 
   private handleWindowBlur = (): void => {
+    this.endCornerResize(false);
     this.resetBarSpatialEffects();
     this.hideHoverPill(false);
     this.hideTooltip(false);
@@ -1301,6 +1692,7 @@ export class HoverBarUI {
 
   private handleVisibilityChange = (): void => {
     if (document.hidden) {
+      this.endCornerResize(false);
       this.resetBarSpatialEffects();
       this.hideHoverPill(true);
       this.hideDropLine();
@@ -1371,6 +1763,8 @@ export class HoverBarUI {
     return (
       this.isOpen &&
       this.activeDrag === null &&
+      this.activeCornerResize === null &&
+      this.quickSettingsMenuEl === null &&
       !this.isMotionDisabled() &&
       this.settings.depth3d !== "flat" &&
       this.settings.visualStyle !== "high-contrast"
@@ -1383,6 +1777,10 @@ export class HoverBarUI {
     }
     if (e.pointerType !== "touch") {
       this.updateExtensionsSafeTriangle(e.clientX, e.clientY);
+    }
+    if (e.target instanceof Element && e.target.closest(".hb-resize-handle")) {
+      this.clearBarTilt();
+      return;
     }
     if (e.pointerType === "touch" || !this.canRunBarSpatialEffects()) return;
     this.pendingPtrX = e.clientX;
@@ -1413,10 +1811,11 @@ export class HoverBarUI {
 
     const canTilt =
       this.activeDrag === null &&
+      this.activeCornerResize === null &&
       this.settings.depth3d === "sculpted" &&
-      this.settings.barLayout === "floating" &&
       this.openMenus.length === 0 &&
       this.extensionsPanelEl === null &&
+      this.quickSettingsMenuEl === null &&
       this.searchMenuEl === null &&
       this.contextMenuEl === null &&
       this.searchWrap.hidden &&
@@ -1425,8 +1824,10 @@ export class HoverBarUI {
     if (canTilt) {
       const cx = (nx - 0.5) * 2;
       const cy = (ny - 0.5) * 2;
-      const tiltX = Math.max(-1.2, Math.min(1.2, -cy * 1.2));
-      const tiltY = Math.max(-1.8, Math.min(1.8, cx * 1.8));
+      const maxX = this.settings.barLayout === "floating" ? 5.5 : 3.8;
+      const maxY = this.settings.barLayout === "floating" ? 3.2 : 1.8;
+      const tiltX = Math.max(-maxX, Math.min(maxX, -cy * maxX));
+      const tiltY = Math.max(-maxY, Math.min(maxY, cx * maxY));
       this.bar.style.setProperty("--hb-tilt-x", `${tiltX.toFixed(2)}deg`);
       this.bar.style.setProperty("--hb-tilt-y", `${tiltY.toFixed(2)}deg`);
       this.bar.dataset.tilting = "true";
@@ -1457,6 +1858,7 @@ export class HoverBarUI {
       !this.isMotionDisabled() &&
       this.settings.visualStyle !== "high-contrast" &&
       this.activeDrag === null &&
+      this.activeCornerResize === null &&
       this.hoverPillEl.isConnected
     );
   }
@@ -1980,6 +2382,7 @@ export class HoverBarUI {
           prev.barLayout !== settings.barLayout ||
           prev.floatingOffsetYPx !== settings.floatingOffsetYPx ||
           prev.barHeightPx !== settings.barHeightPx ||
+          prev.barMaxWidthPct !== settings.barMaxWidthPct ||
           prev.barBorderStyle !== settings.barBorderStyle ||
           prev.barBorderWidthPx !== settings.barBorderWidthPx ||
           prev.barBorderCustomHex !== settings.barBorderCustomHex ||
@@ -1998,6 +2401,9 @@ export class HoverBarUI {
           if (this.searchMenuEl) {
             this.positionMenu(this.searchMenuEl, this.searchWrap, false);
           }
+          if (this.quickSettingsMenuEl) {
+            this.positionQuickSettingsMenu(this.quickSettingsMenuEl);
+          }
           if (this.tooltipVisible && this.tooltipAnchorEl) {
             const fromMenu = this.openMenus.some((m) => m.element.contains(this.tooltipAnchorEl));
             this.positionTooltip(this.tooltipAnchorEl, fromMenu ? "side" : "bottom");
@@ -2010,6 +2416,14 @@ export class HoverBarUI {
           this.positionExtensionsPanel(this.extensionsPanelEl, this.extensionsAnchorPoint);
         }
         this.scheduleLayout(true);
+      }
+      if (this.quickSettingsMenuEl) {
+        if (this.settingsBtn.hidden) {
+          this.closeQuickSettingsMenu(false);
+        } else {
+          this.syncQuickSettingsValues();
+          this.positionQuickSettingsMenu(this.quickSettingsMenuEl);
+        }
       }
       if (hadShadowFocus && !this.isFocusableTarget(this.shadow.activeElement)) {
         if (prevItemId) {
@@ -2030,6 +2444,10 @@ export class HoverBarUI {
         }
         this.focusBarFallback();
       }
+    } else if (needsItemRebuild && this.state && this.activeDrag === null) {
+      this.renderBarContents();
+    } else if (needsItemRebuild) {
+      this.stateDirty = true;
     }
   }
 
@@ -2094,6 +2512,9 @@ export class HoverBarUI {
       : "Pin Hover Bar open (or double-click bar)";
     this.pinBtn.title = label;
     this.pinBtn.setAttribute("aria-label", label);
+    if (this.quickSettingsMenuEl) {
+      this.syncQuickSettingsValues();
+    }
     if (changed) {
       this.triggerPinAnim(pinned ? "lock" : "unlock");
     }
@@ -2211,6 +2632,8 @@ export class HoverBarUI {
     this.root.dataset.menuDeadZone = String(Boolean(surfaceTokens?.menuInDeadZone));
     this.root.dataset.matchDropdown = String(this.settings.matchDropdownTheme);
     this.root.dataset.barInset = String(this.settings.barMaxWidthPct < 100);
+    this.root.dataset.cornerResize = String(this.settings.allowCornerResize);
+    this.root.dataset.multiline = String(this.settings.barHeightPx >= 64);
     this.root.dataset.layout = this.settings.barLayout;
     this.root.dataset.shadow = this.settings.shadowPreset;
     this.root.dataset.depth = this.settings.depth3d;
@@ -2317,6 +2740,11 @@ export class HoverBarUI {
     this.pinBtn.hidden = !this.settings.showPinButton;
     this.quickBookmarkBtn.hidden = !this.settings.showQuickBookmarkButton;
     this.settingsBtn.hidden = !this.settings.showSettingsButton;
+    this.resizeHandleSw.hidden = !this.settings.allowCornerResize;
+    this.resizeHandleSe.hidden = !this.settings.allowCornerResize;
+    if (!this.settings.allowCornerResize && this.activeCornerResize !== null) {
+      this.endCornerResize(false);
+    }
     if (this.extensionsBtn.hidden) this.clearExtensionsOpenTimer();
     if (this.pinBtn.hidden) this.clearPinAnim();
     if (this.quickBookmarkBtn.hidden) this.clearStarPop();
@@ -2363,7 +2791,9 @@ export class HoverBarUI {
           : this.settings.barHeightPx;
     const widthCss = Math.max(120, Math.round(layoutW));
     const heightCss = Math.max(24, Math.round(layoutH));
-    const dpr = Math.min(2, Math.max(1, (window.devicePixelRatio || 1) / zoom));
+    // Always synthesize at 2x supersampled resolution so fine PBR textures (such as
+    // Kyoto lacquer & brushed metals) stay crisp and aliasing-free on 1x/1.25x PC displays.
+    const dpr = Math.min(2, Math.max(2, (window.devicePixelRatio || 1) / zoom));
     const glassAlpha =
       this.settings.visualStyle === "glass" ? this.settings.glassOpacityPct / 100 : undefined;
     const isDirectMetalPreset =
@@ -2452,6 +2882,7 @@ export class HoverBarUI {
   hide(): void {
     const hadShadowFocus = this.shadow.activeElement !== null;
     this.isOpen = false;
+    this.endCornerResize(false);
     this.resetBarSpatialEffects();
     this.hideHoverPill(true);
     this.hideDropLine();
@@ -3030,11 +3461,10 @@ export class HoverBarUI {
       "scroll",
       () => {
         this.hideTooltip(false);
-        if (this.settings.overflowMode !== "scroll") return;
+        if (this.settings.overflowMode !== "scroll" && !this.wheelScrollActive) return;
         this.hideHoverPill(false);
-        if (this.openMenus.length > 0 || this.contextMenuEl) {
-          this.closeMenusFromLevel(0);
-          this.closeContextMenu();
+        if (this.openMenus.length > 0 || this.contextMenuEl || this.quickSettingsMenuEl) {
+          this.closeAllMenus();
         }
         this.scheduleScrollOverflowSync();
       },
@@ -3720,13 +4150,24 @@ export class HoverBarUI {
    * Deterministic pinned-strip budget runs first using `bar.clientWidth` only (never `itemsEl`),
    * always reserving `overflowReserve`, guaranteeing zero ResizeObserver oscillation.
    */
-  private layoutItemsAndOverflow(): void {
+  private layoutItemsAndOverflow(force = false): void {
+    if (force) this.lastLayoutWidth = -1;
     this.syncPinnedStripBudget();
     if (!this.state || this.state.items.length === 0) return;
+    const isMultiline = this.root.dataset.multiline === "true";
+    const isWheelScroll = !isMultiline && this.wheelScrollActive;
     const avail = this.itemsEl.clientWidth;
     if (avail <= 0) return;
-    if (avail === this.lastLayoutWidth) return;
+    if (
+      avail === this.lastLayoutWidth &&
+      isMultiline === this.lastLayoutMultiline &&
+      isWheelScroll === this.lastLayoutWheelScroll
+    ) {
+      return;
+    }
     this.lastLayoutWidth = avail;
+    this.lastLayoutMultiline = isMultiline;
+    this.lastLayoutWheelScroll = isWheelScroll;
 
     const children = this.getFlowItemChildren();
     if (children.length === 0) return;
@@ -3741,9 +4182,9 @@ export class HoverBarUI {
       (avail - gap * Math.max(0, children.length - 1)) / children.length,
     );
 
-    // 1. Update adaptive max-width on itemsEl ONLY if changed
+    // 1. Update adaptive max-width on itemsEl ONLY if changed (keep natural width when multi-row wrapped)
     const nextMax =
-      this.settings.density === "adaptive"
+      this.settings.density === "adaptive" && !isMultiline
         ? `${Math.max(minAdaptive, Math.min(maxSetting, perItemAvail))}px`
         : `${maxSetting}px`;
     if (nextMax !== this.lastAdaptiveMax) {
@@ -3756,7 +4197,30 @@ export class HoverBarUI {
       if (child.hidden) child.hidden = false;
     }
 
-    if (this.settings.overflowMode === "scroll") {
+    // Multi-row tall bar (>= 64px): let .hb-items wrap across scrollable rows instead of hiding in overflow chevron
+    if (isMultiline) {
+      if (this.wheelScrollActive) {
+        this.wheelScrollActive = false;
+        delete this.root.dataset.wheelScroll;
+      }
+      if (this.itemsEl.scrollLeft !== 0) {
+        this.itemsEl.scrollLeft = 0;
+      }
+      delete this.itemsEl.dataset.scrollLeft;
+      delete this.itemsEl.dataset.scrollRight;
+      this.itemsEl.dataset.overflowing = "false";
+      this.overflowItems = [];
+      this.overflowBtn.hidden = true;
+      this.syncActionsVisibility();
+      this.ensureVisibleTabStop(children);
+      this.resyncHoverPillAfterLayout();
+      return;
+    }
+
+    if (this.settings.overflowMode === "scroll" || this.wheelScrollActive) {
+      if (this.wheelScrollActive) {
+        this.overflowBtn.hidden = true;
+      }
       this.updateScrollOverflowState();
       this.ensureVisibleTabStop(children);
       this.resyncHoverPillAfterLayout();
@@ -3862,7 +4326,7 @@ export class HoverBarUI {
     this.itemsEl.dataset.scrollLeft = String(isOverflowing && scrollL > 2);
     this.itemsEl.dataset.scrollRight = String(isOverflowing && rightEdge < scrollW - 2);
     this.overflowItems = clipped;
-    this.overflowBtn.hidden = clipped.length === 0;
+    this.overflowBtn.hidden = this.wheelScrollActive || clipped.length === 0;
     this.syncActionsVisibility();
   }
 
@@ -4387,7 +4851,10 @@ export class HoverBarUI {
     this.hideTooltip(false);
     this.closeContextMenu();
     this.closeSearchMenu();
-    if (level === 0 && !preserveExtensions) this.closeExtensionsPanel(false);
+    if (level === 0) {
+      this.closeQuickSettingsMenu(false);
+      if (!preserveExtensions) this.closeExtensionsPanel(false);
+    }
     this.closeMenusFromLevel(level);
 
     const menu = el("div", {
@@ -5265,6 +5732,12 @@ export class HoverBarUI {
     menu.style.setProperty("left", `${Math.round(left)}px`);
     menu.style.setProperty("top", `${Math.round(top)}px`);
     menu.dataset.unfold = unfold;
+    if (menu.dataset.panel !== "quick-settings" && menu.dataset.panel !== "extensions") {
+      const barRect = this.bar.getBoundingClientRect();
+      const barMidStageX = (barRect.left + barRect.width / 2) * zoom;
+      const refX = side ? left + mW / 2 : (aLeft + aRight) / 2;
+      menu.dataset.scrollbarSide = refX < barMidStageX ? "left" : "right";
+    }
 
     let originX: string;
     let originY: string;
@@ -5289,6 +5762,7 @@ export class HoverBarUI {
     const hasMenu =
       this.openMenus.length > 0 ||
       this.extensionsPanelEl !== null ||
+      this.quickSettingsMenuEl !== null ||
       this.searchMenuEl !== null ||
       this.contextMenuEl !== null ||
       !this.searchWrap.hidden;
@@ -5326,6 +5800,358 @@ export class HoverBarUI {
     this.closeMenusFromLevel(0);
     this.closeContextMenu();
     this.closeExtensionsPanel(false);
+    this.closeQuickSettingsMenu(false);
+  }
+
+  // =========================================================================
+  // Quick Settings Dropdown Menu (.hb-settings-btn)
+  // =========================================================================
+
+  private toggleQuickSettingsMenu(focusFirst = false): void {
+    if (this.quickSettingsMenuEl !== null) {
+      this.closeQuickSettingsMenu(focusFirst);
+      return;
+    }
+    this.openQuickSettingsMenu(focusFirst);
+  }
+
+  private openQuickSettingsMenu(focusFirst = false): void {
+    if (!this.isOpen) return;
+    this.hooks.onLockChange("quickSettings", true);
+    this.hideTooltip(false);
+    this.closeMenusFromLevel(0);
+    this.closeContextMenu();
+    this.closeExtensionsPanel(false);
+    if (!this.searchWrap.hidden) {
+      this.closeSearch(false);
+    }
+
+    const menu = el("div", {
+      className: "hb-menu hb-qs-menu",
+      dataset: { level: "0", panel: "quick-settings" },
+      attrs: { role: "menu", "aria-label": "Quick settings" },
+    });
+    menu.addEventListener("pointerenter", () => this.hooks.onBarEnter());
+    menu.addEventListener("pointerleave", (e) => this.handlePointerLeaveSurface(e));
+    menu.addEventListener("click", (e) => e.stopPropagation());
+
+    const makeRow = (
+      action: string,
+      label: string,
+      opts: { icon?: keyof typeof ICON_TEMPLATES; subtleValue?: boolean; onRun: () => void },
+    ): HTMLButtonElement => {
+      const valueEl = el("span", {
+        className: "hb-qs-value",
+        dataset: opts.subtleValue ? { variant: "subtle" } : undefined,
+      });
+      const textEl = el("span", { className: "hb-menu-item-text" }, label);
+      const children: HTMLElement[] = [];
+      if (opts.icon) {
+        children.push(el("span", { className: "hb-menu-action-icon" }, cloneIcon(opts.icon)));
+      }
+      children.push(textEl, valueEl);
+      const btn = el(
+        "button",
+        {
+          className: "hb-menu-item",
+          type: "button",
+          dataset: { quickAction: action },
+          attrs: { role: "menuitem" },
+        },
+        ...children,
+      );
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        opts.onRun();
+      });
+      return btn;
+    };
+
+    menu.appendChild(
+      makeRow("reset-scroll", "Reset Bar Scroll", {
+        onRun: () => {
+          this.resetBarScroll(true);
+          this.closeQuickSettingsMenu(false);
+        },
+      }),
+    );
+
+    menu.appendChild(
+      makeRow("reset-size", "Reset Bar Size", {
+        onRun: () => {
+          const nextHeightPx = 34;
+          const nextWidthPct = 100;
+          this.settings = {
+            ...this.settings,
+            barHeightPx: nextHeightPx,
+            barMaxWidthPct: nextWidthPct,
+          };
+          this.root.style.setProperty("--hb-height", `${nextHeightPx}px`);
+          this.root.style.setProperty("--hb-bar-max-w-pct", `${nextWidthPct}%`);
+          this.root.dataset.barInset = "false";
+          this.root.dataset.multiline = "false";
+          this.hooks.onGeometryChange?.({
+            barHeightPx: nextHeightPx,
+            barMaxWidthPct: nextWidthPct,
+          });
+          this.layoutItemsAndOverflow(true);
+          this.syncMetalCanvas();
+          this.showToast("Bar size reset to default", undefined, 1800);
+          this.closeQuickSettingsMenu(false);
+          void sendBg<Settings>({
+            type: "SET_BAR_GEOMETRY",
+            barHeightPx: nextHeightPx,
+            barMaxWidthPct: nextWidthPct,
+          }).catch(() => {});
+        },
+      }),
+    );
+
+    menu.appendChild(el("div", { className: "hb-menu-sep", attrs: { role: "separator" } }));
+
+    menu.appendChild(
+      makeRow("toggle-pin", "Pin Bar Open", {
+        onRun: () => {
+          this.hooks.onTogglePin();
+          this.syncQuickSettingsValues();
+        },
+      }),
+    );
+
+    menu.appendChild(
+      makeRow("cycle-layout", "Bar Layout", {
+        onRun: () => {
+          const nextLayout: BarLayout =
+            this.settings.barLayout === "floating" ? "edge" : "floating";
+          this.applyQuickBarPref({ barLayout: nextLayout });
+        },
+      }),
+    );
+
+    menu.appendChild(
+      makeRow("cycle-depth", "3D Depth", {
+        onRun: () => {
+          const nextDepth: Depth3DMode =
+            this.settings.depth3d === "flat"
+              ? "subtle"
+              : this.settings.depth3d === "subtle"
+                ? "sculpted"
+                : "flat";
+          this.applyQuickBarPref({ depth3d: nextDepth });
+        },
+      }),
+    );
+
+    menu.appendChild(
+      makeRow("toggle-corner-resize", "Corner Resize", {
+        onRun: () => {
+          this.applyQuickBarPref({ allowCornerResize: !this.settings.allowCornerResize });
+        },
+      }),
+    );
+
+    menu.appendChild(
+      makeRow("cycle-folder-style", "Folder Icons", {
+        onRun: () => {
+          const nextStyle: FolderIconStyle =
+            this.settings.folderIconStyle === "chrome"
+              ? "filled"
+              : this.settings.folderIconStyle === "filled"
+                ? "minimal"
+                : "chrome";
+          this.applyQuickBarPref({ folderIconStyle: nextStyle });
+        },
+      }),
+    );
+
+    menu.appendChild(
+      makeRow("cycle-theme-mode", "Theme Mode", {
+        onRun: () => {
+          const nextTheme: ThemeMode =
+            this.settings.themeMode === "auto"
+              ? "light"
+              : this.settings.themeMode === "light"
+                ? "dark"
+                : "auto";
+          this.applyQuickBarPref({ themeMode: nextTheme });
+        },
+      }),
+    );
+
+    menu.appendChild(el("div", { className: "hb-menu-sep", attrs: { role: "separator" } }));
+
+    menu.appendChild(
+      makeRow("open-settings", "Settings", {
+        icon: "settings",
+        subtleValue: true,
+        onRun: () => {
+          this.closeQuickSettingsMenu(false);
+          void sendBg({ type: "OPEN_OPTIONS" }).catch(() => {});
+        },
+      }),
+    );
+
+    menu.addEventListener("keydown", (e) => {
+      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(".hb-menu-item"));
+      if (items.length === 0) return;
+      const curIdx = items.indexOf(this.shadow.activeElement as HTMLButtonElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        items[(curIdx + 1) % items.length]?.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        items[(curIdx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        e.stopPropagation();
+        items[0]?.focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        e.stopPropagation();
+        items[items.length - 1]?.focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeQuickSettingsMenu(true);
+      }
+    });
+
+    this.quickSettingsMenuEl = menu;
+    this.syncQuickSettingsValues();
+    this.stage.appendChild(menu);
+    this.positionQuickSettingsMenu(menu);
+    this.settingsBtn.setAttribute("aria-expanded", "true");
+    this.settingsBtn.dataset.menuOpen = "true";
+    this.syncBarMenuState();
+
+    if (focusFirst) {
+      menu.querySelector<HTMLButtonElement>(".hb-menu-item")?.focus();
+    }
+  }
+
+  private positionQuickSettingsMenu(menu: HTMLElement): void {
+    const aRect = this.settingsBtn.getBoundingClientRect();
+    const zoom = this.zoom;
+    const stageW = this.stage.clientWidth || window.innerWidth * zoom;
+    const stageH = this.stage.clientHeight || window.innerHeight * zoom;
+    const aLeft = aRect.left * zoom;
+    const aRight = aRect.right * zoom;
+    const barBottom = this.getBarBottomStagePx();
+    const mW = menu.offsetWidth;
+    const mH = menu.offsetHeight;
+
+    let left = aRight - mW;
+    if (left < 8) left = 8;
+    if (left + mW > stageW - 8) left = Math.max(8, stageW - mW - 8);
+    let top = this.settings.barLayout === "floating" ? barBottom + 4 : barBottom - 1;
+    if (top + mH > stageH - 8) {
+      top = Math.max(8, stageH - mH - 8);
+    }
+    top = Math.max(8, top);
+
+    menu.style.setProperty("left", `${Math.round(left)}px`);
+    menu.style.setProperty("top", `${Math.round(top)}px`);
+    menu.dataset.unfold = "down";
+    const relX = Math.max(12, Math.min(Math.max(12, mW - 12), (aLeft + aRight) / 2 - left));
+    menu.style.setProperty("--hb-origin-x", `${Math.round(relX)}px`);
+    menu.style.setProperty("--hb-origin-y", "0px");
+  }
+
+  private syncQuickSettingsValues(): void {
+    const menu = this.quickSettingsMenuEl;
+    if (!menu) return;
+    const setPill = (action: string, text: string, active?: boolean) => {
+      const valueEl = menu.querySelector<HTMLElement>(
+        `[data-quick-action="${action}"] .hb-qs-value`,
+      );
+      if (!valueEl) return;
+      valueEl.textContent = text;
+      if (active === undefined) {
+        delete valueEl.dataset.active;
+      } else {
+        valueEl.dataset.active = String(active);
+      }
+    };
+
+    const isScrolled =
+      this.wheelScrollActive || this.itemsEl.scrollLeft > 0 || this.itemsEl.scrollTop > 0;
+    setPill("reset-scroll", isScrolled ? "Reset" : "Normal", isScrolled ? true : undefined);
+    setPill("reset-size", `${this.settings.barMaxWidthPct}% × ${this.settings.barHeightPx}px`);
+    setPill("toggle-pin", this.isPinned ? "On" : "Off", this.isPinned);
+    setPill(
+      "cycle-layout",
+      this.settings.barLayout === "floating" ? "Floating" : "Edge",
+      this.settings.barLayout === "floating",
+    );
+    setPill(
+      "cycle-depth",
+      this.settings.depth3d === "sculpted"
+        ? "Sculpted"
+        : this.settings.depth3d === "subtle"
+          ? "Subtle"
+          : "Flat",
+      this.settings.depth3d !== "flat",
+    );
+    setPill(
+      "toggle-corner-resize",
+      this.settings.allowCornerResize ? "On" : "Off",
+      this.settings.allowCornerResize,
+    );
+    setPill(
+      "cycle-folder-style",
+      this.settings.folderIconStyle === "filled"
+        ? "Filled"
+        : this.settings.folderIconStyle === "minimal"
+          ? "Minimal"
+          : "Chrome",
+    );
+    setPill(
+      "cycle-theme-mode",
+      this.settings.themeMode === "light"
+        ? "Light"
+        : this.settings.themeMode === "dark"
+          ? "Dark"
+          : "Auto",
+    );
+    setPill("open-settings", "Full page");
+  }
+
+  private applyQuickBarPref(patch: {
+    barLayout?: BarLayout;
+    depth3d?: Depth3DMode;
+    allowCornerResize?: boolean;
+    folderIconStyle?: FolderIconStyle;
+    themeMode?: ThemeMode;
+  }): void {
+    const nextSettings: Settings = { ...this.settings, ...patch };
+    this.applySettings(nextSettings);
+    this.syncQuickSettingsValues();
+    if (this.quickSettingsMenuEl) {
+      this.positionQuickSettingsMenu(this.quickSettingsMenuEl);
+    }
+    void sendBg<Settings>({ type: "SET_QUICK_BAR_PREF", ...patch })
+      .then((confirmed) => {
+        if (confirmed) {
+          this.applySettings(confirmed);
+        }
+      })
+      .catch(() => {});
+  }
+
+  private closeQuickSettingsMenu(restoreFocus = false): void {
+    if (!this.quickSettingsMenuEl) return;
+    this.quickSettingsMenuEl.remove();
+    this.quickSettingsMenuEl = null;
+    this.settingsBtn.setAttribute("aria-expanded", "false");
+    delete this.settingsBtn.dataset.menuOpen;
+    this.syncBarMenuState();
+    this.hooks.onLockChange("quickSettings", false);
+    if (restoreFocus && this.isFocusableTarget(this.settingsBtn)) {
+      this.settingsBtn.focus({ preventScroll: true });
+    }
   }
 
   // =========================================================================
@@ -5637,7 +6463,7 @@ export class HoverBarUI {
       items.push({
         icon: "search",
         label: "Search bookmarks",
-        shortcut: "/",
+        shortcut: "Alt+/",
         run: () => this.openSearch(),
       });
     }
@@ -5673,7 +6499,7 @@ export class HoverBarUI {
           : isGlobal
             ? "Pin bar open (all tabs)"
             : "Pin bar open",
-        shortcut: "Alt+Shift+P",
+        shortcut: "Alt+Shift+L",
         run: () => this.hooks.onTogglePin(),
       });
     }
@@ -6478,6 +7304,7 @@ export class HoverBarUI {
   ): void {
     this.hideTooltip(false);
     this.closeContextSubMenu();
+    this.closeQuickSettingsMenu(false);
     const fallbackActive = this.shadow.activeElement ?? document.activeElement;
     this.contextPrevFocusEl =
       returnFocusEl && this.isFocusableTarget(returnFocusEl)
@@ -8143,6 +8970,7 @@ export class HoverBarUI {
     const existingPrev = this.contextPrevFocusEl ?? this.prevFocusEl;
     this.closeMenusFromLevel(0);
     this.closeContextMenu();
+    this.closeQuickSettingsMenu(false);
     if (!this.searchWrap.hidden) {
       this.closeSearch(false);
     }
@@ -10134,6 +10962,9 @@ export class HoverBarUI {
   }
 
   private handlePointerLeaveSurface(e: PointerEvent): void {
+    if (this.activeCornerResize !== null) {
+      return;
+    }
     const related = e.relatedTarget as Node | null;
     if (related && this.shadow.contains(related)) {
       return;
@@ -10142,6 +10973,9 @@ export class HoverBarUI {
   }
 
   private handleGlobalPointerDown = (e: Event): void => {
+    if (this.activeCornerResize !== null) {
+      return;
+    }
     if (this.activeDrag !== null && e instanceof PointerEvent && e.buttons === 0) {
       this.endInternalDrag(false);
     }
@@ -10150,6 +10984,7 @@ export class HoverBarUI {
       !this.isOpen &&
       this.openMenus.length === 0 &&
       !this.extensionsPanelEl &&
+      !this.quickSettingsMenuEl &&
       !this.contextMenuEl &&
       !this.searchMenuEl &&
       this.searchWrap.hidden
@@ -10162,6 +10997,7 @@ export class HoverBarUI {
     if (
       this.openMenus.length > 0 ||
       this.extensionsPanelEl ||
+      this.quickSettingsMenuEl ||
       this.contextMenuEl ||
       this.searchMenuEl ||
       !this.searchWrap.hidden
@@ -10177,6 +11013,10 @@ export class HoverBarUI {
   private handleEscapeKey(e: KeyboardEvent): void {
     if (!this.isOpen || this.dialogEl.open) return;
     e.preventDefault();
+    if (this.activeCornerResize !== null) {
+      this.endCornerResize(false);
+      return;
+    }
     if (this.activeDrag !== null) {
       this.endInternalDrag(false);
       return;
@@ -10186,7 +11026,8 @@ export class HoverBarUI {
       this.tooltipVisible &&
       this.searchWrap.hidden &&
       !this.contextMenuEl &&
-      !this.extensionsPanelEl
+      !this.extensionsPanelEl &&
+      !this.quickSettingsMenuEl
     ) {
       this.hideTooltip(false);
       return;
@@ -10207,6 +11048,10 @@ export class HoverBarUI {
     if (this.contextMenuEl) {
       this.closeContextMenu();
       this.restoreContextFocus();
+      return;
+    }
+    if (this.quickSettingsMenuEl) {
+      this.closeQuickSettingsMenu(true);
       return;
     }
     if (this.extensionsPanelEl) {
@@ -10238,50 +11083,51 @@ export class HoverBarUI {
     }
   }
 
+  private handleGlobalAltSlashCapture = (e: KeyboardEvent): void => {
+    if (!e.isTrusted) return;
+    if (!this.isOpen) return;
+    // Pressing "Alt+/" opens inline bookmark search (or focuses extensions search) whenever the bar is open —
+    // works both while hovering AND while pinned without ever hijacking bare "/" on GitHub/YouTube/Gmail.
+    if (
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      (e.key === "/" || e.code === "Slash") &&
+      !this.dialogEl.open
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.extensionsPanelEl && this.extensionsSearchInput) {
+        this.extensionsSearchInput.focus();
+        this.extensionsSearchInput.select();
+      } else if (this.searchWrap.hidden) {
+        this.openSearch();
+      } else {
+        this.searchInput.focus();
+        this.searchInput.select();
+      }
+    }
+  };
+
   private handleGlobalKeyDown = (e: KeyboardEvent): void => {
     if (!e.isTrusted) return;
     if (!this.isOpen) return;
     if (e.key === "Escape") {
       this.handleEscapeKey(e);
-      return;
-    }
-
-    // Pressing "/" on the host page opens inline search ONLY while transiently revealed (never hijack "/" on GitHub/YouTube/Gmail when pinned!)
-    if (
-      e.key === "/" &&
-      !this.isPinned &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey &&
-      this.searchWrap.hidden &&
-      !this.dialogEl.open
-    ) {
-      const originTarget = e.composedPath()[0];
-      const inEditable =
-        originTarget instanceof HTMLInputElement ||
-        originTarget instanceof HTMLTextAreaElement ||
-        originTarget instanceof HTMLSelectElement ||
-        (originTarget instanceof HTMLElement && originTarget.isContentEditable);
-      if (!inEditable) {
-        e.preventDefault();
-        if (this.extensionsPanelEl && this.extensionsSearchInput) {
-          this.extensionsSearchInput.focus();
-          this.extensionsSearchInput.select();
-        } else {
-          this.openSearch();
-        }
-      }
     }
   };
 
   destroy(): void {
     this.resizeObserver.disconnect();
+    this.endCornerResize(false);
     clearSurfaceCanvas(this.metalCanvasEl);
     this.themeMedia.removeEventListener("change", this.handleThemeChange);
     this.reducedMotionMedia.removeEventListener("change", this.handleReducedMotionChange);
     window.removeEventListener("pointerdown", this.handleGlobalPointerDown, { capture: true });
     window.removeEventListener("dragend", this.handleGlobalDragEnd, { capture: true });
-    window.removeEventListener("keydown", this.handleGlobalKeyDown);
+    window.removeEventListener("keydown", this.handleGlobalKeyDown, { capture: false });
+    window.removeEventListener("keydown", this.handleGlobalAltSlashCapture, { capture: true });
     window.removeEventListener("blur", this.handleWindowBlur);
     document.removeEventListener("visibilitychange", this.handleVisibilityChange);
     this.resetBarSpatialEffects();
@@ -10294,8 +11140,10 @@ export class HoverBarUI {
     this.clearPinAnim();
     this.closeContextMenu();
     this.closeExtensionsPanel(false);
+    this.closeQuickSettingsMenu(false);
     if (this.layoutRafId !== null) window.cancelAnimationFrame(this.layoutRafId);
     if (this.scrollOverflowRafId !== null) window.cancelAnimationFrame(this.scrollOverflowRafId);
+    if (this.resizeMetalRafId !== null) window.cancelAnimationFrame(this.resizeMetalRafId);
     if (this.hidePopoverTimer !== null) window.clearTimeout(this.hidePopoverTimer);
     if (this.microHoverTimer !== null) window.clearTimeout(this.microHoverTimer);
     if (this.barHoverSwitchTimer !== null) window.clearTimeout(this.barHoverSwitchTimer);

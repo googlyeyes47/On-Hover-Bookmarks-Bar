@@ -731,6 +731,8 @@ export function createLivePreview(
       motionStyle: "spring",
       motion: "on",
       barBorder: "subtle",
+      cornerResize: "true",
+      multiline: "false",
     },
   });
 
@@ -1189,6 +1191,9 @@ export function createLivePreview(
       sheenRaf = null;
     }
     delete barEl.dataset.sheen;
+    delete barEl.dataset.tilting;
+    barEl.style.removeProperty("--hb-tilt-x");
+    barEl.style.removeProperty("--hb-tilt-y");
   };
 
   barEl.addEventListener(
@@ -1203,7 +1208,7 @@ export function createLivePreview(
         cur.depth3d === "flat" ||
         cur.visualStyle === "high-contrast"
       ) {
-        if (barEl.dataset.sheen) resetBarSheen();
+        if (barEl.dataset.sheen || barEl.dataset.tilting) resetBarSheen();
         return;
       }
       lastSheenX = ev.clientX;
@@ -1218,6 +1223,26 @@ export function createLivePreview(
         barEl.style.setProperty("--hb-spot-x", `${(nx * 100).toFixed(1)}%`);
         barEl.style.setProperty("--hb-spot-y", `${(ny * 100).toFixed(1)}%`);
         barEl.dataset.sheen = "on";
+        const s = getCurrentSettings();
+        if (s.depth3d === "sculpted" && barEl.dataset.hasMenu !== "true") {
+          const cx = (nx - 0.5) * 2;
+          const cy = (ny - 0.5) * 2;
+          const maxX = s.barLayout === "floating" ? 5.5 : 3.8;
+          const maxY = s.barLayout === "floating" ? 3.2 : 1.8;
+          barEl.style.setProperty(
+            "--hb-tilt-x",
+            `${Math.max(-maxX, Math.min(maxX, -cy * maxX)).toFixed(2)}deg`,
+          );
+          barEl.style.setProperty(
+            "--hb-tilt-y",
+            `${Math.max(-maxY, Math.min(maxY, cx * maxY)).toFixed(2)}deg`,
+          );
+          barEl.dataset.tilting = "true";
+        } else {
+          delete barEl.dataset.tilting;
+          barEl.style.removeProperty("--hb-tilt-x");
+          barEl.style.removeProperty("--hb-tilt-y");
+        }
       });
     },
     { passive: true },
@@ -1440,7 +1465,7 @@ export function createLivePreview(
     if (!s.showSearchButton) {
       hiddenAdded++;
       dropdownMenu.appendChild(
-        makeCtxRow(makeSearchSvg(13), "Search Bookmarks", "/", dismissIfUnpinned),
+        makeCtxRow(makeSearchSvg(13), "Search Bookmarks", "Alt+/", dismissIfUnpinned),
       );
     }
 
@@ -2512,7 +2537,7 @@ export function createLivePreview(
         ? barEl.clientHeight
         : rect.height > 12
           ? rect.height
-          : s.barHeightPx || 34,
+          : Math.min(160, s.barHeightPx || 34),
     );
     const bgAlpha = Math.max(0.55, Math.min(0.98, s.glassOpacityPct / 100));
     const isDirectMetalPreset = s.themeSurfaceMode === "preset" && isMetalFinishId(s.themePresetId);
@@ -2526,7 +2551,7 @@ export function createLivePreview(
     renderSurfaceBarToCanvas(previewMetalCanvas, finish, {
       widthCss,
       heightCss,
-      dpr: Math.min(2, window.devicePixelRatio || 1),
+      dpr: Math.min(2, Math.max(2, window.devicePixelRatio || 1)),
       glassAlpha: s.visualStyle === "glass" ? bgAlpha : undefined,
       customBaseHex,
       showChamfer: s.depth3d !== "flat",
@@ -2596,6 +2621,8 @@ export function createLivePreview(
     previewRoot.dataset.deadZone = String(Boolean(surfaceTokens?.inDeadZone));
     previewRoot.dataset.menuDeadZone = String(Boolean(surfaceTokens?.menuInDeadZone));
     previewRoot.dataset.barInset = s.barMaxWidthPct < 100 ? "true" : "false";
+    previewRoot.dataset.cornerResize = String(s.allowCornerResize);
+    previewRoot.dataset.multiline = String(s.barHeightPx >= 64);
     previewRoot.dataset.style = s.visualStyle;
     previewRoot.dataset.layout = s.barLayout;
     previewRoot.dataset.shadow = s.shadowPreset;
@@ -2833,7 +2860,7 @@ export function createLivePreview(
     setUiLabelText(telemetryWcagEl, `${wcagGrade} ${barCr.toFixed(1)}:1`);
     telemetryWcagEl.title = `Bar text contrast ${barCr.toFixed(1)}:1 · Menu text ${telemetryTokens.menuTextContrast.toFixed(1)}:1`;
 
-    telemetrySpecEl.textContent = `${LAYOUT_LABELS[s.barLayout]} · ${s.barHeightPx}px · ${s.fontSizePx}px · r${s.itemRadiusPx}`;
+    telemetrySpecEl.textContent = `${LAYOUT_LABELS[s.barLayout]} · ${s.barMaxWidthPct < 100 ? `${s.barMaxWidthPct}% × ` : ""}${s.barHeightPx}px · ${s.fontSizePx}px · r${s.itemRadiusPx}`;
 
     const syncBytes = JSON.stringify(s).length;
     const pct = Math.min(

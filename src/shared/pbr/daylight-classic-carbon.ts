@@ -60,16 +60,16 @@ export const LAB3_THEME_SPECS: readonly Lab3ThemeSpec[] = [
   {
     id: "kyoto-obsidian",
     name: "Kyoto Ink & Gold",
-    editionTitle: "Sumi-Ink Silk & Gold Horizon",
-    subtitle: "Deep woven sumi-ink urushi silk (#10181b) with subtle brushed gold horizon",
+    editionTitle: "Wajima Urushi Lacquer & 24K Kinpun",
+    subtitle: "Mirror-polished Wajima urushi lacquer & sumi-ink cloud wash with 24K kinpun gold",
     section: "protected",
-    badge: "PROTECTED · PRAISED",
+    badge: "ELEVATED · WAJIMA URUSHI",
     targetModule: "dark-daylight.ts",
     isDark: true,
     textHex: "#ffffff",
-    swatchHex: "#10181B",
-    targetMinCR: 8.0,
-    targetMaxMs: 16.0,
+    swatchHex: "#0B0D12",
+    targetMinCR: 15.0,
+    targetMaxMs: 3.0,
   },
   {
     id: "botanical-porcelain",
@@ -571,36 +571,6 @@ function hash2Dsigned(ix: number, iy: number, seed: number): number {
   return hash2D(ix, iy, seed) * 2 - 1;
 }
 
-function valueNoise2D(x: number, y: number, seed: number): number {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const u = fx * fx * (3 - 2 * fx);
-  const v = fy * fy * (3 - 2 * fy);
-  const a = hash2D(ix, iy, seed);
-  const b = hash2D(ix + 1, iy, seed);
-  const c = hash2D(ix, iy + 1, seed);
-  const d = hash2D(ix + 1, iy + 1, seed);
-  const ab = a + (b - a) * u;
-  const cd = c + (d - c) * u;
-  return (ab + (cd - ab) * v) * 2 - 1;
-}
-
-function fbm2D(x: number, y: number, seed: number, octaves = 3): number {
-  let sum = 0;
-  let amp = 0.56;
-  let freq = 1;
-  let norm = 0;
-  for (let o = 0; o < octaves; o++) {
-    sum += amp * valueNoise2D(x * freq, y * freq, seed + o * 1013);
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2.04;
-  }
-  return sum / norm;
-}
-
 function clamp01(v: number): number {
   return v <= 0 ? 0 : Math.min(v, 1);
 }
@@ -856,35 +826,6 @@ function getMaterialLut2D(
     LUT2D_CACHE.clear();
   }
   LUT2D_CACHE.set(fullKey, lut);
-  return lut;
-}
-
-const LUT1D_CACHE = new Map<string, Uint32Array>();
-
-function getRampLut1D(
-  key: string,
-  sRGB: RgbTuple,
-  mRGB: RgbTuple,
-  hRGB: RgbTuple,
-  gRGB: RgbTuple,
-  isDark: boolean,
-  targetCR: number,
-  alphaByte: number,
-): Uint32Array {
-  const fullKey = `${key}|${targetCR.toFixed(2)}|${alphaByte}`;
-  const cached = LUT1D_CACHE.get(fullKey);
-  if (cached) return cached;
-  const lut = new Uint32Array(512);
-  const stops: readonly [RgbTuple, RgbTuple, RgbTuple, RgbTuple] = [sRGB, mRGB, hRGB, gRGB];
-  for (let i = 0; i < 512; i++) {
-    const [r, g, b] = evalRamp4(stops, i / 511);
-    const [ri, gi, bi] = enforceAaaRgb(r, g, b, isDark, targetCR);
-    lut[i] = packRgba32(ri, gi, bi, alphaByte);
-  }
-  if (LUT1D_CACHE.size >= 32) {
-    LUT1D_CACHE.clear();
-  }
-  LUT1D_CACHE.set(fullKey, lut);
   return lut;
 }
 
@@ -1424,8 +1365,30 @@ export function renderDarkOledPureIntoImageData(
 }
 
 // ============================================================================
-// 2. PROTECTED: kyoto-obsidian — Sumi-Ink Silk & Gold Horizon
+// 2. ELEVATED: kyoto-obsidian — Wajima Urushi Lacquer & 24K Kinpun
 // ============================================================================
+
+const KYOTO_WAJIMA_PALETTE: MaterialPalette2D = {
+  // Neutral-cool roiro-urushi liquid black lacquer (#06070a -> #10141d -> #1c2230 -> #222836)
+  shadow: [5.5, 6.5, 9.5],
+  mid: [14.5, 17.5, 25.0],
+  high: [25.5, 29.5, 39.5],
+  glint: [33.5, 37.0, 46.0],
+  // Deep abyssal sumi-indigo ink troughs
+  tintLow: {
+    shadow: [4.5, 5.5, 10.0],
+    mid: [11.5, 15.5, 26.0],
+    high: [21.5, 27.5, 41.0],
+    glint: [29.5, 35.5, 48.0],
+  },
+  // Warm moonlit ivory-pearl 20-coat hand-rubbed urushi clear-coat dome sheen
+  tintHigh: {
+    shadow: [7.5, 8.0, 10.0],
+    mid: [19.0, 20.0, 24.0],
+    high: [30.0, 31.0, 35.5],
+    glint: [37.0, 38.0, 42.5],
+  },
+};
 
 export function renderKyotoSumiSilkIntoImageData(
   imageData: ImageData,
@@ -1437,105 +1400,122 @@ export function renderKyotoSumiSilkIntoImageData(
   const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
   const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte)));
   const dpr = Math.max(1, Math.min(3, Number.isFinite(opts.dpr) && opts.dpr > 0 ? opts.dpr : 2));
-  const seed = hashString("kyoto-obsidian__c4_r5") ^ 0x91e4c3;
+  const seed = hashString("kyoto-obsidian__wajima_urushi_v2") ^ 0x91e4c3;
   const invW = 1 / Math.max(1, W - 1);
   const invH = 1 / Math.max(1, H - 1);
 
-  const rig = getStudioRigLut("kyoto_c4_protected", {
-    x0: 0.37,
-    wL0: 0.11,
-    wR0: 0.155,
-    a0: 1.02,
-    coreW: 0.052,
-    coreA: 0.24,
-    x1: 0.78,
-    wL1: 0.086,
-    wR1: 0.122,
-    a1: 0.78,
-    ambient: 0.145,
-    toePow: 1.5,
-    knee: 0.29,
+  // Broad, serene gallery overhead lighting (wide softboxes, zero harsh hot spots)
+  const rig = getStudioRigLut("kyoto_wajima_v2", {
+    x0: 0.31,
+    wL0: 0.25,
+    wR0: 0.35,
+    a0: 0.78,
+    coreW: 0.14,
+    coreA: 0.18,
+    x1: 0.79,
+    wL1: 0.21,
+    wR1: 0.28,
+    a1: 0.48,
+    ambient: 0.17,
+    toePow: 1.42,
+    knee: 0.3,
   });
   const rigL = rig.light;
   const rigS = rig.spec;
 
-  const lut32 = getRampLut1D(
-    "sumi_silk_protected",
-    [5.5, 9.5, 14.5],
-    [19, 29, 40],
-    [40, 57, 72],
-    [62, 82, 99],
+  // 2D AAA-enforced LUT: >= 15.2:1 vs #ffffff (>= 13.38:1 vs #f5f0e6) on every body pixel
+  const lut2d = getMaterialLut2D(
+    "kyoto_wajima_urushi_v3",
+    KYOTO_WAJIMA_PALETTE,
     true,
-    8.08,
+    15.2,
     alphaByte,
   );
 
-  const invStep = 0.125;
+  // Smooth bilinear grid (8px for bars, 4px for swatches) in DPI-independent CSS space:
+  // organic sumi-e ink cloud washes & mokume-nuri fluid wisps with zero bricks, zero tiling,
+  // zero aliasing at 1x-3x DPR, and < 3 ms synthesis time.
+  const step = opts.isSwatch ? 4 : 8;
+  const invStep = 1 / step;
   const gw = Math.ceil(W * invStep) + 3;
   const gh = Math.ceil(H * invStep) + 3;
-  const inkWash = ensureFloat("c1", gw * gh);
-  const sx = opts.isSwatch ? 0.035 : 0.02;
-  const sy = opts.isSwatch ? 0.082 : 0.095;
-  const inkSeed = seed ^ 0x229;
+  const inkCloud = ensureFloat("c1", gw * gh);
+  const inkFlow = ensureFloat("c2", gw * gh);
+
+  const cssStep = step / dpr;
+  const baseScaleX = opts.isSwatch ? 0.017 : 0.0052;
+  const baseScaleY = opts.isSwatch ? 0.028 : 0.022;
+  const cosAng = 0.9781; // ~12 deg organic calligraphy sumi-brush flow angle
+  const sinAng = 0.2079;
+  const oxA = (seed & 0xff) * 0.73 + 11.4;
+  const oyA = ((seed >>> 8) & 0xff) * 0.61 + 7.2;
+  const oxB = ((seed >>> 16) & 0xff) * 0.57 + 29.8;
+  const oyB = ((seed >>> 24) & 0xff) * 0.67 + 19.3;
+
   for (let gy = 0; gy < gh; gy++) {
     const row = gy * gw;
-    const ny = gy * sy;
+    const cy = gy * cssStep;
     for (let gx = 0; gx < gw; gx++) {
-      let nx = gx * sx;
-      let py = ny;
-      const wx = valueNoise2D(nx * 0.68 + 3.1, py * 0.68 + 1.7, inkSeed ^ 0x51a3);
-      const wy = valueNoise2D(nx * 0.68 + 8.3, py * 0.68 + 5.9, inkSeed ^ 0x9c21);
-      nx += wx * 1.25;
-      py += wy * 1.25;
-      inkWash[row + gx] = fbm2D(nx, py, inkSeed, 3);
+      const cx = gx * cssStep;
+      const rx = cx * cosAng + cy * sinAng;
+      const ry = -cx * sinAng + cy * cosAng;
+
+      const nx = rx * baseScaleX;
+      const ny = ry * baseScaleY;
+
+      // Broad organic domain warp for flowing sumi-e ink diffusion in liquid lacquer
+      const wx = fastNoise2D(nx * 0.9, ny * 0.9, oxA + 3.1, oyA + 1.7);
+      const wy = fastNoise2D(nx * 0.9, ny * 0.9, oxB + 8.3, oyB + 5.9);
+
+      const rawCloud = fastFbm2D(nx + wx * 0.96, ny + wy * 0.78, oxA, oyA, 3);
+      const cloud = clamp01(0.5 + 0.68 * rawCloud);
+      // Sculptural S-curve contrast: velvety abyssal obsidian pools beside luminous sumi mist
+      const smoothCloud = cloud * cloud * (3 - 2 * cloud);
+      inkCloud[row + gx] = smoothCloud;
+
+      // Liquid mokume-nuri / flowing water-ink contour wisps (~26-38 CSS px wavelength -> zero aliasing)
+      const flowPotential =
+        ny * 1.38 +
+        nx * 0.36 +
+        fastNoise2D(nx * 1.35 + wx * 0.7, ny * 1.35 + wy * 0.7, oxB, oyB) * 1.05;
+      const waveIdx = ((flowPotential * 256) | 0) & 255;
+      const ribbon = 0.5 + 0.5 * (SIN256[waveIdx] ?? 0);
+      const rib2 = ribbon * ribbon;
+      // Asymmetric broad envelope so wispy ink currents emerge organically & fade into abyssal black
+      const veil = clamp01(
+        0.46 + 0.72 * fastNoise2D(nx * 0.64 + 1.4, ny * 0.8 + 4.2, oxB + 14.2, oyA + 6.7),
+      );
+      inkFlow[row + gx] = rib2 * ribbon * veil * (0.35 + 0.65 * smoothCloud);
     }
   }
 
-  const scale = dpr * 0.5;
-  const weftPitch = Math.max(2.0, (opts.isSwatch ? 3.2 : 2.35) * scale);
-  const warpPitch = Math.max(1.8, (opts.isSwatch ? 2.8 : 2.05) * scale);
-  const invWeft = 1 / weftPitch;
-  const invWarp = 1 / warpPitch;
-
-  const warpWave = ensureFloat("r0", W);
-  const warpPhaseX = ensureFloat("r1", W);
-  const warpTone = ensureFloat("r2", W);
+  // Precompute horizontal gallery lighting per column x
+  const colLight = ensureFloat("r0", W);
+  const colSpec = ensureFloat("r1", W);
+  const uOff = opts.isSwatch ? 0.14 : 0.0;
+  const uSpan = opts.isSwatch ? 0.52 : 1.0;
   for (let x = 0; x < W; x++) {
-    const xf = x * invWarp;
-    warpWave[x] = 0.5 + 0.5 * Math.cos(xf * Math.PI * 2);
-    warpPhaseX[x] = (xf / 3.0) * 256;
-    warpTone[x] = (hash2D(Math.floor(xf), 53, seed) - 0.5) * 0.11;
+    const u = uOff + x * invW * uSpan;
+    const ri = ((u + 0.15) * 393.0769) | 0;
+    const cIdx = ri < 0 ? 0 : Math.min(ri, 511);
+    colLight[x] = rigL[cIdx] ?? 0;
+    colSpec[x] = rigS[cIdx] ?? 0;
   }
 
-  const numWeft = Math.ceil(H * invWeft) + 4;
-  const weftTone = ensureFloat("p0", numWeft);
-  const weftSlubGain = ensureFloat("p1", numWeft);
-  const weftSlubFreq = ensureFloat("p2", numWeft);
-  const weftSlubPhase = ensureFloat("p3", numWeft);
-  for (let i = 0; i < numWeft; i++) {
-    weftTone[i] = (hash2D(i, 11, seed) - 0.5) * 0.18;
-    const hs = hash2D(i, 37, seed);
-    weftSlubGain[i] = hs > 0.68 ? ((hs - 0.68) / 0.32) * 0.66 : 0.06;
-    weftSlubFreq[i] = (0.009 + hash2D(i, 41, seed) * 0.015) * 40.74366;
-    weftSlubPhase[i] = hash2D(i, 23, seed) * 256;
-  }
-
-  const uOff = opts.isSwatch ? 0.22 : 0.0;
-  const uSpan = opts.isSwatch ? 0.36 : 1.0;
-  const duX = invW * uSpan;
   let dith = splitmix32(seed ^ 0x1044) | 1;
 
   for (let y = 0; y < H; y++) {
     const rowOff = y * W;
     const v = y * invH;
-    const yf = y * invWeft;
-    const iy = Math.floor(yf);
-    const weftArch = 0.5 + 0.5 * Math.cos(yf * Math.PI * 2);
-    const twillY = yf * 0.6667 * 256;
-    const wTone = weftTone[iy] ?? 0;
-    const wSlubG = weftSlubGain[iy] ?? 0;
-    const wSlubF = weftSlubFreq[iy] ?? 0.5;
-    let sPh = weftSlubPhase[iy] ?? 0;
+
+    // 20-coat hand-rubbed urushi clear-coat dome specular rolloff (upper ~28% fading seamlessly)
+    const domeV = Math.exp(-((v / 0.28) ** 1.8));
+    const domeBase = domeV * 0.28;
+    const domeSpec = domeV * 0.34;
+    const domeTint = 0.16 + domeV * 0.48;
+    const domeTintS = domeV * 0.18;
+    // Whisper-soft lower tray curvature ambient bounce
+    const botBounce = v > 0.83 ? ((v - 0.83) / 0.17) ** 2 * 0.075 : 0;
 
     const gy = y * invStep;
     const y0g = gy | 0;
@@ -1543,68 +1523,138 @@ export function renderKyotoSumiSilkIntoImageData(
     const ifyg = 1 - fyg;
     const r0g = y0g * gw;
     const r1g = r0g + gw;
-    let uPix = uOff + (v - 0.5) * 0.032;
 
-    for (let xBlock = 0, gx = 0; xBlock < W; xBlock += 8, gx++) {
+    for (let xBlock = 0, gx = 0; xBlock < W; xBlock += step, gx++) {
       const i0 = r0g + gx;
       const i1 = r1g + gx;
-      let ink = (inkWash[i0] ?? 0) * ifyg + (inkWash[i1] ?? 0) * fyg;
-      const dInk = ((inkWash[i0 + 1] ?? 0) * ifyg + (inkWash[i1 + 1] ?? 0) * fyg - ink) * 0.125;
-      const xEnd = Math.min(xBlock + 8, W);
+
+      let cld = (inkCloud[i0] as number) * ifyg + (inkCloud[i1] as number) * fyg;
+      const dCld =
+        ((inkCloud[i0 + 1] as number) * ifyg + (inkCloud[i1 + 1] as number) * fyg - cld) * invStep;
+
+      let flw = (inkFlow[i0] as number) * ifyg + (inkFlow[i1] as number) * fyg;
+      const dFlw =
+        ((inkFlow[i0 + 1] as number) * ifyg + (inkFlow[i1 + 1] as number) * fyg - flw) * invStep;
+
+      const xEnd = Math.min(xBlock + step, W);
       for (let x = xBlock; x < xEnd; x++) {
-        const twIdx = (((warpPhaseX[x] ?? 0) + twillY) | 0) & 255;
-        const twill = 0.5 + 0.5 * (COS256[twIdx] ?? 0);
-        const weftOver = 0.36 + 0.48 * twill;
-        const warpOver = 1 - weftOver;
+        const studioL = colLight[x] as number;
+        const specLobe = colSpec[x] as number;
 
-        const sWave = 0.5 + 0.5 * (SIN256[(sPh | 0) & 255] ?? 0);
-        const slub = wSlubG * sWave * sWave;
+        // Deep sumi-ink chiaroscuro body + liquid wisps + smooth upper urushi clear-coat dome
+        const bodyL = (0.05 + 0.44 * cld + 0.22 * flw) * (0.48 + 0.68 * studioL);
+        const clearCoat = domeBase + domeSpec * specLobe * (0.68 + 0.32 * cld);
 
-        const wA = weftArch * weftOver * (1 + slub * 0.85);
-        const kpA = (warpWave[x] ?? 0) * warpOver;
-        const weaveAO = 0.78 + 0.22 * (wA + kpA);
-        const inkFactor = 0.58 + 0.56 * ink;
-
-        const ri = ((uPix + ink * 0.04 + 0.15) * 393.0769) | 0;
-        const cIdx = ri < 0 ? 0 : Math.min(ri, 511);
-        const studioL = rigL[cIdx] ?? 0;
-        const specLobe = rigS[cIdx] ?? 0;
-
-        const silkSheen =
-          (wA * 0.88 + kpA * 0.28 + slub * 0.72 * weftArch) * (0.3 + 0.86 * specLobe);
-        const yarnVar =
-          (wTone * weftOver + (warpTone[x] ?? 0) * warpOver) * (0.45 + 0.65 * studioL);
-
+        // Triangular-PDF micro-dither eliminates 8-bit dark-gradient banding on desktop monitors
         dith ^= dith << 13;
         dith ^= dith >>> 17;
         dith ^= dith << 5;
-        const d = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000036;
+        const d = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000038;
 
-        let L = ((0.16 + 0.6 * studioL) * inkFactor + silkSheen * 0.42 + yarnVar) * weaveAO + d;
+        let L = bodyL + clearCoat + botBounce + d;
         if (L < 0) L = 0;
         else if (L > 1) L = 1;
 
-        out32[rowOff + x] = lut32[(L * 511) | 0] ?? PACKED_BLACK;
-        ink += dInk;
-        uPix += duX;
-        sPh += wSlubF;
+        // Deep cool sumi-indigo ink pockets -> soft warm-ivory pearl sheen on upper lacquer dome
+        let tint = domeTint + cld * 0.22 + flw * 0.14 + domeTintS * studioL;
+        if (tint < 0) tint = 0;
+        else if (tint > 1) tint = 1;
+
+        const ti = tint >= 1 ? 15 : (tint * 15.99) | 0;
+        out32[rowOff + x] = lut2d[(ti << 9) | ((L * 511) | 0)] as number;
+
+        cld += dCld;
+        flw += dFlw;
       }
     }
   }
 
-  if (opts.showChamfer && !opts.isSwatch) {
-    applyDarkTopBevel(
-      out32,
-      W,
-      H,
-      [64, 49, 22],
-      [216, 178, 96],
-      [255, 234, 162],
-      rigL,
-      alphaByte,
-      [0.82, 0.96, 0.46],
-      0.22,
-    );
+  // Crisp, fine, organically clustered 24K Kinpun (gold powder) micro-specks nestled quietly
+  // near the lower-left and lower-right lacquer edges (zero clutter in center reading corridor;
+  // every blended speck pixel remains >= 15.0:1 WCAG AAA against white text)
+  let kRng = splitmix32(seed ^ 0x7a4d29);
+  const nextRand = (): number => {
+    kRng = splitmix32(kRng + 0x9e3779b9);
+    return (kRng >>> 0) * 2.3283064365386963e-10;
+  };
+
+  const speckCount = opts.isSwatch ? 14 : 26;
+  for (let i = 0; i < speckCount; i++) {
+    const isRight = (i & 1) === 1;
+    const uSpread = opts.isSwatch ? 0.34 : 0.155;
+    const edgeBias = nextRand() ** 1.65; // organically denser near outer lacquer corners
+    const uPos = isRight ? 0.988 - edgeBias * uSpread : 0.012 + edgeBias * uSpread;
+    const vPos = 0.69 + nextRand() * 0.25;
+
+    const cx = uPos * (W - 1);
+    const cy = vPos * (H - 1);
+    // Crisp pinpoint maki-e gold powder (0.34 - 0.78 CSS px radius, zero oversized fuzzy blobs)
+    const radiusPx = (0.34 + nextRand() ** 1.5 * 0.44) * dpr;
+    const invTwoSig2 = 1 / Math.max(0.12, 2 * radiusPx * radiusPx * 0.42);
+    const peakAlpha = (0.16 + nextRand() * 0.15) * (1 - edgeBias * 0.38);
+
+    // Warm 24K antique champagne gold (#dfc27d / #c8a24e) submerged in translucent urushi
+    const warmMix = nextRand();
+    const gR = 200 + warmMix * 23;
+    const gG = 162 + warmMix * 32;
+    const gB = 78 + warmMix * 47;
+
+    const span = Math.max(1, Math.ceil(radiusPx * 2.0));
+    const x0 = Math.max(0, Math.floor(cx - span));
+    const x1 = Math.min(W - 1, Math.ceil(cx + span));
+    const y0 = Math.max(2, Math.floor(cy - span));
+    const y1 = Math.min(H - 1, Math.ceil(cy + span));
+
+    for (let py = y0; py <= y1; py++) {
+      const dy = py - cy;
+      const dy2 = dy * dy;
+      const rOff = py * W;
+      for (let px = x0; px <= x1; px++) {
+        const dx = px - cx;
+        const w = Math.exp(-(dx * dx + dy2) * invTwoSig2);
+        const a = w * peakAlpha;
+        if (a <= 0.008) continue;
+        const idx = rOff + px;
+        const baseP = out32[idx] ?? 0;
+        const invA = 1 - a;
+        const [nr, ng, nb] = enforceAaaRgb(
+          unpackR(baseP) * invA + gR * a,
+          unpackG(baseP) * invA + gG * a,
+          unpackB(baseP) * invA + gB * a,
+          true,
+          15.0,
+        );
+        out32[idx] = packRgba32(nr, ng, nb, alphaByte);
+      }
+    }
+  }
+
+  // Seamless organic top lacquer edge: ZERO hard bright/gold top border stripe.
+  // When showChamfer is enabled, apply only an imperceptible dark urushi meniscus micro-wrap
+  // on row y=0 (+1..+3 RGB moonlit clear-coat blend) so the upper lip stays 100% seamless.
+  if (opts.showChamfer && !opts.isSwatch && H >= 10) {
+    const cornerFadePx = Math.min(44, W * 0.06);
+    for (let x = 0; x < W; x++) {
+      let cf = 1;
+      if (x < cornerFadePx) {
+        const t = x / cornerFadePx;
+        cf = t * t * (3 - 2 * t);
+      } else if (x > W - 1 - cornerFadePx) {
+        const t = (W - 1 - x) / cornerFadePx;
+        cf = t * t * (3 - 2 * t);
+      }
+      const L = colLight[x] ?? 0;
+      const a = (0.06 + 0.08 * L) * cf;
+      if (a <= 0.002) continue;
+      const baseP = out32[x] ?? 0;
+      const invA = 1 - a;
+      out32[x] = packRgba32(
+        unpackR(baseP) * invA + 30 * a,
+        unpackG(baseP) * invA + 33 * a,
+        unpackB(baseP) * invA + 40 * a,
+        alphaByte,
+      );
+    }
   }
 }
 

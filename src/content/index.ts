@@ -60,7 +60,10 @@ function bootstrap(): void {
     if (!ui) {
       ui = new HoverBarUI(settings, {
         onBarEnter: () => intent.onBarEnter(),
-        onBarLeave: () => intent.onBarLeave(),
+        onBarLeave: () => {
+          if (ui?.isResizing()) return;
+          intent.onBarLeave();
+        },
         onLockChange: (reason, active) => intent.setLock(reason, active),
         onTogglePin: () => {
           const prev = intent.isPinned();
@@ -80,7 +83,14 @@ function bootstrap(): void {
           const pinned = intent.togglePin();
           if (pinned !== prev) persistGlobalPinIfNeeded(pinned);
         },
-        onRequestHide: () => intent.forceHide(),
+        onRequestHide: () => {
+          if (ui?.isResizing()) return;
+          intent.forceHide();
+        },
+        onGeometryChange: ({ barHeightPx, barMaxWidthPct }) => {
+          settings = sanitizeSettings({ ...settings, barHeightPx, barMaxWidthPct });
+          intent.updateConfig(settings, siteRule);
+        },
       });
       ui.setZoom(currentZoom, false);
       if (currentBrowserTheme !== null) {
@@ -133,7 +143,7 @@ function bootstrap(): void {
   window.addEventListener(
     "pointermove",
     (e: PointerEvent) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || ui?.isResizing()) return;
       ptrScratch.clientY = e.clientY;
       ptrScratch.clientX = e.clientX;
       ptrScratch.viewportWidth = window.innerWidth;
@@ -154,7 +164,7 @@ function bootstrap(): void {
   window.addEventListener(
     "pointerdown",
     (e: PointerEvent) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || ui?.isResizing()) return;
       if (!intent.isCommandOpen()) return;
       if (e.target instanceof Element && e.target.tagName.toLowerCase() === "hoverbar-root") {
         return;
@@ -167,7 +177,7 @@ function bootstrap(): void {
   document.documentElement.addEventListener(
     "mouseout",
     (e: MouseEvent) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || ui?.isResizing()) return;
       const topExitThreshold = Math.max(settings.triggerZonePx + 4, 12);
       if (e.relatedTarget === null && e.clientY <= topExitThreshold) {
         if (

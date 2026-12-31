@@ -115,6 +115,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overflowMode: "menu",
   barHeightPx: 34,
   barMaxWidthPct: 100,
+  allowCornerResize: true,
   barPaddingXPx: 8,
   fontSizePx: 12,
   iconSizePx: 16,
@@ -522,15 +523,15 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   {
     id: "kyoto-obsidian",
     name: "Kyoto Ink & Gold",
-    tagline: "Woven sumi-ink Kyoto silk & brushed gold bevel",
+    tagline: "Mirror-polished Wajima urushi lacquer & 24K kinpun gold",
     category: "dark",
-    barHex: "#10181b",
-    menuHex: "#172327",
+    barHex: "#0b0d12",
+    menuHex: "#141820",
     surfaceTexture: "lacquer",
     suggestedAccent: "amber",
     isDark: true,
     familyId: "kyoto-obsidian",
-    editionName: "Sumi-Ink Silk & Gold Horizon",
+    editionName: "Wajima Urushi Lacquer & 24K Kinpun",
     pbrFinishId: "kyoto-obsidian",
     nonMetalJuryRank: 3,
     juryScore: 97,
@@ -1719,8 +1720,12 @@ export function sanitizeSettings(raw: unknown): Settings {
       OVERFLOW_MODES.has(input.overflowMode as OverflowMode)
         ? (input.overflowMode as OverflowMode)
         : DEFAULT_SETTINGS.overflowMode,
-    barHeightPx: clampInt(input.barHeightPx, 24, 64, DEFAULT_SETTINGS.barHeightPx),
-    barMaxWidthPct: clampInt(input.barMaxWidthPct, 50, 100, DEFAULT_SETTINGS.barMaxWidthPct),
+    barHeightPx: clampInt(input.barHeightPx, 24, 540, DEFAULT_SETTINGS.barHeightPx),
+    barMaxWidthPct: clampInt(input.barMaxWidthPct, 10, 100, DEFAULT_SETTINGS.barMaxWidthPct),
+    allowCornerResize:
+      Object.hasOwn(input, "allowCornerResize") && typeof input.allowCornerResize === "boolean"
+        ? input.allowCornerResize
+        : DEFAULT_SETTINGS.allowCornerResize,
     barPaddingXPx: clampInt(input.barPaddingXPx, 4, 24, DEFAULT_SETTINGS.barPaddingXPx),
     fontSizePx: clampInt(input.fontSizePx, 10, 18, DEFAULT_SETTINGS.fontSizePx),
     iconSizePx: clampInt(input.iconSizePx, 12, 32, DEFAULT_SETTINGS.iconSizePx),

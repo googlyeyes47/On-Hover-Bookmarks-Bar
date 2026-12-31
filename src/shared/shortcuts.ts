@@ -90,7 +90,7 @@ const SPECIAL_KEY_ALIASES: Record<string, string> = {
 
 const FUNCTION_KEY_RE = /^f(1[0-2]|[1-9])$/;
 
-const DEFAULT_HOVERBAR_CHORDS = new Set<string>(["Alt+B", "Alt+Shift+P"]);
+const DEFAULT_HOVERBAR_CHORDS = new Set<string>(["Alt+B", "Alt+Shift+L", "Alt+Slash"]);
 
 /** Hard OS-level dangerous chords that must NEVER be saved or synthesized. */
 const RESERVED_OS_CHORDS = new Set<string>([

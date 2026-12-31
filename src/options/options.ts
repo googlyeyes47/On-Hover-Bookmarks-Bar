@@ -126,6 +126,7 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "overflowMode",
     "barHeightPx",
     "barMaxWidthPct",
+    "allowCornerResize",
     "barPaddingXPx",
     "fontSizePx",
     "fontWeight",
@@ -2057,14 +2058,17 @@ async function initOptions(): Promise<void> {
       "appearance",
       surfaceCard,
       "3D Depth Finish",
-      "Add specular bevels, perspective unfold, and sculpted tactile elevation.",
+      "Add specular bevels, perspective unfold, and mouse-reactive 3D tilt (choose Sculpted for interactive 3D tilt).",
       "depth3d",
       [
         ["flat", "Flat"],
         ["subtle", "Subtle"],
         ["sculpted", "Sculpted"],
       ],
-      { keywords: "3d depth bevel finish flat subtle sculpted ceramic perspective tilt" },
+      {
+        keywords:
+          "3d depth bevel finish flat subtle sculpted ceramic perspective tilt wobble hover",
+      },
     ),
   );
   appearancePanel.appendChild(surfaceCard);
@@ -3000,7 +3004,7 @@ async function initOptions(): Promise<void> {
   );
   const rulerSpecH = el("span", {
     className: "geometry-spec-v",
-    text: `${settings.barHeightPx}px`,
+    text: `${settings.barMaxWidthPct}% × ${settings.barHeightPx}px`,
   });
   const rulerSpecR = el("span", {
     className: "geometry-spec-v",
@@ -3029,7 +3033,7 @@ async function initOptions(): Promise<void> {
       el(
         "div",
         { className: "geometry-spec-cell" },
-        el("span", { className: "geometry-spec-k", text: "Bar Height" }),
+        el("span", { className: "geometry-spec-k", text: "Bar Size" }),
         rulerSpecH,
       ),
       el(
@@ -3053,8 +3057,8 @@ async function initOptions(): Promise<void> {
     ),
   );
   syncGeometryRulerFn = (s: Settings) => {
-    const h = Math.max(24, Math.min(64, s.barHeightPx));
-    geometryRuler.style.setProperty("--ruler-bar-h", `${h}px`);
+    const visualH = Math.max(24, Math.min(72, s.barHeightPx));
+    geometryRuler.style.setProperty("--ruler-bar-h", `${visualH}px`);
     geometryRuler.style.setProperty("--ruler-item-r", `${s.itemRadiusPx}px`);
     geometryRuler.style.setProperty("--ruler-font", `${s.fontSizePx}px`);
     geometryRuler.style.setProperty("--ruler-weight", FONT_WEIGHT_CSS_VALUES[s.fontWeight]);
@@ -3064,8 +3068,8 @@ async function initOptions(): Promise<void> {
       "--ruler-border-w",
       `${s.barBorderStyle === "none" || !s.showHairlineBorder ? 0 : s.barBorderWidthPx}px`,
     );
-    rulerHeightGuide.textContent = `${h}px`;
-    rulerSpecH.textContent = `${h}px`;
+    rulerHeightGuide.textContent = `${s.barHeightPx}px`;
+    rulerSpecH.textContent = `${s.barMaxWidthPct}% × ${s.barHeightPx}px`;
     rulerSpecR.textContent = `${s.itemRadiusPx}px`;
     rulerSpecFi.textContent = `${s.fontSizePx} / ${s.iconSizePx}px`;
     rulerSpecGap.textContent = `${s.itemGapPx}px`;
@@ -3079,13 +3083,43 @@ async function initOptions(): Promise<void> {
       "appearance",
       sizingCard,
       "Bar Height",
-      "Vertical thickness of the bookmarks bar.",
+      "24px – half screen (up to 540px); 64px+ wraps bookmarks into multiple rows.",
       "barHeightPx",
       24,
-      64,
+      540,
       1,
       "px",
-      { keywords: "bar height thickness vertical size tall compact large" },
+      {
+        keywords:
+          "bar height thickness vertical size tall compact large multiline multi-row wrap shelf",
+        stepButtons: {
+          step: 2,
+          decAriaLabel: "Decrease bar height by 2px",
+          incAriaLabel: "Increase bar height by 2px",
+        },
+      },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Bar Width",
+      "Shrink down to 1 bookmark (10%) or span full screen edge-to-edge (100%).",
+      "barMaxWidthPct",
+      10,
+      100,
+      1,
+      "%",
+      {
+        keywords: "bar width max width percentage inset narrow full screen span horizontal resize",
+        formatValue: (v) => (v >= 100 ? "100% (Full)" : `${v}%`),
+        stepButtons: {
+          step: 1,
+          decAriaLabel: "Decrease bar width by 1%",
+          incAriaLabel: "Increase bar width by 1%",
+        },
+      },
     ),
   );
   sizingCard.appendChild(
@@ -3100,6 +3134,19 @@ async function initOptions(): Promise<void> {
       1,
       "px",
       { keywords: "favicon icon size dimensions bookmarks" },
+    ),
+  );
+  sizingCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      sizingCard,
+      "Drag Corners to Resize Bar",
+      "Click and drag the bottom-left or bottom-right corner of the hover bar to resize its width and height live. Double-click either corner to reset.",
+      "allowCornerResize",
+      {
+        inputId: "hb-corner-resize-toggle",
+        keywords: "corner drag resize size width height handle stretch shrink expand bookmark bar",
+      },
     ),
   );
 
@@ -3292,22 +3339,8 @@ async function initOptions(): Promise<void> {
   // Fine-Tuning Drawer: Granular Bar & Bookmark Dimensions
   const sizingFineDrawer = makeDisclosureDrawer(
     "Fine-Tune Bar & Bookmark Dimensions",
-    "Width · Edge Padding · Font · Bookmark Padding · Gap",
+    "Edge Padding · Font · Bookmark Padding · Gap",
     false,
-  );
-  sizingFineDrawer.innerEl.appendChild(
-    makeRangeRow(
-      "appearance",
-      sizingCard,
-      "Bar Width",
-      "Maximum horizontal width of the bar relative to the viewport.",
-      "barMaxWidthPct",
-      50,
-      100,
-      1,
-      "%",
-      { keywords: "bar width max width percentage inset narrow" },
-    ),
   );
   sizingFineDrawer.innerEl.appendChild(
     makeRangeRow(
