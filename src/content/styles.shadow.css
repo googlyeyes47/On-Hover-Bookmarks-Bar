@@ -456,40 +456,26 @@
 
 .hb-root[data-texture="carbon"] {
   --hb-surface-texture:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(0, 0, 0, 0.04) 100%),
-    repeating-linear-gradient(
-      45deg,
-      rgba(0, 0, 0, 0.045) 0px,
-      rgba(0, 0, 0, 0.045) 2px,
-      transparent 2px,
-      transparent 4px
-    ),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(255, 255, 255, 0.09) 0px,
-      rgba(255, 255, 255, 0.09) 2px,
-      transparent 2px,
-      transparent 4px
-    );
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.04) 100%),
+    linear-gradient(135deg, rgba(0, 0, 0, 0.04) 0%, transparent 50%, rgba(255, 255, 255, 0.05) 100%);
+  --hb-menu-texture: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.02) 42%,
+    rgba(0, 0, 0, 0.04) 100%
+  );
 }
 
 .hb-root[data-theme="dark"][data-texture="carbon"] {
   --hb-surface-texture:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(0, 0, 0, 0.12) 100%),
-    repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.045) 0px,
-      rgba(255, 255, 255, 0.045) 2px,
-      transparent 2px,
-      transparent 4px
-    ),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(0, 0, 0, 0.12) 0px,
-      rgba(0, 0, 0, 0.12) 2px,
-      transparent 2px,
-      transparent 4px
-    );
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.14) 100%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, transparent 48%, rgba(0, 0, 0, 0.1) 100%);
+  --hb-menu-texture: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(255, 255, 255, 0.01) 38%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
 }
 
 .hb-root[data-texture="linen"] {
