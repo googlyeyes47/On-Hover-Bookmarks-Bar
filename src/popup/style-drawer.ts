@@ -86,7 +86,7 @@ const POPUP_QUICK_THEMES: readonly QuickThemeEntry[] = [
   { id: "warm-oled", shortLabel: "Warm OLED" },
   { id: "rainy-day", shortLabel: "Rainy" },
   { id: "sunny-day", shortLabel: "Sunny" },
-  { id: "aerospace-carbon", shortLabel: "Aerospace" },
+  { id: "aerospace-carbon", shortLabel: "Carbon 2" },
 ];
 
 type PopupEffectsMode = "animated" | "static" | "off";

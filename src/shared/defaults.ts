@@ -900,7 +900,7 @@ const PRIMARY_BROWSER_THEME_PRESETS: readonly BrowserThemePreset[] = [
   },
   {
     id: "aerospace-carbon",
-    name: "Aerospace Carbon",
+    name: "Aerospace Carbon 2",
     tagline: "High-resolution 3K 2×2 diagonal twill carbon weave under smoked clear coat",
     category: "classic",
     barHex: "#12151b",

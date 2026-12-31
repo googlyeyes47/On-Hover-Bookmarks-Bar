@@ -200,7 +200,7 @@ export const LAB3_THEME_SPECS: readonly Lab3ThemeSpec[] = [
   },
   {
     id: "aerospace-carbon",
-    name: "Aerospace Carbon",
+    name: "Aerospace Carbon 2",
     editionTitle: "Autoclave 3K 2×2 Twill Carbon",
     subtitle:
       "High-resolution 3K 2×2 diagonal twill carbon weave under smoked autoclave clear coat",
