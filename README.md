@@ -13,28 +13,38 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Zero pre-hover DOM & RAM:** On page load, the content script attaches only passive window listeners — **zero DOM nodes** are mounted until you actually trigger the bar.
 - **Single shared Rust/WASM engine:** One compact Rust/WASM binary (`crates/hoverbar-core`, **54.6 KB raw / 22.9 KB gzipped**) runs **once** in the background Service Worker for sub-millisecond bookmark tree indexing, multi-token Unicode/CJK fuzzy search with UTF-16 highlight spans, incremental local frecency boosts, URL normalization, and deterministic monogram hashing — never duplicated per tab.
 - **Zero website breakage:** Closed Shadow DOM, constructable `CSSStyleSheet` (`adoptedStyleSheets`), `px`-only CSS, zero `innerHTML`/`eval`, Top-Layer `popover="manual"`, and background origin-only favicon proxying rendered to Retina `<canvas>` (immune to `img-src 'none'` and `style-src 'none'` CSPs and Trusted Types).
-- **Tiny footprint:** The entire built Chrome MV3 extension (content script + background worker + ephemeral offscreen icon rasterizer + Rust WASM + 6-tab Settings Studio with 4-panel Extensions Studio & live Shadow DOM preview + dual-mode Bookmarks/Extensions popup + ESM code-split shared chunks + welcome playground + icons) is **938.7 KiB raw / 238.9 KiB gzipped** (`content.js` is just **70.9 KiB gzipped**). Optional zero-dependency Rust Native Shortcut Bridge binary (`crates/hoverbar-bridge`) is **301.7 KB** stripped.
+- **Compact footprint:** The entire built Chrome MV3 extension (content script + 33-theme procedural PBR Canvas 2D renderer + 36 Theme Effects + background worker + ephemeral offscreen icon rasterizer + Rust WASM + 7-tab Settings with dedicated 4-subtab Extensions panel & live Shadow DOM preview + 2-tab Quick Style & Bookmarks/Extensions popup + ESM code-split shared chunks + welcome playground + icons) is **1,631.94 KB raw / 433.77 KB gzipped** (`content.js` is **142.93 KB gzipped**). Optional zero-dependency Rust Native Shortcut Bridge binary (`crates/hoverbar-bridge`) is **301.70 KB** stripped.
 
 ---
 
 ## Features
 
+### Hover Bar v2.0.0 — PBR Themes, Animated/Static Effects & Redesigned Settings
+- **33 Perfected Procedural PBR Themes + 17 Legacy Pure-CSS Vault:**
+  - **15 Non-Machined Luxury Metals:** Procedural Canvas 2D PBR brushed, satin, and anodized finishes calibrated to *Raw Grade-5 Titanium* optical fidelity (`WCAG 2.1 AAA` verified across all 15 finishes) — zero `url()` or `<img>` tags, 100% strict-CSP safe.
+  - **18 Perfected Non-Metal PBR Surfaces:** Four Seasons (*Spring Blossom*, *Summer Solstice*, *Fall Harvest*, *Winter Frost*), Weather (*Rainy Day*, *Sunny Day*), Dark (*Dark OLED* true 100% `#000000`, *Kyoto Ink & Gold*, *Dark Satin Titanium*), Daylight (*Warm OLED*, *Satin Silver Aluminum*, *Sage Porcelain*), and Classic craft surfaces including standalone ***Aerospace Carbon***.
+  - **Toggleable Legacy Vault (`17` Pure-CSS Themes):** Opt-in via `Show Legacy Pure-CSS Themes` (`off` by default) with automatic seamless preset migrations for existing users.
+- **Animated & Static Theme Effects (2×3 Bento Grid):** Up to 5 bespoke ambient layers per theme across 36 GPU-composited (`transform`/`opacity`) primitives, with independent **Animated** and art-directed **Static** modes, configurable **Effect Intensity**, full `prefers-reduced-motion` support, and instant live preview.
+- **Redesigned 3-Zone Settings (7 Tabs) & 6 Settings Themes:** Clean left navigation rail (**Appearance**, **Behavior & Motion**, **Bookmarks & Actions**, dedicated **Extensions**, **Workspaces**, **Per-Site Rules**, **Advanced & Backup**), 6 configurable Settings palettes (**Warm Obsidian** default, *Warm Paper*, *Architectural Dark*, *Architectural Light*, **Match Browser**, and **Match OS**), 3-column PBR Theme Gallery (`52 px` canvas previews), single-row category bar separating the **Metals (15)** collection, collapsible **Custom Colors & Pure-CSS Textures** with 1-click **Restore PBR Finish**, configurable bar border style (`none` default / `subtle` / `accent` / `custom`, `0–4 px` thickness), **Bottom Edge Outline** toggle (`off` by default), instant `/` search across all 7 tabs, and a sticky Shadow DOM Live Preview.
+- **Compact 2-Tab Popup Quick Style Drawer (`Themes | Tune`):** Full WAI-ARIA `tablist` drawer with unified active theme header, 16 Quick Theme swatches, Theme Effects mode switcher, relabeled `Polarity` (`Auto | Light | Dark`) with zero contradictory highlights when a preset is active, `PBR native` / `Restore PBR` indicator, and guaranteed live visibility (`>= 150 px`) of Bookmarks/Extensions below while open.
+- **Optical Text Alignment & Action Cluster Polish:** Cap-to-alphabetic optical centering (`text-box: trim-both cap alphabetic` + symmetric `padding-block: 3px` descender safety) across all extension surfaces, plus a dynamic `1 px` Shadow DOM action divider separating content tools (`Extensions`, `Search`, `+`) from bar chrome (`Pin`, `Settings`) whenever `>= 4` right-side icons are visible.
+
 ### Native Chrome Bookmarks Bar Parity (v1.8.0)
-- **Unified Chrome-Native Shadow DOM Bookmark & Folder Tooltips:** Single reused theme-matched Shadow DOM tooltip (`#hb-tooltip`, `z-index: 60`) for bookmarks, folders, submenu/overflow rows, and pinned extension pills — respecting `Title + URL`, `Title Only`, and `Off` modes with `400 ms` cold dwell, `50 ms` warm handoff across adjacent items, instant `:focus-visible` display, WCAG 1.4.13 `Escape`-first dismissal, BiDi/C1 control-char stripping & surrogate-pair-safe URL middle-truncation, zero native HTML `title` double-popups, zoom/RTL viewport clamping, and live interactive preview inside Settings Studio.
+- **Unified Chrome-Native Shadow DOM Bookmark & Folder Tooltips:** Single reused theme-matched Shadow DOM tooltip (`#hb-tooltip`, `z-index: 60`) for bookmarks, folders, submenu/overflow rows, and pinned extension pills — respecting `Title + URL`, `Title Only`, and `Off` modes with `400 ms` cold dwell, `50 ms` warm handoff across adjacent items, instant `:focus-visible` display, WCAG 1.4.13 `Escape`-first dismissal, BiDi/C1 control-char stripping & surrogate-pair-safe URL middle-truncation, zero native HTML `title` double-popups, zoom/RTL viewport clamping, and live interactive preview inside Settings.
 - **Full Chrome-Native Right-Click Context Menu & Cross-Tab Clipboard:** Right-click any saved bookmark, folder, submenu row, search result, empty folder submenu, or bar background for full Chrome-native parity: **Open in new tab / new window / Incognito window** (including **Open all (N) in Incognito window** with zero silent downgrade & 1-click Incognito recovery), **Edit / Rename (`F2`)**, **Cut (`Ctrl/⌘+X`)**, **Copy (`Ctrl/⌘+C`)**, **Copy URL**, **Paste (`Ctrl/⌘+V`)** (RAM-only `chrome.storage.session` cross-tab clipboard with `500`-node / `32`-depth / `256 KiB` safety bounds, cycle guards, live Cut dimming across tabs, and 5-second **Undo**), **Delete (`Del`) + Undo**, **Add page… / Add folder…** right at the clicked index, **Bookmark manager (`chrome://bookmarks`)**, WAI-ARIA 1.2 `aria-disabled` + typeahead, and adaptive **Bar controls ▸** cascading submenu preserving all v1.5 hidden bar icons with zero lockout.
 - **Rock-Solid Drag-and-Drop & Accessible Keyboard Reorder:** Deterministic nearest-slot hit-testing across bar gaps, separators, `center` / `space-between` / `scroll` / RTL layouts, spring-loaded folders & nested subfolders, **Bar → Overflow (`»`)** spring-open & drop, empty-folder drops, horizontal & vertical edge auto-scroll, Trusted-Types-safe webpage link title extraction, zero-leak drag-lock failsafes, hardened backend `MOVE_BOOKMARK` (folder check, live `relativeTo`, no-op skip), and WCAG **`Alt+ArrowLeft/Right`** (bar) / **`Alt+ArrowUp/Down`** (menus) keyboard reorder with screen-reader `aria-live` announcements.
-- **Bulletproof Real-Time 2-Way Chrome Bookmarks Bar Sync:** Monotonic timestamp revision + per-SW-instance `swEpoch` + atomic `cachedTreeRevision` rebuild guard (immune to MV3 Service Worker cold restarts), Chrome 134+ `folderType: "bookmarks-bar"` + non-English locale resolution, `onImportBegan`/`onImportEnded` batch coalescing with 60-second failsafe, live in-place rehydration of open Hover Bars, open folder submenus, open search panels, Toolbar Popup (plus compact **Bookmark Manager** header action), and Settings Studio (plus live **Synced with Chrome Bookmarks Bar** status banner with **Sync Now** and **Open Bookmark Manager** — zero extra permissions).
+- **Bulletproof Real-Time 2-Way Chrome Bookmarks Bar Sync:** Monotonic timestamp revision + per-SW-instance `swEpoch` + atomic `cachedTreeRevision` rebuild guard (immune to MV3 Service Worker cold restarts), Chrome 134+ `folderType: "bookmarks-bar"` + non-English locale resolution, `onImportBegan`/`onImportEnded` batch coalescing with 60-second failsafe, live in-place rehydration of open Hover Bars, open folder submenus, open search panels, Toolbar Popup (plus compact **Bookmark Manager** header action), and Settings (plus live **Synced with Chrome Bookmarks Bar** status banner with **Sync Now** and **Open Bookmark Manager** — zero extra permissions).
 
 ### Extensions Power Suite & Optional Native Shortcut Bridge (v1.7.0)
 - **Pinned Favorite Extensions (Drawer Top Section + Quick-Access Bar Pills):** Star/pin up to 24 favorite extensions in custom order. Pinned extensions stay pinned at the top of both the hover-expanding Extensions Drawer and Toolbar Popup, and optionally appear as a compact, width-budgeted **Quick-Pills strip directly on Hover Bar** (`2–12` icons, Retina `<canvas>` icons under strict `img-src 'none'`, hollow-ring disabled indicators, rich `<kbd>` tooltips, roving keyboard navigation, and `0 px` collapse when empty or disabled).
 - **1-Click Extension Profiles / Groups with 5-Second Undo:** Create up to 16 named profiles (*Work*, *Dev*, *Focus*, etc.) in **Exact Switch** (enables selected, disables all other toggleable extensions) or **Additive Group** mode — plus 1-click **+ Capture Current Active**, **Minimal — All Off**, and **Restore All On** quick actions. Every profile switch enforces strict Hover Bar self-protection & enterprise-policy guards and shows a **5-second Undo toast** (`chrome.storage.session`) that atomically restores every changed extension.
-- **Per-Extension `<kbd>` Shortcut Badges & Inline Chord Recorder:** Record each extension's Chrome keyboard shortcut directly in Shadow DOM or Settings Studio (physical `e.code` capture immune to macOS Option diacritics, 1:1 TypeScript + Rust safety validator blocking dangerous OS/browser/Hover Bar self-loop chords, platform-aware `<kbd>` badges like `⌥⇧K` / `Alt+Shift+K`).
-- **Optional 1-Click Native Shortcut Bridge (`crates/hoverbar-bridge`):** Opt-in `"nativeMessaging"` optional permission (**zero install-time warnings**) + a tiny **301.7 KB** zero-dependency Rust native host (`com.hoverbar.bridge`) with 1-command installers ([`scripts/install-bridge.sh`](scripts/install-bridge.sh) for macOS/Linux, [`scripts/install-bridge.ps1`](scripts/install-bridge.ps1) for Windows). Clicking an extension with a bound shortcut in Hover Bar or the Popup sends its real OS shortcut (`SendInput` / `CGEventPost` / X11 `XTestFakeKeyEvent`) so Chrome opens that extension's actual toolbar popup even when unpinned!
-- **4-Sub-Tab Extensions Studio & Live Diagnostics:** Clean **General & Pills | Pinned & Shortcuts | Profiles | Native Bridge** sub-tabs inside `#hb-extensions-card` with `/` cross-section search flattening, deep-link hashes (`#extensions-pinned`, `#extensions-profiles`, `#extensions-bridge`), live Bridge Ping diagnostics, and Sticky Mini-Browser Live Preview of pinned bar pills, profile chips, and `<kbd>` badges.
+- **Per-Extension `<kbd>` Shortcut Badges & Inline Chord Recorder:** Record each extension's Chrome keyboard shortcut directly in Shadow DOM or Settings (physical `e.code` capture immune to macOS Option diacritics, 1:1 TypeScript + Rust safety validator blocking dangerous OS/browser/Hover Bar self-loop chords, platform-aware `<kbd>` badges like `⌥⇧K` / `Alt+Shift+K`).
+- **Optional 1-Click Native Shortcut Bridge (`crates/hoverbar-bridge`):** Opt-in `"nativeMessaging"` optional permission (**zero install-time warnings**) + a tiny **301.70 KB** zero-dependency Rust native host (`com.hoverbar.bridge`) with 1-command installers ([`scripts/install-bridge.sh`](scripts/install-bridge.sh) for macOS/Linux, [`scripts/install-bridge.ps1`](scripts/install-bridge.ps1) for Windows). Clicking an extension with a bound shortcut in Hover Bar or the Popup sends its real OS shortcut (`SendInput` / `CGEventPost` / X11 `XTestFakeKeyEvent`) so Chrome opens that extension's actual toolbar popup even when unpinned!
+- **Dedicated 4-Sub-Tab `Extensions` Settings Tab & Live Diagnostics:** Clean **General & Pills | Pinned & Shortcuts | Profiles | Native Bridge** sub-tabs inside the top-level **Extensions** rail tab with `/` cross-section search flattening, deep-link hashes (`#extensions/pinned`, `#extensions/profiles`, `#extensions/bridge`), live Bridge Ping diagnostics, and Sticky Mini-Browser Live Preview of pinned bar pills, profile chips, and `<kbd>` badges.
 
 ### On-Hover Expanding Extensions List (v1.6.0)
 - **Expand Your Installed Extensions on Hover:** Hover the puzzle-piece **Extensions** button on the bar — or optionally enable the **Top-Right Corner Direct Hover** trigger (top-right `120 px` edge zone) — to smoothly unfold a live, theme-matched dropdown of your installed Chrome extensions with safe-triangle pointer tolerance and `180 ms` grace timing.
-- **Zero Extra Install-Time Warnings (Opt-In Optional Permissions):** Uses Chrome MV3 `"optional_permissions": ["management", "offscreen", "nativeMessaging"]` so core installation keeps strictly the 4 base permissions with **zero new install warnings**. Unlock live extension access in one click directly from the hover-expanded onboarding card, the Toolbar Popup, or **Settings → Bookmarks & Actions → Extensions & Quick Launch** (and revoke at any time).
+- **Zero Extra Install-Time Warnings (Opt-In Optional Permissions):** Uses Chrome MV3 `"optional_permissions": ["management", "offscreen", "nativeMessaging"]` so core installation keeps strictly the 4 base permissions with **zero new install warnings**. Unlock live extension access in one click directly from the hover-expanded onboarding card, the Toolbar Popup, or **Settings → Extensions** (and revoke at any time).
 - **Real Crisp Extension Icons Under Strict `img-src 'none'` CSP:** Uses an ephemeral, auto-closing `offscreen.html` document (`1.2 KB` chunked bundle, closes after `2 s` idle) to rasterize real `chrome://extension-icon/...` artwork to PNG bytes and render via cached `ImageBitmap` on Retina `<canvas>` in closed Shadow DOM — **zero `<img>` tags in host pages** and **zero monogram flash** on reopen or filter.
 - **Instant Management, List & Compact Grid Views:** Live search filter, `All | Enabled | Disabled` count tabs, **List** and **Compact Grid** views, instant 1-click enable/disable switches (with built-in self-disable & enterprise-policy protection), quick **Options** button, per-extension right-click context menu (*Trigger Shortcut*, *Pin/Unpin Favorite*, *Assign/Edit Shortcut…*, *Enable/Disable*, *Options*, *Details*, *Homepage*, *Copy Extension ID*, *Keyboard Shortcuts*, *Uninstall…* with Chrome confirmation), and direct **Manage All** / **Shortcuts** links.
 - **Works Everywhere — Including `chrome://` & New Tab Pages:** The Toolbar Popup (`Alt+B`) includes a 2-pill **Bookmarks | Extensions** mode switcher with Profile quick-apply strip + inline Undo toast, Pinned Favorites section, `<kbd>` shortcut badges, Smart Launch, and full keyboard navigation.
@@ -51,7 +61,7 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 ### Individual Right-Side Bar Icons & Right-Click Bar Menu (v1.5.0)
 - **Hide Any Right-Side Icon Individually:** Independently show or hide **Extensions**, **Search (`/`)**, **Quick-Bookmark (`+` / `★`)**, **Pin**, and **Settings (`⚙`)** from **Settings → Bookmarks & Actions → Right-Side Bar Icons** (with miniature icon-well toggles, live visibility counter, and 1-click **Show All / Hide All**).
 - **Exclusive Right-Click Context Menu Exposure:** Any icon you hide from the bar automatically moves into the bookmark bar's right-click context menu — with its live icon, active state (*Edit page bookmark…* / *Unpin bar*), and shortcut hint (`/` or `Alt+Shift+P`). Still-visible icons never clutter or duplicate the context menu.
-- **Zero-Pixel Reclamation & Anti-Lockout:** Hiding all right-side icons collapses `.hb-actions` to `0 px` so bookmarks immediately reclaim 100% of horizontal bar space with exact center/space-between symmetry. Even on a 100%-full bar, right-clicking either empty bar space/grip strip OR any bookmark/folder on the bar (or pressing `Shift+F10` / `ContextMenu`) exposes all hidden actions cleanly — plus live **Right-Click Menu** preview right inside Settings Studio.
+- **Zero-Pixel Reclamation & Anti-Lockout:** Hiding all right-side icons collapses `.hb-actions` to `0 px` so bookmarks immediately reclaim 100% of horizontal bar space with exact center/space-between symmetry. Even on a 100%-full bar, right-clicking either empty bar space/grip strip OR any bookmark/folder on the bar (or pressing `Shift+F10` / `ContextMenu`) exposes all hidden actions cleanly — plus live **Right-Click Menu** preview right inside Settings.
 
 ### Browser Theme Matching, Materials & Custom Sizing (v1.4.0)
 - **4-Layer Browser Theme Matching (Zero Extra Permissions):**
@@ -76,8 +86,8 @@ Most bookmarks-bar extensions inject heavy framework bundles (React/Vue) into ev
 - **Bar Layouts & Alignment:** Switch between **Edge-to-Edge** full-width bar and **Floating Pill Dock** (auto-closes cleanly on miss-exit), with `Left`, `Center`, or `Space-Between` alignment.
 - **Themes, Frosted Glass & High-Contrast:** `Auto` / `Light` / `Dark` themes paired with `Native Chrome`, `Frosted Glass` (configurable blur `0–32 px`, opacity `55–98%`, accent glass tint, and optional hairline border), or `High-Contrast` styling.
 - **WCAG-Verified Surface & Accent Contrast Engine:** 7 curated accent presets + Custom Hex Picker + automatic surface contrast solver that accounts for procedural brushed-metal grain, specular sheen, hover overlays, mid-gray dead-zone (`#757575`/`#767676`) grain/sheen suppression, and opposite-polarity dropdown accents — mathematically guaranteeing `>= 4.50:1` WCAG AA across all 16.7M colors while honoring valid AA custom text colors.
-- **6-Tab Settings Studio with Sticky Mini-Browser Live Preview:** Includes **6 curated 1-click visual presets**, a dedicated **Match Browser Theme & Surface Material** studio card, **4 Quick Size Presets + Bar/Bookmark/Spacing sliders**, a real Shadow DOM live preview with **pinnable Dropdown Menu preview**, 4 CSS-only backdrops (*Light Page*, *Dark Page*, *Soft Mesh*, *Warm Paper*), *Test Reveal* 3D animation replay, sliding sidebar tab indicator, cross-section `/` search filter, inline Per-Site Rules editing, and a live keyboard shortcuts viewer.
-- **Interactive Welcome Playground:** Sculpted top-edge cue bar, live 6-preset, **Browser Theme & Material** quick chips (*Auto*, *Brushed Chrome*, *Brushed Titanium*, *Midnight Carbon*), and 3D Depth / Motion Try-It controls that update the top-edge Hover Bar in real time.
+- **7-Tab Settings with Sticky Mini-Browser Live Preview:** Includes **6 curated 1-click visual presets**, a 3-column **33-Theme Procedural PBR Gallery** (+ 17-theme Legacy Vault) with single-row category filters, a **2×3 Theme Effects Bento**, **4 Quick Size Presets + Bar/Bookmark/Spacing sliders**, a real Shadow DOM live preview with **pinnable Dropdown Menu, Extensions & Right-Click previews**, 4 CSS-only backdrops (*Light*, *Dark*, *Photo*, *Paper*), *Test Reveal* 3D animation replay, cross-section `/` search filter across all 7 tabs, inline Per-Site Rules editing, and a live keyboard shortcuts viewer.
+- **Interactive Welcome Playground:** Single-line top-edge cue bar, **Bar Theme** PBR flagship swatches promoted above the fold (`Explore all 33 themes →`), live **Animated / Static / Off** effects switcher, Bar Layout & Folder Style controls, 6 **Settings Theme** palettes, and 6 Curated Bar Presets that update the top-edge Hover Bar in real time.
 
 ### Full Bookmark Management (Real Two-Way Sync)
 - **Live Browser Sync:** Reads and writes directly to Chrome's native `chrome.bookmarks` tree — instant two-way sync across all tabs.
@@ -170,9 +180,9 @@ flowchart TB
     end
 
     subgraph Pages["Extension Pages (Strict CSP + ESM Code-Splitting)"]
-        POP["src/popup/*\nDual-Mode Bookmarks & Extensions Popup + Profiles + Pin"]
-        OPT["src/options/*\n6-Tab Studio + 4-Panel Extensions Studio + Live Preview"]
-        WEL["src/welcome/*\nInteractive Live Style & 3D Try-It Playground"]
+        POP["src/popup/*\n2-Tab Quick Style Drawer + Bookmarks & Extensions Popup"]
+        OPT["src/options/*\n7-Tab Settings (Gallery, Effects, Extensions) + Live Preview"]
+        WEL["src/welcome/*\nInteractive Live PBR Theme & Layout Playground"]
     end
 
     UI <--> |"Typed chrome.runtime RPC\n(sender.id verified)"| BG
@@ -181,7 +191,7 @@ flowchart TB
 
 ### Optional 1-Click Native Shortcut Bridge Setup (`crates/hoverbar-bridge`)
 Hover Bar works 100% standalone without installing anything extra. If you want clicking an extension in Hover Bar to automatically execute its Chrome keyboard shortcut (popping open that extension's real toolbar popup even when unpinned):
-1. Open **Settings → Bookmarks & Actions → Extensions & Quick Launch → Native Bridge** and copy your Extension ID (or pre-filled install command).
+1. Open **Settings → Extensions → Native Bridge** and copy your Extension ID (or pre-filled install command).
 2. Run the per-user installer (zero admin/root required):
    ```bash
    # macOS & Linux (builds crates/hoverbar-bridge and registers Chrome/Chromium/Brave/Edge/Vivaldi)
@@ -190,7 +200,7 @@ Hover Bar works 100% standalone without installing anything extra. If you want c
    # Windows (PowerShell 5.1+ / 7+ — writes per-user HKCU registry keys)
    .\scripts\install-bridge.ps1 -ExtensionId <YOUR_32_CHAR_EXTENSION_ID>
    ```
-3. Click **Enable Native Messaging** → **Test Bridge Connection** inside Settings Studio to verify live health (`Connected · v1.7.0`). Uninstall cleanly at any time with `--uninstall` / `-Uninstall`.
+3. Click **Enable Native Messaging** → **Test Bridge Connection** inside Settings to verify live health (`Connected · v2.0.0`). Uninstall cleanly at any time with `--uninstall` / `-Uninstall`.
 
 ### Repository Structure
 ```text
@@ -199,31 +209,50 @@ Hover Bar works 100% standalone without installing anything extra. If you want c
 │   ├── hoverbar-core/        # Zero-dependency Rust/WASM search, UTF-16 highlights, boosts, URL & hue crate
 │   └── hoverbar-bridge/      # Optional zero-dependency Rust Native Messaging Host (SendInput / CGEvent / XTest)
 ├── manifests/
-│   └── chrome.json           # Strict Chrome MV3 manifest (4 base perms, optional management+offscreen+nativeMessaging, 0 WAR)
+│   └── chrome.json           # Strict Chrome MV3 manifest (v2.0.0; 4 base perms, optional management+offscreen+nativeMessaging, 0 WAR)
+├── orchestration/
+│   ├── README.md             # When and how to use the Hover Bar v3.2 multi-agent SWE orchestration pack
+│   └── gemini-swe-orchestration-v3_2-hoverbar.zip
 ├── scripts/
 │   ├── build-wasm.mjs        # Compiles hoverbar-core -> public/wasm/hoverbar_core.wasm
 │   ├── generate-icons.mjs    # Deterministically generates 16/32/48/128 PNG icons
-│   ├── build-extension.mjs   # esbuild TS + CSS minification + ESM code-splitting -> dist/chrome
+│   ├── build-extension.mjs   # esbuild TS + Shadow CSS minification + ESM code-splitting -> dist/chrome
 │   ├── install-bridge.sh     # macOS/Linux per-user Native Messaging installer/uninstaller with live ping self-test
 │   └── install-bridge.ps1    # Windows HKCU Native Messaging installer/uninstaller with live ping self-test
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # MV3 service worker, RPC router, favicon & extension icon caches, frecency, Undo
-│   │   └── extension-power.ts# Modular v1.7 controller (pinned extensions, shortcuts, profiles + 5s Undo, native bridge)
+│   │   └── extension-power.ts# Modular Extensions Power controller (pinned, shortcuts, profiles + 5s Undo, native bridge)
 │   ├── content/
 │   │   ├── index.ts          # Lightweight pre-hover bootstrap, top-right corner hover & suppression monitors
-│   │   ├── bar-ui.ts         # Closed Shadow DOM bar, Pinned Quick-Pills, Extensions Drawer, Profiles, Shortcut Recorder
-│   │   └── styles.shadow.css # px-only Shadow DOM styles, 3D tokens, motion curves & shadows (minified into content.js)
+│   │   ├── bar-ui.ts         # Closed Shadow DOM bar, PBR Canvas 2D surface, Theme Effects, Pinned Pills & Extensions Drawer
+│   │   ├── styles.shadow.css # Core px-only Shadow DOM styles, 3D tokens, motion curves & action divider
+│   │   ├── theme-effects.shadow.css # Extracted pure-CSS rules for all 36 Theme Effect primitives
+│   │   └── shadow-styles.ts  # Combined esbuild-minified Shadow DOM stylesheet barrel
 │   ├── offscreen/            # Ephemeral offscreen.html + offscreen.ts extension icon PNG rasterizer (auto-closes 2s idle)
-│   ├── options/              # 6-tab Studio, 4-panel Extensions Studio, preview.shadow.css, live preview, site rules
+│   ├── options/
+│   │   ├── options.ts        # 7-tab Settings shell, rail, search, Behavior/Bookmarks/Workspaces/Sites/Backup tabs
+│   │   ├── theme-gallery.ts  # 3-col PBR Theme Gallery, category bar, 2x3 Theme Effects bento & Custom/Textures
+│   │   ├── extensions-studio.ts # Dedicated 7th Extensions tab (4 subtabs + #extensions/<subtab> hash routing)
+│   │   ├── live-preview.ts   # Sticky Shadow DOM Live Preview stage, toolbar & interactive dropdowns
+│   │   └── preview.shadow.css# px-only Live Preview Shadow DOM layout overrides
 │   ├── platform/             # Browser adapter abstraction (Chrome MV3 ready for Firefox MV3)
-│   ├── popup/                # Dual-mode Bookmarks | Extensions toolbar popup, Profiles strip, Pinned section, <kbd> badges
-│   ├── shared/               # Types, defaults, shortcuts.ts (1:1 Rust parity), WCAG contrast solver, intent FSM, WASM client
-│   └── welcome/              # Interactive live style & 3D Try-It playground
+│   ├── popup/
+│   │   ├── popup.ts          # Dual-mode Bookmarks | Extensions toolbar popup, Profiles strip, Pinned section
+│   │   └── style-drawer.ts   # Compact 2-tab Themes | Tune Quick Style Drawer with WAI-ARIA keyboard nav
+│   ├── shared/
+│   │   ├── metal-renderer.ts # Procedural Canvas 2D PBR renderer for all 15 non-machined luxury metals
+│   │   ├── pbr/              # Perfected Canvas 2D PBR surfaces (seasons-weather.ts, daylight-classic-carbon.ts)
+│   │   ├── surface-renderer.ts # Unified PBR finish dispatcher & LRU cache
+│   │   ├── theme-effects.ts  # 36 Animated/Static Theme Effect primitives & SVG builders
+│   │   ├── icons.ts          # Shared Trusted-Types-safe inline SVG icon builders
+│   │   ├── studio-themes.ts  # Shared 6-palette Settings/Welcome theme metadata
+│   │   └── ...               # types.ts, defaults.ts, dom.ts, shortcuts.ts, intent.ts, wasm-client.ts
+│   └── welcome/              # Interactive live PBR theme, effects & layout Try-It playground
 ├── tests/
 │   ├── fixtures/             # Shared shortcut-vectors.json consumed by BOTH Rust cargo test and Vitest
-│   ├── unit/                 # Vitest unit tests (shortcuts, extension-power, intent FSM, settings/WCAG, WASM)
-│   └── e2e/                  # Playwright live multi-extension Chromium MV3 strict-CSP, Trusted Types & profile-undo tests
+│   ├── unit/                 # Vitest unit tests (94 tests across 7 suites: PBR, effects, shortcuts, settings, WASM, parity)
+│   └── e2e/                  # Playwright live multi-extension Chromium MV3 strict-CSP & optical alignment suite (16 tests)
 ├── LICENSE                   # Verbatim PolyForm Noncommercial License 1.0.0
 ├── NOTICE                    # Mandatory attribution notices & Trademark/Icon reservation
 ├── COMMERCIAL_LICENSE.md     # Plain-English allowed/prohibited uses & commercial licensing policy
@@ -233,21 +262,21 @@ Hover Bar works 100% standalone without installing anything extra. If you want c
 
 ---
 
-## Built Footprint (`dist/chrome` — v1.7.0)
+## Built Footprint (`dist/chrome` — v2.0.0)
 
 | Artifact | Raw Size | Gzipped (level 9) |
 | :--- | ---: | ---: |
-| `content.js` *(includes minified shadow CSS + Pinned Pills + Extensions Drawer + Profiles + Shortcut Recorder)* | 274.12 KB | 61.19 KB |
-| `options.js` *(6-tab Studio + 4-panel Extensions Studio + minified `preview.shadow.css` + Live Preview)* | 233.43 KB | 52.96 KB |
-| `background.js` *(service worker + ExtensionPowerController + favicon & icon caches)* | 82.12 KB | 24.18 KB |
+| `content.js` *(Shadow DOM bar + minified base & effects CSS + PBR Canvas 2D renderer + Extensions Drawer)* | 561.23 KB | 142.93 KB |
+| `options.js` *(7-tab Settings + 3-col PBR Gallery + 2×3 Effects + Extensions + Live Preview)* | 494.33 KB | 128.63 KB |
+| `background.js` *(service worker + ExtensionPowerController + favicon & icon caches)* | 142.88 KB | 42.08 KB |
 | `wasm/hoverbar_core.wasm` | 54.62 KB | 22.86 KB |
-| `chunks/chunk-*.js` *(shared ESM modules across Options, Popup, Welcome & Offscreen)* | 43.35 KB | 14.62 KB |
-| `popup.js` *(dual-mode Bookmarks + Extensions popup with Profiles & Pinned section)* | 37.58 KB | 12.25 KB |
-| `welcome.js` *(interactive Try-It playground)* | 6.41 KB | 2.25 KB |
+| `chunks/chunk-*.js` *(shared ESM modules across Options, Popup, Welcome & Offscreen)* | 117.10 KB | 37.41 KB |
+| `popup.js` *(2-tab Quick Style drawer + Bookmarks/Extensions popup)* | 49.34 KB | 14.91 KB |
+| `welcome.js` *(interactive live PBR Try-It playground)* | 9.34 KB | 3.15 KB |
 | `offscreen.js` *(ephemeral extension icon rasterizer)* | 1.23 KB | 0.75 KB |
-| `options.css` + `popup.css` + `welcome.css` *(minified)* | 114.85 KB | 19.35 KB |
-| Icons + HTML + `manifest.json` | 19.54 KB | 11.55 KB |
-| **Total Extension (`dist/chrome`)** | **867.24 KB** | **221.96 KB** |
+| `options.css` + `popup.css` + `welcome.css` *(minified)* | 181.01 KB | 29.37 KB |
+| Icons + HTML + `manifest.json` | 20.86 KB | 11.69 KB |
+| **Total Extension (`dist/chrome`)** | **1,631.94 KB** | **433.77 KB** |
 | *Optional `hoverbar-bridge` native binary (stripped Rust release, installed separately only if opted in)* | *301.70 KB* | *155.74 KB* |
 
 ---
@@ -259,7 +288,7 @@ Hover Bar is **100% local with zero telemetry, zero analytics, and zero external
 - **Required Permissions (`manifests/chrome.json`):**
   - `bookmarks` — Read, search, create, edit, reorder, sort, and delete your browser bookmarks.
   - `favicon` — Read cached site favicons locally via Chrome's `/_favicon/` API (proxied **by origin only** — never sending full URLs/paths/tokens).
-  - `storage` — Persist your preferences (`chrome.storage.sync` stays `< 1.6 KB << 8 KB` quota), machine-local extension power state (`chrome.storage.local`), local-only frecency history (strictly skipped in Incognito), and 5-second Undo snapshots (`chrome.storage.session`).
+  - `storage` — Persist your preferences (`chrome.storage.sync` stays well under the `8 KB` quota), machine-local extension power state (`chrome.storage.local`), local-only frecency history (strictly skipped in Incognito), and 5-second Undo snapshots (`chrome.storage.session`).
   - `scripting` — Inject the content script into already-open tabs immediately on first install/update so you don't have to reload tabs.
   - `host_permissions` (`http://*/*`, `https://*/*`) — Allow Hover Bar to appear on web pages you browse (also powers *Bookmark All Open Tabs* with zero extra permissions).
 - **Optional Permissions (Opt-In, Zero Install-Time Warnings):**
@@ -288,19 +317,22 @@ cargo clippy --manifest-path crates/hoverbar-core/Cargo.toml --all-targets -- -D
 cargo clippy --manifest-path crates/hoverbar-core/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
 cargo clippy --manifest-path crates/hoverbar-bridge/Cargo.toml --all-targets -- -D warnings
 
-# Rust unit & binary E2E tests (26 tests) + Chrome build + Vitest unit tests (35 tests)
+# Rust unit & binary E2E tests (26 tests) + Chrome build + Vitest unit tests (94 tests)
 pnpm run test
 
-# Live multi-extension Chromium MV3 Playwright E2E torture suite (3 tests: strict style-src-attr 'none' + img-src 'none' CSP, Trusted Types, Pinned Bar Pills, Shortcut Badges, Multi-Extension Profile Switching + 5s Undo, Settings 4-Tab Studio, Popup Extensions UI, right-icon hiding, Brushed Metal dropdown sync, EyeDropper, sizing, reduced-motion, RTL, SVG, RPC security)
+# Live multi-extension Chromium MV3 Playwright E2E suite (16 tests: strict CSP, Trusted Types, PBR surfaces, Animated/Static effects, optical alignment, 2-tab Popup drawer, 7-tab Settings, Welcome order & Shadow DOM divider)
 pnpm exec playwright install chromium   # first time only
-pnpm run test:e2e
+pnpm exec playwright test --workers=1
 ```
+
+### Multi-Agent SWE Orchestration Pack (`orchestration/`)
+For multi-surface UI/UX overhauls or cross-stack TypeScript + Rust/WASM/Bridge refactors, see [`orchestration/README.md`](./orchestration/README.md) and [`orchestration/gemini-swe-orchestration-v3_2-hoverbar.zip`](./orchestration/gemini-swe-orchestration-v3_2-hoverbar.zip) for the audited, Hover Bar–customized `v3.2` orchestration toolkit (preflight, multi-runner verification, scope guard, `-U3` blind-review packaging, and Retina `@2x` visual QA).
 
 ---
 
 ## Roadmap
 
-- [x] **Phase 1 — Chrome / Chromium MV3 (v1.7.0):** Extensions Power Suite (Pinned Favorite Extensions in Drawer + width-budgeted Quick-Pills directly on Hover Bar, 1-Click Extension Profiles/Groups in Exact & Additive modes with 5-second Undo & self/policy protection, Per-Extension `<kbd>` Shortcut Badges + inline physical `e.code` Recorder with 1:1 TS/Rust safety validation, Optional Zero-Dependency Rust Native Shortcut Bridge `crates/hoverbar-bridge` + macOS/Linux/Windows installers with zero install-time warnings, 4-sub-tab Extensions Studio with `/` search flattening & live Ping diagnostics, ESM code-splitting across extension pages), Hover-Expanding Extensions List with real strict-CSP `<canvas>` icons, individual right-side icon hiding with `0 px` width reclamation, 4-layer Browser Theme Matching & pure-CSS procedural materials (**Brushed Chrome Metal**, **Anodized**, **Carbon**, **Linen**) synced across dropdowns, full Bar/Bookmark/Spacing sizing + 4 Size Presets, Spatial 3D depth & calibrated motion, Rust/WASM UTF-16 `<mark>` fuzzy search, and verified **50/50** QA & Release Security sign-off.
+- [x] **Phase 1 — Chrome / Chromium MV3 (v2.0.0):** 33 perfected procedural Canvas 2D PBR themes (15 non-machined luxury metals + 18 non-metal PBR surfaces including Four Seasons, Weather, Dark/Warm OLED, Kyoto Ink & Gold, Sage Porcelain, and standalone Aerospace Carbon) + 17 toggleable Legacy Vault themes, 36 GPU-composited Animated & Static Theme Effects in a 2×3 bento, 3-zone 7-tab Settings with 6 palettes (*Warm Obsidian* default + *Match Browser* & *Match OS*) & sticky Shadow DOM Live Preview, compact 2-tab Popup Quick Style drawer (`Themes | Tune`), native Chrome Bookmarks Bar parity (tooltips, context menu, cross-tab Cut/Copy/Paste, drag-and-drop & 2-way sync), Extensions Power Suite + optional Rust Native Shortcut Bridge (`crates/hoverbar-bridge`), Rust/WASM fuzzy search, modularized architecture, and `100%` green unit (`94`), Rust (`26`), and MV3 E2E (`16`) verification.
 - [ ] **Phase 2 — Firefox MV3 WebExtension:** Dedicated Firefox platform adapter (`src/platform/firefox.ts`), Firefox manifest, Mozilla Add-ons (AMO) packaging, and Firefox E2E verification.
 
 ---
