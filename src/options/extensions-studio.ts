@@ -38,6 +38,7 @@ import type {
   Settings,
   UndoExtensionProfileResult,
 } from "../shared/types";
+import { buildUnixInstallerScript, buildWindowsInstallerScript } from "./bridge-installer";
 import {
   createExtensionIconNode,
   type ExtSubTabId,
@@ -53,8 +54,6 @@ import {
 
 type BridgeOsTab = "macos" | "linux" | "windows";
 
-const BRIDGE_REPO_GIT_URL = "https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar.git";
-
 function makeDownloadSvg(size = 14): SVGSVGElement {
   return svgIcon(
     [
@@ -64,267 +63,6 @@ function makeDownloadSvg(size = 14): SVGSVGElement {
     ],
     size,
   );
-}
-
-function sanitizeBridgeExtensionId(rawId: string): string {
-  return rawId.replace(/[^a-zA-Z0-9_-]/g, "");
-}
-
-function buildWindowsInstallerScript(rawExtId: string): string {
-  const safeId = sanitizeBridgeExtensionId(rawExtId);
-  const lines = [
-    "@echo off",
-    "setlocal EnableExtensions EnableDelayedExpansion",
-    "title Hover Bar - Native Shortcut Bridge Installer",
-    "",
-    `set "HOVERBAR_EXT_ID=${safeId}"`,
-    `set "REPO_URL=${BRIDGE_REPO_GIT_URL}"`,
-    'set "INSTALL_SCRIPT="',
-    "",
-    "echo ============================================================",
-    "echo  Hover Bar - 1-Click Native Shortcut Bridge Installer",
-    "echo ============================================================",
-    "echo Extension ID: %HOVERBAR_EXT_ID%",
-    "echo.",
-    "",
-    'set "SCRIPT_DIR=%~dp0"',
-    'if exist "%SCRIPT_DIR%scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%SCRIPT_DIR%scripts\\install-bridge.ps1"',
-    'if not defined INSTALL_SCRIPT if exist "%SCRIPT_DIR%..\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%SCRIPT_DIR%..\\scripts\\install-bridge.ps1"',
-    'if not defined INSTALL_SCRIPT if exist "%CD%\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%CD%\\scripts\\install-bridge.ps1"',
-    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
-    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\Desktop\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\Desktop\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
-    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\Documents\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\Documents\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
-    'if not defined INSTALL_SCRIPT if exist "%USERPROFILE%\\Downloads\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%USERPROFILE%\\Downloads\\On-Hover-Bookmarks-Bar\\scripts\\install-bridge.ps1"',
-    "",
-    "if not defined INSTALL_SCRIPT (",
-    '  for /d %%D in ("%USERPROFILE%\\Downloads\\On-Hover-Bookmarks-Bar*") do (',
-    '    if not defined INSTALL_SCRIPT if exist "%%~fD\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%%~fD\\scripts\\install-bridge.ps1"',
-    '    if not defined INSTALL_SCRIPT for /d %%S in ("%%~fD\\On-Hover-Bookmarks-Bar*") do (',
-    '      if not defined INSTALL_SCRIPT if exist "%%~fS\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%%~fS\\scripts\\install-bridge.ps1"',
-    "    )",
-    "  )",
-    ")",
-    "",
-    "if not defined INSTALL_SCRIPT (",
-    '  for /d %%D in ("%SCRIPT_DIR%On-Hover-Bookmarks-Bar*") do (',
-    '    if not defined INSTALL_SCRIPT if exist "%%~fD\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=%%~fD\\scripts\\install-bridge.ps1"',
-    "  )",
-    ")",
-    "",
-    "if not defined INSTALL_SCRIPT (",
-    "  echo Could not automatically locate scripts\\install-bridge.ps1.",
-    "  echo.",
-    "  echo Options:",
-    "  echo   1^) Paste or drag-and-drop your On-Hover-Bookmarks-Bar folder path below",
-    "  echo   2^) Type  clone  to download it automatically into %USERPROFILE%\\On-Hover-Bookmarks-Bar",
-    '  echo   3^) Or clone manually: git clone %REPO_URL% "%USERPROFILE%\\On-Hover-Bookmarks-Bar"',
-    "  echo.",
-    '  set "USER_INPUT="',
-    '  set /p "USER_INPUT=Folder path or type clone (Enter to cancel): "',
-    "  if not defined USER_INPUT goto :cancelled",
-    '  set "USER_INPUT=!USER_INPUT:"=!"',
-    '  if /I "!USER_INPUT!"=="clone" (',
-    "    where git >nul 2>&1",
-    "    if errorlevel 1 (",
-    "      echo.",
-    "      echo [ERROR] git was not found in PATH.",
-    "      echo Download the repository ZIP from https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar",
-    "      echo or install Git, then run this installer again.",
-    "      goto :failed",
-    "    )",
-    '    set "CLONE_DIR=%USERPROFILE%\\On-Hover-Bookmarks-Bar"',
-    '    if not exist "!CLONE_DIR!\\scripts\\install-bridge.ps1" (',
-    "      echo Cloning On-Hover-Bookmarks-Bar into !CLONE_DIR! ...",
-    '      git clone --depth 1 "%REPO_URL%" "!CLONE_DIR!"',
-    "      if errorlevel 1 goto :failed",
-    "    )",
-    '    if exist "!CLONE_DIR!\\scripts\\install-bridge.ps1" set "INSTALL_SCRIPT=!CLONE_DIR!\\scripts\\install-bridge.ps1"',
-    "  ) else (",
-    '    if exist "!USER_INPUT!\\scripts\\install-bridge.ps1" (',
-    '      set "INSTALL_SCRIPT=!USER_INPUT!\\scripts\\install-bridge.ps1"',
-    '    ) else if exist "!USER_INPUT!" (',
-    '      if /I "!USER_INPUT:~-18!"=="install-bridge.ps1" set "INSTALL_SCRIPT=!USER_INPUT!"',
-    "    )",
-    "  )",
-    ")",
-    "",
-    "if not defined INSTALL_SCRIPT (",
-    "  echo.",
-    "  echo [ERROR] scripts\\install-bridge.ps1 was not found at the provided location.",
-    "  goto :failed",
-    ")",
-    "",
-    "where cargo >nul 2>&1",
-    "if errorlevel 1 (",
-    '  if exist "%USERPROFILE%\\.cargo\\bin\\cargo.exe" set "PATH=%USERPROFILE%\\.cargo\\bin;%PATH%"',
-    ")",
-    "",
-    'echo Using installer: "!INSTALL_SCRIPT!"',
-    "echo Building and registering Native Messaging Host (per-user, no admin required)...",
-    "echo.",
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "!INSTALL_SCRIPT!" -Build -ExtensionId "%HOVERBAR_EXT_ID%"',
-    "if errorlevel 1 goto :failed",
-    "",
-    "echo.",
-    "echo ============================================================",
-    "echo  Installation complete!",
-    "echo  Return to Chrome -^> Hover Bar Settings -^> Native Bridge",
-    'echo  and click "Test Bridge Connection" to verify.',
-    "echo ============================================================",
-    "echo.",
-    "pause",
-    "exit /b 0",
-    "",
-    ":cancelled",
-    "echo.",
-    "echo Installation cancelled.",
-    "echo.",
-    "pause",
-    "exit /b 1",
-    "",
-    ":failed",
-    "echo.",
-    "echo ============================================================",
-    "echo  Installation did not complete.",
-    "echo  If cargo was not found, install Rust from https://rustup.rs",
-    "echo  then double-click this file again.",
-    "echo ============================================================",
-    "echo.",
-    "pause",
-    "exit /b 1",
-    "",
-  ];
-  return lines.join("\r\n");
-}
-
-function buildUnixInstallerScript(rawExtId: string, os: "macos" | "linux"): string {
-  const safeId = sanitizeBridgeExtensionId(rawExtId);
-  const isMac = os === "macos";
-  const pauseLines = isMac
-    ? ["  echo", '  read -r -p "Press Enter to close this window..." _ || true'].join("\n")
-    : "";
-  const footerNote = isMac
-    ? [
-        "echo ' Next step on macOS:'",
-        "echo '   Allow hoverbar-bridge in System Settings -> Privacy & Security -> Accessibility'",
-        "echo '   if macOS prompts on first launch.'",
-      ].join("\n")
-    : "echo ' Note: Synthetic shortcuts work on X11 sessions (Wayland is intentionally blocked).'";
-
-  return `#!/usr/bin/env bash
-set -euo pipefail
-
-HOVERBAR_EXT_ID="${safeId}"
-REPO_URL="${BRIDGE_REPO_GIT_URL}"
-SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
-
-if [[ -d "\${HOME}/.cargo/bin" ]]; then
-  export PATH="\${HOME}/.cargo/bin:\${PATH}"
-fi
-
-pause_exit() {
-  local code="$1"
-${pauseLines ? `${pauseLines}\n` : ""}  exit "$code"
-}
-
-echo '============================================================'
-echo ' Hover Bar - 1-Click Native Shortcut Bridge Installer (${isMac ? "macOS" : "Linux"})'
-echo '============================================================'
-echo "Extension ID: \${HOVERBAR_EXT_ID}"
-echo
-
-INSTALL_SCRIPT=""
-for candidate in \\
-  "\${SCRIPT_DIR}/scripts/install-bridge.sh" \\
-  "\${SCRIPT_DIR}/../scripts/install-bridge.sh" \\
-  "\${PWD}/scripts/install-bridge.sh" \\
-  "\${HOME}/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh" \\
-  "\${HOME}/Desktop/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh" \\
-  "\${HOME}/Documents/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh" \\
-  "\${HOME}/Downloads/On-Hover-Bookmarks-Bar/scripts/install-bridge.sh"; do
-  if [[ -f "$candidate" ]]; then
-    INSTALL_SCRIPT="$candidate"
-    break
-  fi
-done
-
-if [[ -z "$INSTALL_SCRIPT" ]]; then
-  for dir in "\${HOME}/Downloads"/On-Hover-Bookmarks-Bar* "\${SCRIPT_DIR}"/On-Hover-Bookmarks-Bar*; do
-    if [[ -f "\${dir}/scripts/install-bridge.sh" ]]; then
-      INSTALL_SCRIPT="\${dir}/scripts/install-bridge.sh"
-      break
-    fi
-    for nested in "\${dir}"/On-Hover-Bookmarks-Bar*; do
-      if [[ -f "\${nested}/scripts/install-bridge.sh" ]]; then
-        INSTALL_SCRIPT="\${nested}/scripts/install-bridge.sh"
-        break 2
-      fi
-    done
-  done
-fi
-
-if [[ -z "$INSTALL_SCRIPT" ]]; then
-  echo "Could not automatically locate scripts/install-bridge.sh."
-  echo
-  echo 'Options:'
-  echo '  1) Paste or drag-and-drop your On-Hover-Bookmarks-Bar folder path below'
-  echo "  2) Type  clone  to download it into \${HOME}/On-Hover-Bookmarks-Bar"
-  echo "  3) Or clone manually: git clone \${REPO_URL} \\"\${HOME}/On-Hover-Bookmarks-Bar\\""
-  echo
-  read -r -p "Folder path or type clone (Enter to cancel): " USER_INPUT || true
-  USER_INPUT="\${USER_INPUT#"\${USER_INPUT%%[![:space:]]*}"}"
-  USER_INPUT="\${USER_INPUT%"\${USER_INPUT##*[![:space:]]}"}"
-  USER_INPUT="\${USER_INPUT#\\"}"
-  USER_INPUT="\${USER_INPUT%\\"}"
-  USER_INPUT="\${USER_INPUT#\\'}"
-  USER_INPUT="\${USER_INPUT%\\'}"
-  USER_INPUT="\${USER_INPUT//\\\\ / }"
-  if [[ -z "$USER_INPUT" ]]; then
-    echo "Installation cancelled."
-    pause_exit 1
-  fi
-  if [[ "$USER_INPUT" == "clone" || "$USER_INPUT" == "CLONE" ]]; then
-    if ! command -v git >/dev/null 2>&1; then
-      echo "[ERROR] git was not found in PATH."
-      echo "Download the repository ZIP from https://github.com/googlyeyes47/On-Hover-Bookmarks-Bar and re-run."
-      pause_exit 1
-    fi
-    CLONE_DIR="\${HOME}/On-Hover-Bookmarks-Bar"
-    if [[ ! -f "\${CLONE_DIR}/scripts/install-bridge.sh" ]]; then
-      echo "Cloning On-Hover-Bookmarks-Bar into \${CLONE_DIR}..."
-      git clone --depth 1 "$REPO_URL" "$CLONE_DIR"
-    fi
-    INSTALL_SCRIPT="\${CLONE_DIR}/scripts/install-bridge.sh"
-  elif [[ -f "\${USER_INPUT}/scripts/install-bridge.sh" ]]; then
-    INSTALL_SCRIPT="\${USER_INPUT}/scripts/install-bridge.sh"
-  elif [[ -f "\${USER_INPUT}" && "$(basename -- "\${USER_INPUT}")" == "install-bridge.sh" ]]; then
-    INSTALL_SCRIPT="\${USER_INPUT}"
-  fi
-fi
-
-if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
-  echo "[ERROR] scripts/install-bridge.sh was not found at the provided location."
-  pause_exit 1
-fi
-
-echo "Using installer: \${INSTALL_SCRIPT}"
-echo "Building and registering Native Messaging Host..."
-echo
-if ! bash "$INSTALL_SCRIPT" --build --extension-id "$HOVERBAR_EXT_ID"; then
-  echo
-  echo "[ERROR] Installation failed. If cargo is missing, install Rust from https://rustup.rs and re-run."
-  pause_exit 1
-fi
-
-echo
-echo '============================================================'
-echo ' Installation complete!'
-${footerNote}
-echo ' Return to Chrome -> Hover Bar Settings -> Native Bridge'
-echo ' and click "Test Bridge Connection" to verify.'
-echo '============================================================'
-pause_exit 0
-`;
 }
 
 function downloadInstallerFile(filename: string, content: string): void {
@@ -2710,7 +2448,7 @@ export function createExtensionsStudioPanel(
       buildScript: (extId) => buildUnixInstallerScript(extId, "macos"),
       installCmd: `./scripts/install-bridge.sh --build --extension-id ${extensionId}`,
       uninstallCmd: "./scripts/install-bridge.sh --uninstall",
-      note: "Pass --build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary. Allow hoverbar-bridge in System Settings › Privacy & Security › Accessibility if macOS prompts on first launch.",
+      note: "The 1-Click Installer above works standalone (no Git or repo folder required). For local repo clones, pass --build to compile. Allow hoverbar-bridge in System Settings › Privacy & Security › Accessibility if macOS prompts on first launch.",
     },
     {
       id: "linux",
@@ -2721,7 +2459,7 @@ export function createExtensionsStudioPanel(
       buildScript: (extId) => buildUnixInstallerScript(extId, "linux"),
       installCmd: `./scripts/install-bridge.sh --build --extension-id ${extensionId}`,
       uninstallCmd: "./scripts/install-bridge.sh --uninstall",
-      note: "Works on X11 sessions (Wayland/XWayland sessions are intentionally blocked for security). Pass --build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary before installing.",
+      note: "Works on X11 sessions (Wayland/XWayland sessions are intentionally blocked for security). The 1-Click Installer above works standalone without Git or a local repo folder; manual commands below apply to local repo clones.",
     },
     {
       id: "windows",
@@ -2731,7 +2469,7 @@ export function createExtensionsStudioPanel(
       buildScript: (extId) => buildWindowsInstallerScript(extId),
       installCmd: `.\\scripts\\install-bridge.ps1 -Build -ExtensionId ${extensionId}`,
       uninstallCmd: ".\\scripts\\install-bridge.ps1 -Uninstall",
-      note: "Pass -Build (or run cargo build --release --manifest-path crates/hoverbar-bridge/Cargo.toml first) to compile the binary. Registers a per-user HKCU Native Messaging Host manifest for Chrome/Edge/Brave (no Administrator elevation needed).",
+      note: "The 1-Click Installer above works standalone (including Chrome Web Store installs — no Git or repo folder needed) and registers a per-user HKCU Native Messaging Host for Chrome/Edge/Brave with zero Admin rights. Manual commands below apply to local repo clones.",
     },
   ];
 
@@ -2884,7 +2622,7 @@ export function createExtensionsStudioPanel(
     el("div", { className: "bridge-download-row" }, bridgeDownloadBtn),
     el("p", {
       className: "bridge-step-desc",
-      text: "Your Extension ID is already filled in — just download and double-click to install.",
+      text: "Works standalone for Chrome Web Store installs — no Git or repo folder needed. Your Extension ID is pre-filled; just download and double-click to fetch, build, and register the bridge.",
     }),
     el(
       "div",
@@ -3138,13 +2876,13 @@ export function createExtensionsStudioPanel(
         bridgeHealthPill.dataset.state = "granted";
         if (supportsWinUia) {
           bridgeHealthLabel.textContent = "Zero-Shortcut UIA Ready";
-          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.1"} · ${plat} (${ds}) · Zero-Shortcut UI Automation + Shortcuts Ready${latency}`;
+          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.2"} · ${plat} (${ds}) · Zero-Shortcut UI Automation + Shortcuts Ready${latency}`;
         } else if (plat === "windows") {
           bridgeHealthLabel.textContent = "Bridge Connected (Update Available)";
-          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.0"} · ${plat} (${ds}) · Re-run Step 2 installer for v2.0.1 Zero-Shortcut UI Automation${latency}`;
+          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.0"} · ${plat} (${ds}) · Re-run Step 2 installer for v2.0.1+ Zero-Shortcut UI Automation${latency}`;
         } else {
           bridgeHealthLabel.textContent = "Bridge Connected";
-          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.1"} · ${plat} (${ds}) · Ready${latency}`;
+          bridgeDiagEl.textContent = `Host v${lastBridgePing.hostVersion ?? "2.0.2"} · ${plat} (${ds}) · Ready${latency}`;
         }
         extBridgeDot.dataset.status = "connected";
       }
