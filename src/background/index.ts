@@ -1012,7 +1012,10 @@ function isExtensionPageSender(sender: chrome.runtime.MessageSender): boolean {
   return typeof sender.url === "string" && sender.url.startsWith(extOrigin);
 }
 
-async function assertActiveFocusedTabSender(sender: chrome.runtime.MessageSender): Promise<void> {
+async function assertActiveFocusedTabSender(
+  sender: chrome.runtime.MessageSender,
+  requireOsFocus = false,
+): Promise<void> {
   if (sender.tab?.active !== true || typeof sender.tab.windowId !== "number") {
     throw new Error("Action can only be performed from the active tab or extension UI");
   }
@@ -1022,7 +1025,10 @@ async function assertActiveFocusedTabSender(sender: chrome.runtime.MessageSender
   } catch {
     throw new Error("Could not verify focused browser window");
   }
-  if (!lastFocused?.focused || lastFocused.id !== sender.tab.windowId) {
+  if (!lastFocused || lastFocused.id !== sender.tab.windowId) {
+    throw new Error("Action can only be performed from the active browser window");
+  }
+  if (requireOsFocus && !lastFocused.focused) {
     throw new Error("Action can only be performed from the currently focused browser window");
   }
 }
@@ -2255,7 +2261,7 @@ async function handleRequest(
       // Only allow the active tab inside the currently OS-focused window (or extension pages)
       if (!isExtPage) {
         try {
-          await assertActiveFocusedTabSender(sender);
+          await assertActiveFocusedTabSender(sender, true);
         } catch (err) {
           return {
             ok: false,
