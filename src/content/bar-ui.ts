@@ -1228,8 +1228,8 @@ export class HoverBarUI {
     });
 
     this.bar.addEventListener("pointerenter", (e) => {
-      if (e.pointerType !== "touch" && this.canRunBarSpatialEffects()) {
-        this.barRect = this.bar.getBoundingClientRect();
+      if (e.pointerType !== "touch") {
+        this.barRect = null;
       }
       if (this.extensionsCornerGrace && this.extensionsPanelEl) {
         this.extensionsCornerGrace = false;
@@ -1779,6 +1779,10 @@ export class HoverBarUI {
       this.updateExtensionsSafeTriangle(e.clientX, e.clientY);
     }
     if (e.target instanceof Element && e.target.closest(".hb-resize-handle")) {
+      if (this.spatialRafId !== null) {
+        window.cancelAnimationFrame(this.spatialRafId);
+        this.spatialRafId = null;
+      }
       this.clearBarTilt();
       return;
     }
@@ -1797,8 +1801,35 @@ export class HoverBarUI {
       this.resetBarSpatialEffects();
       return;
     }
-    if (!this.barRect || this.barRect.width <= 0 || this.barRect.height <= 0) {
-      this.barRect = this.bar.getBoundingClientRect();
+    const minSettledTop =
+      this.settings.barLayout === "floating"
+        ? Math.max(0, this.settings.floatingOffsetYPx / Math.max(0.5, this.zoom) - 1.5)
+        : 0;
+    if (
+      !this.barRect ||
+      this.barRect.width <= 0 ||
+      this.barRect.height <= 0 ||
+      this.barRect.top < minSettledTop
+    ) {
+      const measured = this.bar.getBoundingClientRect();
+      // Only cache settled geometry (never freeze a mid-reveal rect before reaching dock position)
+      this.barRect = measured.top >= minSettledTop ? measured : null;
+      if (measured.width <= 0 || measured.height <= 0) return;
+      if (!this.barRect) {
+        // Still settling — compute sheen from live rect without locking stale bounds
+        const nxLive = Math.max(
+          0,
+          Math.min(1, (this.pendingPtrX - measured.left) / measured.width),
+        );
+        const nyLive = Math.max(
+          0,
+          Math.min(1, (this.pendingPtrY - measured.top) / measured.height),
+        );
+        this.bar.style.setProperty("--hb-spot-x", `${(nxLive * 100).toFixed(1)}%`);
+        this.bar.style.setProperty("--hb-spot-y", `${(nyLive * 100).toFixed(1)}%`);
+        this.bar.dataset.sheen = "on";
+        return;
+      }
     }
     const rect = this.barRect;
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
@@ -1824,12 +1855,22 @@ export class HoverBarUI {
     if (canTilt) {
       const cx = (nx - 0.5) * 2;
       const cy = (ny - 0.5) * 2;
-      const maxX = this.settings.barLayout === "floating" ? 5.5 : 3.8;
-      const maxY = this.settings.barLayout === "floating" ? 3.2 : 1.8;
+      const isFloating = this.settings.barLayout === "floating";
+      const maxX = isFloating ? 9.0 : 6.0;
+      const maxY = isFloating ? 4.8 : 2.8;
+      const maxZ = isFloating ? 0.55 : 0.32;
+      const maxTx = isFloating ? 3.5 : 1.8;
+      const maxTy = isFloating ? 2.4 : 1.4;
       const tiltX = Math.max(-maxX, Math.min(maxX, -cy * maxX));
       const tiltY = Math.max(-maxY, Math.min(maxY, cx * maxY));
+      const tiltZ = Math.max(-maxZ, Math.min(maxZ, cx * maxZ));
+      const tiltTx = Math.max(-maxTx, Math.min(maxTx, cx * maxTx));
+      const tiltTy = Math.max(-maxTy, Math.min(maxTy, cy * maxTy));
       this.bar.style.setProperty("--hb-tilt-x", `${tiltX.toFixed(2)}deg`);
       this.bar.style.setProperty("--hb-tilt-y", `${tiltY.toFixed(2)}deg`);
+      this.bar.style.setProperty("--hb-tilt-z", `${tiltZ.toFixed(2)}deg`);
+      this.bar.style.setProperty("--hb-tilt-tx", `${tiltTx.toFixed(2)}px`);
+      this.bar.style.setProperty("--hb-tilt-ty", `${tiltTy.toFixed(2)}px`);
       this.bar.dataset.tilting = "true";
     } else {
       this.clearBarTilt();
@@ -1840,6 +1881,9 @@ export class HoverBarUI {
     delete this.bar.dataset.tilting;
     this.bar.style.removeProperty("--hb-tilt-x");
     this.bar.style.removeProperty("--hb-tilt-y");
+    this.bar.style.removeProperty("--hb-tilt-z");
+    this.bar.style.removeProperty("--hb-tilt-tx");
+    this.bar.style.removeProperty("--hb-tilt-ty");
   }
 
   private resetBarSpatialEffects(): void {
@@ -2633,6 +2677,8 @@ export class HoverBarUI {
     this.root.dataset.matchDropdown = String(this.settings.matchDropdownTheme);
     this.root.dataset.barInset = String(this.settings.barMaxWidthPct < 100);
     this.root.dataset.cornerResize = String(this.settings.allowCornerResize);
+    this.root.dataset.cornerResizeIcon = String(this.settings.showCornerResizeIcon);
+    this.root.dataset.cornerResizeStyle = this.settings.cornerResizeStyle;
     this.root.dataset.multiline = String(this.settings.barHeightPx >= 64);
     this.root.dataset.layout = this.settings.barLayout;
     this.root.dataset.shadow = this.settings.shadowPreset;
@@ -2692,6 +2738,12 @@ export class HoverBarUI {
         ? 0
         : Math.max(0, Math.min(4, this.settings.barBorderWidthPx));
     const shadowScale = Math.max(0.5, Math.min(1.5, this.settings.shadowIntensityPct / 100));
+    const resizeBaseOpacity = Number(
+      (Math.max(0, Math.min(100, this.settings.cornerResizeOpacityPct)) / 100).toFixed(2),
+    );
+    const resizeHoverOpacity =
+      resizeBaseOpacity <= 0 ? 0 : Number(Math.min(1, resizeBaseOpacity + 0.35).toFixed(2));
+    const resizeThicknessPx = Math.max(1, Math.min(4, this.settings.cornerResizeThicknessPx));
 
     this.root.dataset.barBorder = isHighContrast
       ? "subtle"
@@ -2723,6 +2775,9 @@ export class HoverBarUI {
     this.root.style.setProperty("--hb-height", `${this.settings.barHeightPx}px`);
     this.root.style.setProperty("--hb-bar-max-w-pct", `${this.settings.barMaxWidthPct}%`);
     this.root.style.setProperty("--hb-bar-pad-x", `${this.settings.barPaddingXPx}px`);
+    this.root.style.setProperty("--hb-resize-opacity", String(resizeBaseOpacity));
+    this.root.style.setProperty("--hb-resize-hover-opacity", String(resizeHoverOpacity));
+    this.root.style.setProperty("--hb-resize-thickness", `${resizeThicknessPx}px`);
     this.root.style.setProperty("--hb-font-size", `${fontSize}px`);
     this.root.style.setProperty("--hb-font-weight", fontWeightValue);
     this.root.style.setProperty("--hb-line-height", `${lineHeight}px`);
@@ -2842,7 +2897,11 @@ export class HoverBarUI {
     this.actionsEl.hidden = !this.hasAnyVisibleNonOverflowAction();
   }
 
-  async show(focusFirst = false, autoOpenExtensions = false): Promise<void> {
+  async show(
+    focusFirst = false,
+    autoOpenExtensions = false,
+    autoOpenSearch = false,
+  ): Promise<void> {
     this.ensureHostConnected();
     this.isOpen = true;
     this.microHandle.hidden = true;
@@ -2850,6 +2909,10 @@ export class HoverBarUI {
     this.ensureTopLayerOpen(true);
     this.bar.dataset.open = "true";
     this.syncMetalCanvas();
+
+    if (autoOpenSearch) {
+      this.openSearch();
+    }
 
     if (this.settings.showPinnedExtensionsOnBar) {
       void this.ensureExtensionsStateForBar();
@@ -2863,6 +2926,11 @@ export class HoverBarUI {
     }
 
     if (!this.isOpen) return;
+
+    if (autoOpenSearch && !this.searchWrap.hidden) {
+      this.searchInput.focus();
+      return;
+    }
 
     if (autoOpenExtensions) {
       this.scheduleCornerExtensionsOpen();
@@ -8234,7 +8302,7 @@ export class HoverBarUI {
     const mode = this.settings.tooltipMode;
     if (mode === "off") return null;
     const preferredPlacement: "bottom" | "side" = fromMenu ? "side" : "bottom";
-    const coldDelayMs = Math.max(150, Math.min(800, this.settings.tooltipDelayMs));
+    const coldDelayMs = Math.max(150, Math.min(5000, this.settings.tooltipDelayMs));
 
     if (node.type === "folder") {
       const title = stripControlChars(node.title) || "Folder";
@@ -10577,6 +10645,29 @@ export class HoverBarUI {
       return;
     }
 
+    if (this.settings.nativeBridgeEnabled && !ext.isSelf) {
+      if (!ext.enabled) {
+        if (!locked) {
+          this.showToast(
+            `"${ext.shortName}" is disabled`,
+            {
+              label: "Enable",
+              onClick: () => void this.toggleExtensionEnabled(ext),
+            },
+            4500,
+            true,
+          );
+        } else {
+          this.showToast(`"${ext.shortName}" is disabled by policy`, undefined, 3000, true);
+        }
+        return;
+      }
+      const outcome = await this.openExtensionPopupFlow(ext);
+      if (outcome === "opened" || outcome === "handled") {
+        return;
+      }
+    }
+
     if (ext.hasOptions) {
       await this.runExtensionAction(
         { type: "OPEN_EXTENSION_OPTIONS", id: ext.id },
@@ -10594,6 +10685,77 @@ export class HoverBarUI {
         "Could not open extension details",
         true,
       );
+    }
+  }
+
+  private async openExtensionPopupFlow(
+    ext: InstalledExtensionInfo,
+  ): Promise<"opened" | "handled" | "fallback"> {
+    try {
+      const res = await sendBg<TriggerExtensionShortcutResult>({
+        type: "OPEN_EXTENSION_POPUP",
+        id: ext.id,
+      });
+      if (res.triggered) {
+        this.hideTooltip(false);
+        this.closeExtensionsPanel(false);
+        if (!this.isPinned) {
+          this.hooks.onRequestHide();
+        }
+        return "opened";
+      }
+      if (res.reason === "ui-automation-unsupported" || res.reason === "bridge-disabled") {
+        return "fallback";
+      }
+      if (res.reason === "extension-not-found") {
+        if (ext.hasOptions) {
+          return "fallback";
+        }
+        this.showToast(
+          `"${ext.shortName}" has no toolbar popup button`,
+          {
+            label: "Details",
+            onClick: () => {
+              void this.runExtensionAction(
+                { type: "OPEN_EXTENSION_DETAILS", id: ext.id },
+                "Could not open extension details",
+                true,
+              );
+            },
+          },
+          4200,
+          true,
+        );
+        return "handled";
+      }
+      if (res.reason === "permission-denied" || res.reason === "bridge-unavailable") {
+        this.showToast(
+          "Native Bridge unavailable — open Bridge setup",
+          {
+            label: "Setup",
+            onClick: () => {
+              this.closeExtensionsPanel(false);
+              void sendBg({
+                type: "OPEN_OPTIONS_SECTION",
+                hash: "#extensions-bridge",
+              }).catch(() => {});
+            },
+          },
+          5200,
+          true,
+        );
+        return "handled";
+      }
+      this.showToast(res.error || "Could not open extension popup", undefined, 3600, true);
+      return "handled";
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : "Could not open extension popup",
+        undefined,
+        3600,
+        true,
+      );
+      return "handled";
     }
   }
 

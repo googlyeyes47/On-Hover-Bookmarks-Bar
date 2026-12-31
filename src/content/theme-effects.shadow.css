@@ -9,7 +9,7 @@
   border-radius: inherit;
   overflow: hidden;
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
   opacity: var(--hb-fx-intensity, 0.75);
   contain: strict;
 }
@@ -41,65 +41,65 @@
 .hb-fx-p-1 {
   left: 5%;
   top: 4px;
-  width: 13px;
-  height: 13px;
-  opacity: 0.62;
+  width: 14px;
+  height: 14px;
+  opacity: 0.84;
   transform: rotate(-14deg);
 }
 .hb-fx-p-2 {
   left: 17%;
-  top: 16px;
-  width: 10px;
-  height: 10px;
-  opacity: 0.48;
+  top: 15px;
+  width: 11px;
+  height: 11px;
+  opacity: 0.7;
   transform: rotate(22deg);
 }
 .hb-fx-p-3 {
   left: 30%;
   top: 5px;
-  width: 14px;
-  height: 14px;
-  opacity: 0.56;
+  width: 15px;
+  height: 15px;
+  opacity: 0.8;
   transform: rotate(10deg);
 }
 .hb-fx-p-4 {
   left: 44%;
-  top: 15px;
-  width: 11px;
-  height: 11px;
-  opacity: 0.44;
+  top: 14px;
+  width: 12px;
+  height: 12px;
+  opacity: 0.68;
   transform: rotate(-26deg);
 }
 .hb-fx-p-5 {
   left: 57%;
   top: 4px;
-  width: 13px;
-  height: 13px;
-  opacity: 0.58;
+  width: 14px;
+  height: 14px;
+  opacity: 0.82;
   transform: rotate(18deg);
 }
 .hb-fx-p-6 {
   left: 71%;
-  top: 16px;
-  width: 10px;
-  height: 10px;
-  opacity: 0.46;
+  top: 15px;
+  width: 11px;
+  height: 11px;
+  opacity: 0.7;
   transform: rotate(-12deg);
 }
 .hb-fx-p-7 {
   left: 83%;
   top: 5px;
-  width: 14px;
-  height: 14px;
-  opacity: 0.6;
+  width: 15px;
+  height: 15px;
+  opacity: 0.82;
   transform: rotate(28deg);
 }
 .hb-fx-p-8 {
   left: 93%;
   top: 14px;
-  width: 11px;
-  height: 11px;
-  opacity: 0.5;
+  width: 12px;
+  height: 12px;
+  opacity: 0.72;
   transform: rotate(-20deg);
 }
 
@@ -599,43 +599,43 @@
 
 .hb-fx-orb-1 {
   left: 6%;
-  top: 8px;
+  top: 24%;
 }
 .hb-fx-orb-2 {
   left: 16%;
-  top: 21px;
+  top: 66%;
 }
 .hb-fx-orb-3 {
   left: 27%;
-  top: 10px;
+  top: 28%;
 }
 .hb-fx-orb-4 {
-  left: 39%;
-  top: 23px;
+  left: 38%;
+  top: 70%;
 }
 .hb-fx-orb-5 {
-  left: 51%;
-  top: 7px;
+  left: 56%;
+  top: 68%;
 }
 .hb-fx-orb-6 {
-  left: 63%;
-  top: 20px;
+  left: 65%;
+  top: 26%;
 }
 .hb-fx-orb-7 {
   left: 76%;
-  top: 9px;
+  top: 64%;
 }
 .hb-fx-orb-8 {
   left: 88%;
-  top: 21px;
+  top: 30%;
 }
 .hb-fx-orb-9 {
-  left: 45%;
-  top: 14px;
+  left: 43%;
+  top: 74%;
 }
 .hb-fx-orb-10 {
   left: 94%;
-  top: 11px;
+  top: 62%;
 }
 
 /* 11–16. Static / Base Composition: Embers, Fireflies, Pollen, Goldleaf, Sparks, Starfield */
@@ -1239,28 +1239,28 @@
   background:
     radial-gradient(
       ellipse 34% 145% at 24% 12%,
-      color-mix(in srgb, var(--hb-fx-tint) 42%, transparent) 0%,
-      color-mix(in srgb, var(--hb-fx-tint) 14%, transparent) 52%,
+      color-mix(in srgb, var(--hb-fx-tint) 60%, transparent) 0%,
+      color-mix(in srgb, var(--hb-fx-tint) 24%, transparent) 52%,
       transparent 78%
     ),
     radial-gradient(
       ellipse 36% 140% at 72% 18%,
-      color-mix(in srgb, var(--hb-fx-tint2) 38%, transparent) 0%,
-      color-mix(in srgb, var(--hb-fx-tint2) 12%, transparent) 52%,
+      color-mix(in srgb, var(--hb-fx-tint2) 56%, transparent) 0%,
+      color-mix(in srgb, var(--hb-fx-tint2) 22%, transparent) 52%,
       transparent 78%
     );
-  opacity: 0.82;
+  opacity: 0.92;
 }
 .hb-fx-layer[data-fx-primitive="aurora"] .hb-fx-band-b {
   inset: -4px -22%;
   background: linear-gradient(
     96deg,
     transparent 6%,
-    color-mix(in srgb, var(--hb-fx-tint) 26%, transparent) 30%,
-    color-mix(in srgb, var(--hb-fx-tint2) 28%, transparent) 62%,
+    color-mix(in srgb, var(--hb-fx-tint) 40%, transparent) 30%,
+    color-mix(in srgb, var(--hb-fx-tint2) 42%, transparent) 62%,
     transparent 92%
   );
-  opacity: 0.62;
+  opacity: 0.78;
 }
 
 /* 21. Sunbeams */

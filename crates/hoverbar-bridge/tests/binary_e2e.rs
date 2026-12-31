@@ -213,3 +213,17 @@ fn e2e_malformed_json_returns_malformed_request() {
     assert!(frames[0].contains(r#""ok":false"#));
     assert!(frames[0].contains(r#""errorCode":"MALFORMED_REQUEST""#));
 }
+
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn e2e_open_extension_popup_returns_ui_automation_unsupported_on_non_windows() {
+    let (code, stdout) = run_bridge(
+        &frame(br#"{"op":"open_extension_popup","extensionName":"uBlock Origin","shortName":"uBO"}"#),
+        &[],
+    );
+    assert_eq!(code, 0);
+    let frames = decode_frames(&stdout);
+    assert_eq!(frames.len(), 1);
+    assert!(frames[0].contains(r#""ok":false"#));
+    assert!(frames[0].contains(r#""errorCode":"UI_AUTOMATION_UNSUPPORTED""#));
+}

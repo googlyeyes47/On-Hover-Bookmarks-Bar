@@ -49,6 +49,8 @@ pub enum DispatchError {
     AccessibilityDenied,
     BrowserNotFocused,
     DispatchFailed,
+    UiAutomationUnsupported,
+    ExtensionNotFound,
 }
 
 impl DispatchError {
@@ -60,17 +62,32 @@ impl DispatchError {
             Self::AccessibilityDenied => "ACCESSIBILITY_DENIED",
             Self::BrowserNotFocused => "BROWSER_NOT_FOCUSED",
             Self::DispatchFailed => "DISPATCH_FAILED",
+            Self::UiAutomationUnsupported => "UI_AUTOMATION_UNSUPPORTED",
+            Self::ExtensionNotFound => "EXTENSION_NOT_FOUND",
         }
     }
 }
 
-/// Trait abstracting OS status queries and synthetic shortcut dispatch for testability.
+/// Trait abstracting OS status queries, synthetic shortcut dispatch, and zero-shortcut
+/// UI Automation extension popup launch for testability.
 pub trait ShortcutDispatcher {
     fn status(&self) -> HostStatus;
     fn dispatch(&mut self, chord: &ShortcutChord) -> Result<(), DispatchError>;
+
+    /// Opens an extension's native Chromium toolbar popup directly via OS UI Automation
+    /// (zero keyboard shortcut required). Supported on Windows; other platforms return
+    /// [`DispatchError::UiAutomationUnsupported`].
+    fn open_extension_popup(
+        &mut self,
+        extension_name: &str,
+        short_name: Option<&str>,
+    ) -> Result<(), DispatchError> {
+        let _ = (extension_name, short_name);
+        Err(DispatchError::UiAutomationUnsupported)
+    }
 }
 
-/// Production OS-native shortcut dispatcher.
+/// Production OS-native shortcut & UI Automation dispatcher.
 #[derive(Debug, Default)]
 pub struct NativeDispatcher {
     #[cfg(target_os = "linux")]
@@ -127,6 +144,22 @@ impl ShortcutDispatcher for NativeDispatcher {
         {
             let _ = chord;
             Err(DispatchError::DisplayUnavailable)
+        }
+    }
+
+    fn open_extension_popup(
+        &mut self,
+        extension_name: &str,
+        short_name: Option<&str>,
+    ) -> Result<(), DispatchError> {
+        #[cfg(target_os = "windows")]
+        {
+            windows::open_extension_popup(extension_name, short_name)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (extension_name, short_name);
+            Err(DispatchError::UiAutomationUnsupported)
         }
     }
 }
@@ -243,6 +276,126 @@ pub fn is_chromium_bundle_id(bundle_id: &str) -> bool {
     ALLOWLIST.contains(&bundle_id)
 }
 
+/// Returns `true` if a UI Automation button `Name` is a secondary action inside Chrome's
+/// Extensions menu row (Pin, Unpin, More actions, Manage extensions, Site access, etc.)
+/// rather than the primary extension popup-trigger button.
+pub fn is_secondary_extension_row_action(candidate_name: &str) -> bool {
+    let first_line = candidate_name
+        .split(['\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if first_line.is_empty() {
+        return true;
+    }
+    let lower = first_line.to_ascii_lowercase();
+    const EXACT_REJECT: &[&str] = &[
+        "pin",
+        "unpin",
+        "more actions",
+        "manage extensions",
+        "extensions",
+        "site access",
+        "options",
+        "remove",
+        "close",
+    ];
+    if EXACT_REJECT.contains(&lower.as_str()) {
+        return true;
+    }
+    const PREFIX_REJECT: &[&str] = &[
+        "pin ",
+        "unpin ",
+        "more actions ",
+        "more actions:",
+        "manage extensions",
+        "hide in ",
+        "remove ",
+        "site access ",
+    ];
+    PREFIX_REJECT.iter().any(|prefix| lower.starts_with(prefix))
+}
+
+/// Returns `true` if a Chrome/Edge/Brave toolbar button `Name` identifies the native
+/// Extensions puzzle-piece menu button.
+pub fn is_extensions_menu_button_name(candidate_name: &str) -> bool {
+    let first_line = candidate_name
+        .split(['\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if first_line.is_empty() {
+        return false;
+    }
+    let lower = first_line.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "extensions" | "extensions..." | "extensions…" | "extensions menu"
+    )
+}
+
+fn match_single_label(first_line_lower: &str, target: &str) -> u8 {
+    let target_trim = target.trim();
+    if target_trim.is_empty() {
+        return 0;
+    }
+    let target_lower = target_trim.to_ascii_lowercase();
+    if first_line_lower == target_lower {
+        return 3;
+    }
+    if let Some(rest) = first_line_lower.strip_prefix(&target_lower) {
+        // Accept Chrome toolbar tooltip status suffixes like:
+        // "uBlock Origin - Has access to this site", "Bitwarden (unlocked)", "1Password: Ready"
+        const VALID_SEPARATORS: &[&str] = &[
+            " - ",
+            " – ",
+            " — ",
+            " (",
+            ": ",
+            ", ",
+            " · ",
+            " | ",
+        ];
+        if VALID_SEPARATORS.iter().any(|sep| rest.starts_with(sep)) {
+            return 2;
+        }
+    }
+    0
+}
+
+/// Scores how well a Chromium UI Automation button `Name` matches an extension's
+/// `extension_name` / optional `short_name`:
+/// - `3`: exact first-line match (highest confidence)
+/// - `2`: exact prefix followed by a standard Chrome tooltip status separator
+/// - `0`: no match or rejected secondary Chrome action button (`Pin`, `Unpin`, `More actions`, etc.)
+pub fn score_extension_button_match(
+    candidate_name: &str,
+    extension_name: &str,
+    short_name: Option<&str>,
+) -> u8 {
+    let first_line = candidate_name
+        .split(['\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if first_line.is_empty() {
+        return 0;
+    }
+    let first_line_lower = first_line.to_ascii_lowercase();
+    let name_score = match_single_label(&first_line_lower, extension_name);
+    let short_score = short_name
+        .map(|s| match_single_label(&first_line_lower, s))
+        .unwrap_or(0);
+    let direct_score = name_score.max(short_score);
+    if direct_score > 0 {
+        return direct_score;
+    }
+    if is_secondary_extension_row_action(candidate_name) {
+        return 0;
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,5 +492,83 @@ mod tests {
         assert!(is_chromium_bundle_id("com.microsoft.edgemac"));
         assert!(!is_chromium_bundle_id("com.apple.Terminal"));
         assert!(!is_chromium_bundle_id("com.evil.Chrome"));
+    }
+
+    #[test]
+    fn uia_extension_button_matching_handles_tooltips_and_rejects_secondary_actions() {
+        assert_eq!(
+            score_extension_button_match("uBlock Origin", "uBlock Origin", Some("uBO")),
+            3
+        );
+        assert_eq!(
+            score_extension_button_match(
+                "uBlock Origin\nHas access to this site",
+                "uBlock Origin",
+                Some("uBO")
+            ),
+            3
+        );
+        assert_eq!(
+            score_extension_button_match(
+                "Bitwarden Password Manager - Unlocked",
+                "Bitwarden Password Manager",
+                Some("Bitwarden")
+            ),
+            2
+        );
+        assert_eq!(
+            score_extension_button_match(
+                "Bitwarden (3 logins)",
+                "Bitwarden Password Manager",
+                Some("Bitwarden")
+            ),
+            2
+        );
+        assert_eq!(
+            score_extension_button_match(
+                "Pin uBlock Origin",
+                "uBlock Origin",
+                Some("uBO")
+            ),
+            0
+        );
+        assert_eq!(
+            score_extension_button_match(
+                "Unpin uBlock Origin",
+                "uBlock Origin",
+                Some("uBO")
+            ),
+            0
+        );
+        assert_eq!(
+            score_extension_button_match(
+                "More actions for uBlock Origin",
+                "uBlock Origin",
+                Some("uBO")
+            ),
+            0
+        );
+        assert_eq!(
+            score_extension_button_match("Manage extensions", "Manage", None),
+            0
+        );
+        assert_eq!(
+            score_extension_button_match("Not uBlock Origin", "uBlock Origin", None),
+            0
+        );
+        // Real extensions whose names start with "Pin " or "Remove " still match cleanly
+        assert_eq!(
+            score_extension_button_match("Pin It Button", "Pin It Button", None),
+            3
+        );
+        assert_eq!(
+            score_extension_button_match("Remove BG - Ready", "Remove BG", None),
+            2
+        );
+
+        assert!(is_extensions_menu_button_name("Extensions"));
+        assert!(is_extensions_menu_button_name("Extensions\nClick to view extensions"));
+        assert!(!is_extensions_menu_button_name("Manage extensions"));
+        assert!(!is_extensions_menu_button_name("uBlock Origin"));
     }
 }

@@ -16,6 +16,7 @@ import type { PbrModuleRenderOpts } from "../types";
 export type Lab3FinishId =
   | "dark-oled"
   | "kyoto-obsidian"
+  | "wajima-lacquer"
   | "botanical-porcelain"
   | "warm-oled"
   | "classic-light"
@@ -25,7 +26,8 @@ export type Lab3FinishId =
   | "warm-sand"
   | "anodized-rose"
   | "midnight-ink"
-  | "aerospace-carbon";
+  | "aerospace-carbon"
+  | "carbon-cubed";
 
 export interface Lab3ThemeSpec {
   readonly id: Lab3FinishId;
@@ -60,10 +62,24 @@ export const LAB3_THEME_SPECS: readonly Lab3ThemeSpec[] = [
   {
     id: "kyoto-obsidian",
     name: "Kyoto Ink & Gold",
-    editionTitle: "Wajima Urushi Lacquer & 24K Kinpun",
-    subtitle: "Mirror-polished Wajima urushi lacquer & sumi-ink cloud wash with 24K kinpun gold",
+    editionTitle: "Obsidian Nero Portoro & 24K Gold Marble",
+    subtitle: "Deep obsidian marble veined with high-resolution 24K kintsugi gold mineral rivers",
     section: "protected",
-    badge: "ELEVATED · WAJIMA URUSHI",
+    badge: "HIGH-RES · 24K GOLD MARBLE",
+    targetModule: "dark-daylight.ts",
+    isDark: true,
+    textHex: "#ffffff",
+    swatchHex: "#0B0C11",
+    targetMinCR: 12.0,
+    targetMaxMs: 12.0,
+  },
+  {
+    id: "wajima-lacquer",
+    name: "Wajima Lacquer",
+    editionTitle: "Wajima Roiro-Urushi Lacquer & Sumi Silk",
+    subtitle: "Mirror-polished 20-coat Japanese black urushi lacquer & sumi-ink cloud wash",
+    section: "protected",
+    badge: "STANDALONE · WAJIMA URUSHI",
     targetModule: "dark-daylight.ts",
     isDark: true,
     textHex: "#ffffff",
@@ -200,7 +216,21 @@ export const LAB3_THEME_SPECS: readonly Lab3ThemeSpec[] = [
   },
   {
     id: "aerospace-carbon",
-    name: "Aerospace Carbon 2",
+    name: "Aerospace Carbon",
+    editionTitle: "UD Aerospace Prepreg Carbon",
+    subtitle: "NEW STANDALONE · Longitudinal 12K UD prepreg plies under smoked titanium clear coat",
+    section: "craft-carbon",
+    badge: "NEW STANDALONE · UD",
+    targetModule: "craft-carbon.ts",
+    isDark: true,
+    textHex: "#ffffff",
+    swatchHex: "#161B22",
+    targetMinCR: 8.15,
+    targetMaxMs: 12.0,
+  },
+  {
+    id: "carbon-cubed",
+    name: "Carbon Cubed",
     editionTitle: "Autoclave 3K 2×2 Twill Carbon",
     subtitle:
       "High-resolution 3K 2×2 diagonal twill carbon weave under smoked autoclave clear coat",
@@ -1641,6 +1671,269 @@ export function renderKyotoSumiSilkIntoImageData(
         unpackR(baseP) * invA + 30 * a,
         unpackG(baseP) * invA + 33 * a,
         unpackB(baseP) * invA + 40 * a,
+        alphaByte,
+      );
+    }
+  }
+}
+
+// ============================================================================
+// 2B. HIGH-RES: kyoto-obsidian — Obsidian Nero Portoro & 24K Gold Marble
+//     Per-pixel 2-tap vertical SSAA organic 24K gold marble veins + delicate
+//     branching tributaries + burnished bronze penumbra + specular gold crest
+//     over deep Kyoto obsidian-ink stone (ZERO blurry coarse vein blocks!).
+// ============================================================================
+
+export function renderKyotoGoldMarbleIntoImageData(
+  imageData: ImageData,
+  opts: PbrModuleRenderOpts,
+): void {
+  const W = imageData.width;
+  const H = imageData.height;
+  if (W <= 0 || H <= 0) return;
+  const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
+  const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte)));
+  const dpr = Math.max(1, Math.min(3, Number.isFinite(opts.dpr) && opts.dpr > 0 ? opts.dpr : 2));
+  const invDpr = 1 / dpr;
+  const seed = hashString("kyoto-obsidian__nero_portoro_gold_hires_v6") ^ 0x20261231;
+  const invW = 1 / Math.max(1, W - 1);
+  const invH = 1 / Math.max(1, H - 1);
+
+  const rig = getStudioRigLut("kyoto_portoro_v6", {
+    x0: 0.29,
+    wL0: 0.22,
+    wR0: 0.34,
+    a0: 0.86,
+    coreW: 0.12,
+    coreA: 0.26,
+    x1: 0.77,
+    wL1: 0.2,
+    wR1: 0.28,
+    a1: 0.62,
+    ambient: 0.2,
+    toePow: 1.38,
+    knee: 0.28,
+  });
+  const rigL = rig.light;
+  const rigS = rig.spec;
+
+  // Smooth low-frequency obsidian marble stone depth & macro geological warp on 4px grid,
+  // while the razor-crisp 24K gold marble veins + fine tributaries are synthesized PER-PIXEL with 2-tap SSAA!
+  const step = 4;
+  const invStep = 0.25;
+  const gw = Math.ceil(W * invStep) + 3;
+  const gh = Math.ceil(H * invStep) + 3;
+  const stoneCloud = ensureFloat("c1", gw * gh);
+  const warpMain = ensureFloat("c2", gw * gh);
+  const warpSub = ensureFloat("c3", gw * gh);
+  const veilMain = ensureFloat("c4", gw * gh);
+
+  const cssScale = opts.isSwatch ? 1.55 : 1.0;
+  const oxA = (seed & 0xff) * 0.41 + 9.3;
+  const oyA = ((seed >>> 8) & 0xff) * 0.37 + 5.7;
+  const oxB = ((seed >>> 16) & 0xff) * 0.47 + 23.1;
+  const oyB = ((seed >>> 24) & 0xff) * 0.53 + 14.9;
+
+  for (let gy = 0; gy < gh; gy++) {
+    const row = gy * gw;
+    const cy = gy * step * invDpr * cssScale;
+    for (let gx = 0; gx < gw; gx++) {
+      const cx = gx * step * invDpr * cssScale;
+      // Smooth obsidian stone mineral clouds
+      const nx = cx * 0.0055;
+      const ny = cy * 0.022;
+      const swx = fastNoise2D(nx * 0.9, ny * 0.9, oxA + 2.1, oyA + 4.3);
+      const swy = fastNoise2D(nx * 0.9, ny * 0.9, oxB + 7.4, oyB + 1.8);
+      const cld = clamp01(0.5 + 0.62 * fastFbm2D(nx + swx * 0.85, ny + swy * 0.72, oxA, oyA, 3));
+      stoneCloud[row + gx] = cld * cld * (3 - 2 * cld);
+
+      // Sweeping geological shear warp for primary Nero Portoro gold marble rivers
+      const mWarp1 = fastFbm2D(cx * 0.0044 + 4.2, cy * 0.017 + 1.5, oxB, oyB, 3);
+      const mWarp2 = fastNoise2D(cx * 0.014 - 3.1, cy * 0.045 + 8.7, oxA + 15.2, oyB + 3.4);
+      warpMain[row + gx] = mWarp1 * 2.55 + mWarp2 * 0.52;
+
+      // Complementary geological warp for fine secondary hairline tributaries
+      const sWarp1 = fastFbm2D(cx * 0.0058 - 6.4, cy * 0.021 - 2.9, oxB + 11.7, oyA + 9.2, 2);
+      warpSub[row + gx] = sWarp1 * 2.1;
+
+      // Natural marble negative-space veil so gold streaks breathe majestically across dark ink
+      const vN = fastFbm2D(cx * 0.0036 + 1.3, cy * 0.015 - 4.4, oxA + 21.5, oyA + 13.1, 2);
+      veilMain[row + gx] = clamp01(0.56 + 0.88 * vN);
+    }
+  }
+
+  // Precompute horizontal studio lighting per column x
+  const colLight = ensureFloat("r0", W);
+  const colSpec = ensureFloat("r1", W);
+  const uOff = opts.isSwatch ? 0.14 : 0.0;
+  const uSpan = opts.isSwatch ? 0.52 : 1.0;
+  for (let x = 0; x < W; x++) {
+    const u = uOff + x * invW * uSpan;
+    const ri = ((u + 0.15) * 393.0769) | 0;
+    const cIdx = ri < 0 ? 0 : Math.min(ri, 511);
+    colLight[x] = rigL[cIdx] ?? 0;
+    colSpec[x] = rigS[cIdx] ?? 0;
+  }
+
+  let dith = splitmix32(seed ^ 0x51a7) | 1;
+  const dySub = 0.26 * invDpr * cssScale;
+
+  for (let y = 0; y < H; y++) {
+    const rowOff = y * W;
+    const v = y * invH;
+    const yCss = y * invDpr * cssScale;
+
+    // 20-coat hand-rubbed lacquer dome sheen on upper third
+    const domeV = Math.exp(-((v / 0.29) ** 1.8));
+    const botBounce = v > 0.84 ? ((v - 0.84) / 0.16) ** 2 * 0.07 : 0;
+
+    const gy = y * invStep;
+    const y0g = gy | 0;
+    const fyg = gy - y0g;
+    const ifyg = 1 - fyg;
+    const r0g = y0g * gw;
+    const r1g = r0g + gw;
+
+    for (let xBlock = 0, gx = 0; xBlock < W; xBlock += step, gx++) {
+      const i0 = r0g + gx;
+      const i1 = r1g + gx;
+
+      let cld = (stoneCloud[i0] as number) * ifyg + (stoneCloud[i1] as number) * fyg;
+      const dCld =
+        ((stoneCloud[i0 + 1] as number) * ifyg + (stoneCloud[i1 + 1] as number) * fyg - cld) *
+        invStep;
+
+      let wm = (warpMain[i0] as number) * ifyg + (warpMain[i1] as number) * fyg;
+      const dWm =
+        ((warpMain[i0 + 1] as number) * ifyg + (warpMain[i1 + 1] as number) * fyg - wm) * invStep;
+
+      let ws = (warpSub[i0] as number) * ifyg + (warpSub[i1] as number) * fyg;
+      const dWs =
+        ((warpSub[i0 + 1] as number) * ifyg + (warpSub[i1 + 1] as number) * fyg - ws) * invStep;
+
+      let veil = (veilMain[i0] as number) * ifyg + (veilMain[i1] as number) * fyg;
+      const dVeil =
+        ((veilMain[i0 + 1] as number) * ifyg + (veilMain[i1 + 1] as number) * fyg - veil) * invStep;
+
+      const xEnd = Math.min(xBlock + step, W);
+      for (let x = xBlock; x < xEnd; x++) {
+        const xCss = x * invDpr * cssScale;
+        const studioL = colLight[x] as number;
+        const specLobe = colSpec[x] as number;
+
+        // 1. Deep Kyoto obsidian-ink marble stone body
+        const stoneL =
+          (0.06 + 0.44 * cld) * (0.55 + 0.62 * studioL) +
+          domeV * (0.18 + 0.28 * specLobe) +
+          botBounce;
+        let baseR = 8.5 + stoneL * 24.5;
+        let baseG = 9.5 + stoneL * 25.5;
+        let baseB = 13.5 + stoneL * 31.0;
+
+        // 2. High-resolution per-pixel 2-tap vertical SSAA 24K Gold Marble Veins
+        //    Evaluated directly at native pixel coordinates for razor-sharp mineral fracture detail!
+        let haloSum = 0;
+        let goldSum = 0;
+        let crestSum = 0;
+        let subSum = 0;
+        for (let tap = 0; tap < 2; tap++) {
+          const ys = tap === 0 ? yCss - dySub : yCss + dySub;
+
+          // Fine geological fracture crinkle at 6-14 CSS px scale (gives veins authentic jagged marble character!)
+          const crinkle =
+            fastNoise2D(xCss * 0.042 + 3.1, ys * 0.088 + 1.4, oxB + 5.1, oyA + 2.3) * 0.22 +
+            fastNoise2D(xCss * 0.115 - 7.3, ys * 0.19 + 4.9, oxA + 19.4, oyB + 8.1) * 0.075;
+
+          // Primary calligraphic Nero Portoro gold marble vein (~14 deg sweeping angle)
+          const p1 = (ys * 0.036 + xCss * 0.0086 + wm * 0.56 + crinkle) * Math.PI;
+          const d1 = Math.abs(Math.sin(p1));
+          // Organic width variation along the vein (delicate filaments swelling into sculpted ribbons)
+          const widthMod = 0.72 + 0.52 * veil;
+          const core1 = Math.exp(-((d1 / (0.042 * widthMod)) ** 2));
+          const body1 = Math.exp(-((d1 / (0.095 * widthMod)) ** 2));
+          const pen1 = Math.exp(-((d1 / (0.21 * widthMod)) ** 2));
+
+          // Secondary branching gold hairline veins (~ -19 deg complementary mineral fissure)
+          const p2 = (ys * 0.048 - xCss * 0.0112 + ws * 0.52 - crinkle * 0.85) * Math.PI;
+          const d2 = Math.abs(Math.sin(p2));
+          const body2 = Math.exp(-((d2 / 0.048) ** 2));
+          const pen2 = Math.exp(-((d2 / 0.115) ** 2));
+
+          const env1 = 0.32 + 0.68 * veil;
+          const env2 = 0.25 + 0.55 * (1 - veil * 0.45);
+          haloSum += pen1 * env1 * 0.55 + pen2 * env2 * 0.32;
+          goldSum += body1 * env1 + body2 * env2 * 0.56;
+          crestSum += core1 * env1 + body2 * body2 * env2 * 0.34;
+          subSum += body2 * env2;
+        }
+
+        const halo = Math.min(1, haloSum * 0.5);
+        const gold = Math.min(1, goldSum * 0.5);
+        const crest = Math.min(1, crestSum * 0.5);
+        const subHair = Math.min(1, subSum * 0.5);
+
+        // 3. Physically based 3-tier 24K gold metallic reflectance driven by studio rig
+        const metalReflect = 0.74 + 0.42 * studioL + 0.46 * specLobe;
+        // Tier A: Warm antique bronze-umber stone fracture penumbra
+        if (halo > 0.008) {
+          const ha = halo * 0.42;
+          baseR = baseR * (1 - ha) + 92 * metalReflect * ha;
+          baseG = baseG * (1 - ha) + 64 * metalReflect * ha;
+          baseB = baseB * (1 - ha) + 22 * metalReflect * ha;
+        }
+        // Tier B: Rich burnished 24K Nero Portoro gold body (#c89b3c -> #e8c366)
+        if (gold > 0.006) {
+          const ga = Math.min(0.86, gold * 0.78);
+          const warmShift = 1 - subHair * 0.14;
+          baseR = baseR * (1 - ga) + 204 * metalReflect * warmShift * ga;
+          baseG = baseG * (1 - ga) + 156 * metalReflect * warmShift * ga;
+          baseB = baseB * (1 - ga) + 56 * metalReflect * ga;
+        }
+        // Tier C: Crisp champagne-gold 24K specular crest ridge along vein center
+        if (crest > 0.01) {
+          const ca = Math.min(0.72, crest * (0.44 + 0.42 * specLobe));
+          baseR = baseR * (1 - ca) + 248 * ca;
+          baseG = baseG * (1 - ca) + 218 * ca;
+          baseB = baseB * (1 - ca) + 132 * ca;
+        }
+
+        // Triangular-PDF micro-dither eliminates 8-bit banding on obsidian gradients
+        dith ^= dith << 13;
+        dith ^= dith >>> 17;
+        dith ^= dith << 5;
+        const d = ((dith & 255) - ((dith >>> 8) & 255)) * 0.004;
+
+        out32[rowOff + x] = packRgba32(baseR + d, baseG + d, baseB + d, alphaByte);
+
+        cld += dCld;
+        wm += dWm;
+        ws += dWs;
+        veil += dVeil;
+      }
+    }
+  }
+
+  // Seamless organic top lacquer edge: ZERO harsh bright top stripe (subtle meniscus micro-wrap only)
+  if (opts.showChamfer && !opts.isSwatch && H >= 10) {
+    const cornerFadePx = Math.min(44, W * 0.06);
+    for (let x = 0; x < W; x++) {
+      let cf = 1;
+      if (x < cornerFadePx) {
+        const t = x / cornerFadePx;
+        cf = t * t * (3 - 2 * t);
+      } else if (x > W - 1 - cornerFadePx) {
+        const t = (W - 1 - x) / cornerFadePx;
+        cf = t * t * (3 - 2 * t);
+      }
+      const L = colLight[x] ?? 0;
+      const a = (0.07 + 0.09 * L) * cf;
+      if (a <= 0.002) continue;
+      const baseP = out32[x] ?? 0;
+      const invA = 1 - a;
+      out32[x] = packRgba32(
+        unpackR(baseP) * invA + 44 * a,
+        unpackG(baseP) * invA + 38 * a,
+        unpackB(baseP) * invA + 28 * a,
         alphaByte,
       );
     }
@@ -3942,36 +4235,48 @@ export function renderMidnightInkTwillCarbonPerfectedIntoImageData(
 }
 
 // ============================================================================
-// 12. STANDALONE FLAGSHIP: aerospace-carbon — High-Resolution Autoclave 3K 2×2
-//     Diagonal Twill Carbon Fiber (4-tap RGSS anti-aliased physical CSS scale,
-//     opposing warp/weft anisotropic graphite shimmer, deep obsidian epoxy resin
-//     crevices, smoked clear-coat dome, seamless dark lip; >= 10.5:1 AAA!)
+// 12. STANDALONE FLAGSHIP: aerospace-carbon — High-Resolution UD Aerospace
+//     Prepreg Carbon (exact original longitudinal 12K UD prepreg design,
+//     upgraded with DPI-independent physical CSS coordinates, 4x4 fine noise
+//     lattice, 1024-entry band-limited silky filament LUTs, and 2-tap vertical
+//     sub-pixel SSAA so 1x/1.25x/2x PC monitors render razor-crisp; >= 8.15:1!)
 // ============================================================================
 
-const AC_CROSS_LUT = new Float32Array(256);
-const AC_ARCH_LUT = new Float32Array(256);
-const AC_FIL_LUT = new Float32Array(256);
-const AC_ANISO_A = new Float32Array(256);
-const AC_ANISO_B = new Float32Array(256);
+const UD_HIRES_N = 1024;
+const UD_HIRES_MASK = UD_HIRES_N - 1;
+const UD_HIRES_FIL_A = new Float32Array(UD_HIRES_N);
+const UD_HIRES_FIL_B = new Float32Array(UD_HIRES_N);
+const UD_HIRES_SEAM = new Float32Array(UD_HIRES_N);
+const UD_HIRES_LIP = new Float32Array(UD_HIRES_N);
+const UD_HIRES_BLEND = new Float32Array(UD_HIRES_N);
 
-for (let i = 0; i < 256; i++) {
-  const t = i / 255;
-  // Plump rounded 3D cylindrical carbon tow cross-section with crisp dark epoxy resin boundary
-  const edgeDist = t < 0.5 ? t : 1 - t;
-  const bevel = edgeDist >= 0.1 ? 1.0 : Math.sin((edgeDist / 0.1) * (Math.PI * 0.5));
-  const dome = Math.sin(t * Math.PI) ** 0.52;
-  AC_CROSS_LUT[i] = bevel * (0.28 + 0.72 * dome);
+for (let i = 0; i < UD_HIRES_N; i++) {
+  const t = i / (UD_HIRES_N - 1);
+  // Band-limited silky 12K longitudinal carbon filaments (crisp without Nyquist aliasing/shimmer!)
+  UD_HIRES_FIL_A[i] =
+    Math.sin(t * Math.PI * 12.0) * 0.42 +
+    Math.sin(t * Math.PI * 22.0 + 0.9) * 0.34 +
+    Math.sin(t * Math.PI * 36.0 + 2.1) * 0.24;
+  UD_HIRES_FIL_B[i] =
+    Math.sin(t * Math.PI * 16.0 + 1.4) * 0.42 +
+    Math.sin(t * Math.PI * 28.0 + 0.3) * 0.34 +
+    Math.sin(t * Math.PI * 44.0 + 2.7) * 0.24;
 
-  // Smooth 2-cell longitudinal over-under arch (t spans 0..1 across full 2-tow exposed crown)
-  AC_ARCH_LUT[i] = 0.24 + 0.76 * Math.sin(t * Math.PI) ** 0.42;
-
-  // Band-limited smooth carbon filament micro-sheen (never aliases at 1x/1.25x/2x)
-  AC_FIL_LUT[i] = Math.sin(t * Math.PI * 6.0) * 0.55 + Math.sin(t * Math.PI * 10.0 + 0.8) * 0.45;
-
-  // Opposing anisotropic studio specular catch along curved tow slope
-  const slope = Math.cos(t * Math.PI);
-  AC_ANISO_A[i] = Math.exp(-(((slope - 0.26) / 0.52) ** 2));
-  AC_ANISO_B[i] = Math.exp(-(((slope + 0.24) / 0.52) ** 2));
+  // Smooth C1-continuous autoclave prepreg lap-seam, satin specular lip & ply blend profiles
+  const edgeT = t < 0.5 ? t : 1 - t;
+  if (edgeT < 0.068) {
+    const u = 1 - edgeT / 0.068;
+    UD_HIRES_SEAM[i] = u * u * (3 - 2 * u);
+  }
+  if (t > 0.06 && t < 0.16) {
+    const d = Math.abs(t - 0.108) / 0.05;
+    const u = Math.max(0, 1 - d);
+    UD_HIRES_LIP[i] = u * u * (3 - 2 * u) * 0.088;
+  }
+  if (t > 0.84) {
+    const k = (t - 0.84) * 6.25;
+    UD_HIRES_BLEND[i] = k * k * (3 - 2 * k) * 0.5;
+  }
 }
 
 export function renderAerospaceCarbonUDPerfectedIntoImageData(
@@ -3983,9 +4288,331 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
   if (W <= 0 || H <= 0) return;
   const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
   const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte)));
-  const seed = hashString("aerospace-carbon__3k_twill_rgss_v5") ^ 0x20261231;
+  const seed = hashString("aerospace-carbon__ud_prepreg_r3") ^ 0x20261229;
 
-  const rig = getStudioRigLut("aerospace_carbon_twill_v5", {
+  const rig = getStudioRigLut("aerospace_carbon_ud_r4", {
+    x0: 0.32,
+    wL0: 0.092,
+    wR0: 0.15,
+    a0: 1.0,
+    coreW: 0.042,
+    coreA: 0.24,
+    x1: 0.74,
+    wL1: 0.084,
+    wR1: 0.134,
+    a1: 0.78,
+    negX: 0.52,
+    negW: 0.12,
+    negA: 0.22,
+    edgeBounce: 0.14,
+    ambient: 0.16,
+    toePow: 1.5,
+    knee: 0.3,
+  });
+  const rigL = rig.light;
+  const rigS = rig.spec;
+
+  // Exact original smoked titanium-obsidian aerospace UD composite palette (strictly >= 8.15:1 AAA!)
+  const lut2d = getMaterialLut2D(
+    "aerospace_carbon_ud_lut_r4",
+    {
+      shadow: [6, 8, 10],
+      mid: [23, 27, 33],
+      high: [55, 62, 72],
+      glint: [74, 82, 94],
+      tintLow: {
+        shadow: [4, 5, 8],
+        mid: [16, 20, 27],
+        high: [43, 50, 62],
+        glint: [61, 70, 84],
+      },
+      tintHigh: {
+        shadow: [10, 12, 14],
+        mid: [31, 35, 41],
+        high: [66, 72, 81],
+        glint: [80, 87, 96],
+      },
+    },
+    true,
+    8.15,
+    alphaByte,
+  );
+
+  // DPI-independent physical CSS coordinates so tape width, drift & filaments are razor-crisp on 1x-3x
+  const safeCssW = Math.max(
+    16,
+    Number.isFinite(opts.widthCss) && opts.widthCss > 0 ? opts.widthCss : W,
+  );
+  const safeCssH = Math.max(
+    16,
+    Number.isFinite(opts.heightCss) && opts.heightCss > 0 ? opts.heightCss : H,
+  );
+  const cssPerPxX = safeCssW / W;
+  const cssPerPxY = safeCssH / H;
+
+  const invW = 1 / Math.max(1, W - 1);
+  const invH = 1 / Math.max(1, H - 1);
+  const uOff = opts.isSwatch ? 0.12 : 0.0;
+  const uSpan = opts.isSwatch ? 0.44 : 1.0;
+
+  const s1 = splitmix32(seed ^ 0x10203041);
+  const s2 = splitmix32(seed ^ 0x50607082);
+  const s3 = splitmix32(seed ^ 0x90a0b0c3);
+  const ox = (seed & 255) * 0.57;
+  const oy = ((seed >>> 8) & 255) * 0.71;
+
+  // Precision autoclave UD prepreg tape plies in physical CSS pixels (matches original proportions!)
+  const baseTapeCss = opts.isSwatch ? 14.5 : 11.8;
+  const invTapeCss = 1 / baseTapeCss;
+  const maxTapes = Math.ceil((safeCssH + 36) * invTapeCss) + 8;
+  const tapeTone = ensureFloat("p0", maxTapes);
+  const tapeAzimuth = ensureFloat("p1", maxTapes);
+  const tapeSeamDepth = ensureFloat("p2", maxTapes);
+  const tapePhase = ensureInt("i0", maxTapes);
+  for (let i = 0; i < maxTapes; i++) {
+    tapeTone[i] = hash2Dsigned(i, 19, s1) * 0.068;
+    tapeAzimuth[i] = hash2Dsigned(i, 37, s1) * 0.04 * 393.0769;
+    tapeSeamDepth[i] = 0.088 + hash2D(i, 73, s3) * 0.06;
+    tapePhase[i] = (hash2D(i, 41, s2) * UD_HIRES_MASK) | 0;
+  }
+
+  // 2x finer 4x4 noise lattice (eliminates coarse 8x8 blockiness in organic drift & along-fiber sheen)
+  const cw = (W >> 2) + 4;
+  const ch = (H >> 2) + 4;
+  const driftF = ensureFloat("c1", cw * ch);
+  const alongF = ensureFloat("c2", cw * ch);
+  const plyOverlap = ensureFloat("c3", cw * ch);
+  for (let cy = 0; cy < ch; cy++) {
+    const wy = cy * 4 * cssPerPxY;
+    const row = cy * cw;
+    for (let cx = 0; cx < cw; cx++) {
+      const wx = cx * 4 * cssPerPxX;
+      driftF[row + cx] = fastNoise2D(wx * 0.0024, wy * 0.013, ox, oy) * 3.4;
+      alongF[row + cx] = fastNoise2D(wx * 0.007, wy * 0.095, ox + 51, oy + 79) * 0.15;
+      plyOverlap[row + cx] = fastNoise2D(wx * 0.0038 + wy * 0.009, wy * 0.015, ox + 113, oy + 23);
+    }
+  }
+
+  // Smooth continuous sub-pixel filament sheen per vertical CSS row (replaces gritty integer rowMicro)
+  const vertClear = ensureFloat("r0", H);
+  const rowFilVar = ensureFloat("p3", H);
+  for (let y = 0; y < H; y++) {
+    const v = y * invH;
+    const yCss = (y + 0.5) * cssPerPxY;
+    vertClear[y] = fastExpNeg(((v - 0.22) / 0.28) ** 2) * 0.135;
+    rowFilVar[y] =
+      (fastNoise2D(yCss * 0.65, 3.7, ox + 17, oy + 29) - 0.5) * 0.11 +
+      (fastNoise2D(yCss * 1.45, 9.1, ox + 71, oy + 43) - 0.5) * 0.06;
+  }
+
+  const stitchPitchCss = opts.isSwatch ? 72 : 66;
+  const invStitchCss = 1 / stitchPitchCss;
+  const stitchStepX = cssPerPxX * invStitchCss;
+  const tiltShear = (H * -0.11 * uSpan) / Math.max(1, W);
+  const rStep = uSpan * invW * 393.0769;
+  const subYOff = 0.25 * cssPerPxY;
+
+  const rDrift = ensureFloat("r1", cw);
+  const rAlong = ensureFloat("r2", cw);
+  const rPly = ensureFloat("r3", cw);
+  let dith = splitmix32(seed ^ 0x20260003) | 1;
+
+  // 2-tap vertical sub-pixel tape evaluator (razor-crisp seams & silky anti-aliased 12K filaments)
+  let sBias = 0;
+  let sAz = 0;
+  let sSeam = 0;
+  let sLip = 0;
+  let sFil = 0;
+  let sTid = 0;
+  const evalUdTap = (yCssSample: number, driftCss: number): void => {
+    const yTape = (yCssSample + 14.0 + driftCss) * invTapeCss;
+    const tid = Math.floor(yTape);
+    const tFrac = yTape - tid;
+    const tIdx = tid < 0 ? 0 : tid < maxTapes - 1 ? tid : maxTapes - 2;
+    const tNext = tIdx + 1;
+    const t1023 = (tFrac * UD_HIRES_MASK) | 0;
+
+    const blendNext = UD_HIRES_BLEND[t1023] as number;
+    sBias = (tapeTone[tIdx] as number) * (1 - blendNext) + (tapeTone[tNext] as number) * blendNext;
+    sAz =
+      (tapeAzimuth[tIdx] as number) * (1 - blendNext) + (tapeAzimuth[tNext] as number) * blendNext;
+    sSeam = (UD_HIRES_SEAM[t1023] as number) * (tapeSeamDepth[tIdx] as number);
+    sLip = UD_HIRES_LIP[t1023] as number;
+
+    const ph = (t1023 + (tapePhase[tIdx] as number)) & UD_HIRES_MASK;
+    sFil =
+      ((tIdx & 1) === 0 ? (UD_HIRES_FIL_A[ph] as number) : (UD_HIRES_FIL_B[ph] as number)) * 1.08;
+    sTid = tIdx;
+  };
+
+  for (let y = 0; y < H; y++) {
+    const rowOff = y * W;
+    const v = y * invH;
+    const yCss = (y + 0.5) * cssPerPxY;
+    const yCssA = yCss - subYOff;
+    const yCssB = yCss + subYOff;
+    let rPos = (uOff + tiltShear * (v - 0.5) + 0.15) * 393.0769;
+    const clearVert = vertClear[y] ?? 0;
+    const rMicro = rowFilVar[y] ?? 0;
+
+    const cy0 = y >> 2;
+    const fy4 = (y & 3) * 0.25;
+    const invFy4 = 1 - fy4;
+    const cR0 = cy0 * cw;
+    const cR1 = cR0 + cw;
+    for (let cx = 0; cx < cw; cx++) {
+      rDrift[cx] = (driftF[cR0 + cx] ?? 0) * invFy4 + (driftF[cR1 + cx] ?? 0) * fy4;
+      rAlong[cx] = (alongF[cR0 + cx] ?? 0) * invFy4 + (alongF[cR1 + cx] ?? 0) * fy4;
+      rPly[cx] = (plyOverlap[cR0 + cx] ?? 0) * invFy4 + (plyOverlap[cR1 + cx] ?? 0) * fy4;
+    }
+
+    let stPos = yCss * 0.05 * invStitchCss;
+
+    for (let bx = 0; bx < W; bx += 4) {
+      const cx0 = bx >> 2;
+      const xEnd = Math.min(bx + 4, W);
+      let drift = rDrift[cx0] as number;
+      let along = rAlong[cx0] as number;
+      let ply = rPly[cx0] as number;
+      const dDrift = ((rDrift[cx0 + 1] as number) - drift) * 0.25;
+      const dAlong = ((rAlong[cx0 + 1] as number) - along) * 0.25;
+      const dPly = ((rPly[cx0 + 1] as number) - ply) * 0.25;
+
+      for (let x = bx; x < xEnd; x++) {
+        // 2-tap vertical SSAA integration for silky high-res prepreg seams & 12K filaments
+        evalUdTap(yCssA, drift);
+        const bA = sBias;
+        const azA = sAz;
+        const seamA = sSeam;
+        const lipA = sLip;
+        const filA = sFil;
+        const tidA = sTid;
+
+        evalUdTap(yCssB, drift);
+        const tBias = (bA + sBias) * 0.5;
+        const tAz = (azA + sAz) * 0.5;
+        const seamDark = (seamA + sSeam) * 0.5;
+        const seamLip = (lipA + sLip) * 0.5;
+        const fil = (filA + sFil) * 0.5 + rMicro;
+
+        // Smooth anti-aliased thermoplastic tracer micro-stitch
+        const stLocal = stPos + (tidA & 1) * 0.5 + (tidA & 3) * 0.19;
+        const stFrac = stLocal - Math.floor(stLocal);
+        const stEdge = stFrac < 0.5 ? stFrac : 1 - stFrac;
+        let tracer = 0;
+        if (stEdge < 0.024) {
+          const u = 1 - stEdge / 0.024;
+          tracer = u * u * (3 - 2 * u) * 0.092;
+        }
+
+        let ri = (rPos + tAz + ply * 20.0 + along * 24.0) | 0;
+        if (ri < 0) ri = 0;
+        else if (ri > 511) ri = 511;
+        const studioL = rigL[ri] as number;
+        const specL = rigS[ri] as number;
+
+        const plyLum = 0.075 + 0.36 * studioL + tBias * 0.45 * (0.45 + 0.7 * studioL);
+        const filBody = fil * 0.155 * (0.45 + 0.76 * studioL);
+        const filSpec = (0.5 + 0.5 * fil) * 0.27 * specL * specL;
+        const clearCoat = specL * specL * 0.145 + clearVert * (0.42 + 0.65 * studioL);
+
+        dith ^= dith << 13;
+        dith ^= dith >>> 17;
+        dith ^= dith << 5;
+        const dv = ((dith & 255) - ((dith >>> 8) & 255)) * 0.000014;
+
+        let L =
+          0.024 +
+          plyLum +
+          filBody +
+          filSpec +
+          along * (0.36 + 0.62 * studioL) +
+          clearCoat +
+          (seamLip > 0 ? seamLip * (0.48 + 0.88 * specL) : 0) -
+          seamDark -
+          tracer * (0.42 + 0.65 * studioL) +
+          dv;
+        if (L > 0.87) {
+          const e = L - 0.87;
+          L = 0.87 + 0.13 * (e / (e + 0.14));
+        } else if (L < 0.03) {
+          const e = 0.03 - L;
+          L = 0.03 - 0.03 * (e / (e + 0.05));
+        }
+        const tint =
+          0.38 +
+          studioL * 0.32 +
+          tBias * 0.9 +
+          fil * 0.28 +
+          clearCoat * 0.7 -
+          seamDark * 2.4 +
+          ply * 0.2;
+        const ti = tint <= 0 ? 0 : tint >= 1 ? 15 : (tint * 15.99) | 0;
+        out32[rowOff + x] = lut2d[(ti << 9) | ((L * 511) | 0)] as number;
+
+        drift += dDrift;
+        along += dAlong;
+        ply += dPly;
+        rPos += rStep;
+        stPos += stitchStepX;
+      }
+    }
+  }
+
+  // Refined subtle titanium top edge (clean hardware crispness without a harsh bright stripe)
+  if (opts.showChamfer && !opts.isSwatch) {
+    applyDarkTopBevel(
+      out32,
+      W,
+      H,
+      [24, 29, 36],
+      [112, 124, 140],
+      [158, 170, 188],
+      rigL,
+      alphaByte,
+      [0.32, 0.18, 0.06],
+      0.08,
+    );
+  }
+}
+
+// ============================================================================
+// 13. STANDALONE: carbon-cubed — High-Resolution Autoclave 3K 2×2 Diagonal
+//     Twill Carbon Fiber (4-tap RGSS anti-aliased physical CSS scale, opposing
+//     warp/weft anisotropic graphite shimmer, deep obsidian epoxy crevices; >= 10.6:1!)
+// ============================================================================
+
+const CC_CROSS_LUT = new Float32Array(256);
+const CC_ARCH_LUT = new Float32Array(256);
+const CC_FIL_LUT = new Float32Array(256);
+const CC_ANISO_A = new Float32Array(256);
+const CC_ANISO_B = new Float32Array(256);
+
+for (let i = 0; i < 256; i++) {
+  const t = i / 255;
+  const edgeDist = t < 0.5 ? t : 1 - t;
+  const bevel = edgeDist >= 0.1 ? 1.0 : Math.sin((edgeDist / 0.1) * (Math.PI * 0.5));
+  const dome = Math.sin(t * Math.PI) ** 0.52;
+  CC_CROSS_LUT[i] = bevel * (0.28 + 0.72 * dome);
+  CC_ARCH_LUT[i] = 0.24 + 0.76 * Math.sin(t * Math.PI) ** 0.42;
+  CC_FIL_LUT[i] = Math.sin(t * Math.PI * 6.0) * 0.55 + Math.sin(t * Math.PI * 10.0 + 0.8) * 0.45;
+  const slope = Math.cos(t * Math.PI);
+  CC_ANISO_A[i] = Math.exp(-(((slope - 0.26) / 0.52) ** 2));
+  CC_ANISO_B[i] = Math.exp(-(((slope + 0.24) / 0.52) ** 2));
+}
+
+export function renderCarbonCubedTwillIntoImageData(
+  imageData: ImageData,
+  opts: PbrModuleRenderOpts,
+): void {
+  const W = imageData.width;
+  const H = imageData.height;
+  if (W <= 0 || H <= 0) return;
+  const out32 = new Uint32Array(imageData.data.buffer, imageData.data.byteOffset, W * H);
+  const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte)));
+  const seed = hashString("carbon-cubed__3k_twill_rgss_v5") ^ 0x20261231;
+
+  const rig = getStudioRigLut("carbon_cubed_twill_v5", {
     x0: 0.28,
     wL0: 0.14,
     wR0: 0.22,
@@ -4007,9 +4634,8 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
   const rigL = rig.light;
   const rigS = rig.spec;
 
-  // Pure neutral stealth titanium-graphite autoclave carbon palette (strictly >= 10.6:1 AAA!)
   const lut2d = getMaterialLut2D(
-    "aerospace_carbon_twill_lut_v5",
+    "carbon_cubed_twill_lut_v5",
     {
       shadow: [5, 6, 8],
       mid: [20, 23, 28],
@@ -4033,7 +4659,6 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
     alphaByte,
   );
 
-  // DPI-independent physical CSS pixel mapping so weave geometry stays crisp & identical on 1x-3x
   const safeCssW = Math.max(
     16,
     Number.isFinite(opts.widthCss) && opts.widthCss > 0 ? opts.widthCss : W,
@@ -4045,13 +4670,11 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
   const cssPerPxX = safeCssW / W;
   const cssPerPxY = safeCssH / H;
 
-  // Precision 3K 2x2 diagonal twill tow pitch in physical CSS pixels (unmistakably woven, never blocky)
   const towCss = opts.isSwatch ? 6.6 : 5.6;
   const invTow = 1 / towCss;
   const stepX = cssPerPxX * invTow;
   const stepY = cssPerPxY * invTow;
 
-  // 4-tap Rotated Grid Super-Sampling (RGSS) sub-pixel offsets in tow-cell space
   const dx0 = -0.375 * stepX;
   const dy0 = -0.125 * stepY;
   const dx1 = 0.125 * stepX;
@@ -4068,14 +4691,12 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
   const tiltShear = (H * -0.075 * uSpan) / Math.max(1, W);
   const rStep = uSpan * invW * 393.0769;
 
-  // Smooth vertical autoclave clear-coat dome reflection
   const vertClear = ensureFloat("r0", H);
   for (let y = 0; y < H; y++) {
     const v = y * invH;
     vertClear[y] = fastExpNeg(((v - 0.2) / 0.26) ** 2) * 0.095;
   }
 
-  // Per-row subtle organic resin depth modulation (very low frequency — eliminates synthetic flatness)
   const ox = (seed & 255) * 0.43;
   const oy = ((seed >>> 8) & 255) * 0.67;
   const cw = (W >> 3) + 4;
@@ -4093,7 +4714,6 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
 
   let dith = splitmix32(seed ^ 0x41524342) | 1;
 
-  // Inline 2x2 diagonal twill tap evaluator returning [luminanceContrib, tintContrib] via scalar refs
   let tapLum = 0;
   let tapTint = 0;
   const evalTwillTap = (ux: number, uy: number, studioL: number, specL: number): void => {
@@ -4102,17 +4722,13 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
     const fx = ux - ix;
     const fy = uy - iy;
     const phase = (ix + iy) & 3;
-    const isWarp = phase < 2;
-
-    if (isWarp) {
-      // Vertical carbon fiber tow passing OVER for 2 vertical cells (phase 0 & 1)
+    if (phase < 2) {
       const ci = (fx * 255) | 0;
-      const spanT = (phase + fy) * 0.5;
-      const ai = (spanT * 255) | 0;
-      const cross = AC_CROSS_LUT[ci] as number;
-      const arch = AC_ARCH_LUT[ai] as number;
-      const fil = AC_FIL_LUT[ci] as number;
-      const aniso = AC_ANISO_A[ci] as number;
+      const ai = ((phase + fy) * 0.5 * 255) | 0;
+      const cross = CC_CROSS_LUT[ci] as number;
+      const arch = CC_ARCH_LUT[ai] as number;
+      const fil = CC_FIL_LUT[ci] as number;
+      const aniso = CC_ANISO_A[ci] as number;
       const body = cross * arch;
       const base = 0.06 + body * (0.28 + 0.34 * studioL);
       const sheen =
@@ -4120,14 +4736,12 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
       tapLum = base + sheen;
       tapTint = 0.64 + aniso * 0.24 - (1 - cross) * 0.4;
     } else {
-      // Horizontal carbon fiber tow passing OVER for 2 horizontal cells (phase 2 & 3)
       const ci = (fy * 255) | 0;
-      const spanT = (phase - 2 + fx) * 0.5;
-      const ai = (spanT * 255) | 0;
-      const cross = AC_CROSS_LUT[ci] as number;
-      const arch = AC_ARCH_LUT[ai] as number;
-      const fil = AC_FIL_LUT[ci] as number;
-      const aniso = AC_ANISO_B[ci] as number;
+      const ai = ((phase - 2 + fx) * 0.5 * 255) | 0;
+      const cross = CC_CROSS_LUT[ci] as number;
+      const arch = CC_ARCH_LUT[ai] as number;
+      const fil = CC_FIL_LUT[ci] as number;
+      const aniso = CC_ANISO_B[ci] as number;
       const body = cross * arch;
       const base = 0.04 + body * (0.14 + 0.22 * studioL);
       const sheen =
@@ -4168,7 +4782,6 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
 
         const uxCenter = (x + 0.5) * stepX;
 
-        // 4-tap RGSS anti-aliased twill weave integration
         evalTwillTap(uxCenter + dx0, uyCenter + dy0, studioL, specL);
         let accL = tapLum;
         let accT = tapTint;
@@ -4184,8 +4797,6 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
 
         const weaveL = accL * 0.25;
         const weaveT = accT * 0.25;
-
-        // Autoclave epoxy clear-coat gloss + subtle depth modulation
         const clearCoat = specL * specL * 0.12 + clearVert * (0.45 + 0.65 * studioL);
 
         dith ^= dith << 13;
@@ -4211,7 +4822,6 @@ export function renderAerospaceCarbonUDPerfectedIntoImageData(
     }
   }
 
-  // Seamless whisper-soft dark autoclave epoxy lip on row y=0 only (zero harsh white top line!)
   if (opts.showChamfer && !opts.isSwatch) {
     const lipR = 42;
     const lipG = 48;
@@ -4249,6 +4859,9 @@ export function renderLab3FinishIntoImageData(
       renderDarkOledPureIntoImageData(imageData, opts);
       return;
     case "kyoto-obsidian":
+      renderKyotoGoldMarbleIntoImageData(imageData, opts);
+      return;
+    case "wajima-lacquer":
       renderKyotoSumiSilkIntoImageData(imageData, opts);
       return;
     case "botanical-porcelain":
@@ -4281,6 +4894,9 @@ export function renderLab3FinishIntoImageData(
     case "aerospace-carbon":
       renderAerospaceCarbonUDPerfectedIntoImageData(imageData, opts);
       return;
+    case "carbon-cubed":
+      renderCarbonCubedTwillIntoImageData(imageData, opts);
+      return;
   }
 }
 
@@ -4290,6 +4906,7 @@ export const DAYLIGHT_CLASSIC_CARBON_PBR_IDS: ReadonlySet<string> =
   new Set<DaylightClassicCarbonPbrFinishId>([
     "dark-oled",
     "kyoto-obsidian",
+    "wajima-lacquer",
     "botanical-porcelain",
     "warm-oled",
     "classic-light",
@@ -4300,6 +4917,7 @@ export const DAYLIGHT_CLASSIC_CARBON_PBR_IDS: ReadonlySet<string> =
     "anodized-rose",
     "midnight-ink",
     "aerospace-carbon",
+    "carbon-cubed",
   ]);
 
 export function renderDaylightClassicCarbonPbrIntoImageData(

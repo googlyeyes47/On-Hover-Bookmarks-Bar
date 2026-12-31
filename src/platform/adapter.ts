@@ -100,6 +100,11 @@ export interface PlatformAdapter {
     chord: ParsedShortcutChord,
     timeoutMs?: number,
   ): Promise<NativeBridgeTriggerResult>;
+  openExtensionPopupViaBridge(
+    extensionName: string,
+    shortName?: string,
+    timeoutMs?: number,
+  ): Promise<NativeBridgeTriggerResult>;
   getTabZoom(tabId: number): Promise<number>;
   getBrowserTheme(): Promise<BrowserThemeColors | null>;
   subscribeBrowserTheme?(onChange: (theme: BrowserThemeColors | null) => void): () => void;

@@ -285,8 +285,8 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     expect(reducedState.animationName).toBe("none");
     await optionsPage.emulateMedia({ reducedMotion: "no-preference" });
 
-    // v1.4 + v2.0: Verify 33 perfected Hover Bar theme swatches (15 Luxury Metals + 18 Non-Metal PBR Surfaces), Satin Silver Aluminum (daylight-brushed-metal) + pinned dropdown Menu match, and Size Presets
-    await expect(optionsPage.locator(".theme-chip")).toHaveCount(33);
+    // v1.4 + v2.0.1: Verify 35 perfected Hover Bar theme swatches (15 Luxury Metals + 20 Non-Metal PBR Surfaces), Satin Silver Aluminum (daylight-brushed-metal) + pinned dropdown Menu match, and Size Presets
+    await expect(optionsPage.locator(".theme-chip")).toHaveCount(35);
     await optionsPage
       .locator('.theme-chip[role="radio"][data-theme-id="daylight-brushed-metal"]')
       .click();
@@ -500,7 +500,7 @@ test("Hover Bar Chrome MV3 passes strict CSP/Trusted Types, center-click non-blo
     //    hidden Search + safe Escape focus, hidden Pin toggle, 0px .hb-actions collapse + width reclaim, item right-click & Shift+F10
     await optionsPage.bringToFront();
     await optionsPage.getByRole("tab", { name: /Bookmarks & Actions/i }).click();
-    await optionsPage.getByRole("switch", { name: /Search \(\/\)/i }).click();
+    await optionsPage.getByRole("switch", { name: /Search \(Alt\+\/\)/i }).click();
     await optionsPage.getByRole("switch", { name: /^Pin\b/i }).click();
     await optionsPage.waitForTimeout(180);
 
@@ -1645,7 +1645,7 @@ test("Hover Bar v1.8 Chrome-native Shadow DOM tooltips, native right-click Cut/C
     optional_permissions?: string[];
     web_accessible_resources?: unknown;
   };
-  expect(manifest.version).toBe("2.0.0");
+  expect(manifest.version).toBe("2.0.1");
   expect(manifest.permissions).toEqual([
     "bookmarks",
     "favicon",
@@ -2519,7 +2519,7 @@ test("Hover Bar v2.0 Design, Layout & Organization Pass (P0-1..P0-7, P1-1..P1-6)
     });
 
     expect(galleryAudit.gridCols).toBe(3);
-    expect(galleryAudit.chipCount).toBe(33);
+    expect(galleryAudit.chipCount).toBe(35);
     // First 3 cards share row 1, 4th card wraps to row 2
     expect(
       Math.abs((galleryAudit.firstFourTops[0] ?? 0) - (galleryAudit.firstFourTops[1] ?? 0)),
@@ -2817,7 +2817,7 @@ test("Hover Bar v2.0 Design, Layout & Organization Pass (P0-1..P0-7, P1-1..P1-6)
       waitUntil: "networkidle",
     });
 
-    await expect(welcomePage.locator("#open-theme-settings")).toHaveText("Explore all 33 themes →");
+    await expect(welcomePage.locator("#open-theme-settings")).toHaveText("Explore all 35 themes →");
 
     const welcomeLayout = await welcomePage.evaluate(() => {
       const cue = document.querySelector<HTMLElement>(".top-cue-text");

@@ -954,7 +954,7 @@ export class ExtensionPowerController {
 
     const res = await this.deps.adapter.triggerExtensionShortcut(check.chord);
     if (res.ok) {
-      return { ok: true, triggered: true, chord: check.chord.canonical };
+      return { ok: true, triggered: true, via: "shortcut", chord: check.chord.canonical };
     }
 
     const code = res.errorCode ?? "DISPATCH_FAILED";
@@ -976,7 +976,154 @@ export class ExtensionPowerController {
     return {
       ok: false,
       triggered: false,
+      via: "shortcut",
       chord: check.chord.canonical,
+      reason,
+      error: res.error || code,
+    };
+  }
+
+  /**
+   * Zero-shortcut extension popup launcher (GitHub Issue #3):
+   * Uses the local companion host's Windows UI Automation (`IUIAutomation`) to invoke
+   * the target extension's toolbar button (or open Chrome's Extensions menu and invoke
+   * its row action) using the authoritative `chrome.management` extension name looked up
+   * strictly inside the Service Worker.
+   */
+  async openExtensionPopup(
+    id: string,
+    opts?: { delayMs?: number },
+  ): Promise<TriggerExtensionShortcutResult> {
+    const target = this.deps.adapter.target;
+    const selfId = this.deps.getSelfId();
+    if (!isValidExtensionId(id, target) || id === selfId) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "extension-not-found",
+        error: "Invalid extension ID",
+      };
+    }
+
+    const settings = await this.deps.getSettings();
+    if (!settings.nativeBridgeEnabled) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "bridge-disabled",
+        error: "Native Bridge is disabled in Settings",
+      };
+    }
+
+    const hasNative = await this.deps.adapter.hasNativeMessagingPermission();
+    if (!hasNative) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "permission-denied",
+        error: "Optional nativeMessaging permission is not granted",
+      };
+    }
+
+    const hasMgmt = await this.deps.adapter.hasManagementPermission();
+    if (!hasMgmt) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "permission-denied",
+        error: "Optional management permission is not granted",
+      };
+    }
+
+    const info = await this.deps.adapter.getInstalledExtension(id);
+    if (info?.type !== "extension" || !info.enabled) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "extension-disabled",
+        error: "Extension must be enabled before opening its popup",
+      };
+    }
+
+    const sanitizeLabel = (raw: string): string => {
+      let out = "";
+      let prevSpace = false;
+      for (const ch of raw) {
+        const code = ch.codePointAt(0) ?? 0;
+        const isCtrl = code < 0x20 || (code >= 0x7f && code <= 0x9f);
+        if (isCtrl) {
+          if (!prevSpace) {
+            out += " ";
+            prevSpace = true;
+          }
+        } else {
+          out += ch;
+          prevSpace = false;
+        }
+      }
+      return Array.from(out.trim()).slice(0, 128).join("").trim();
+    };
+
+    const extensionName = sanitizeLabel(info.name);
+    const shortName = sanitizeLabel(info.shortName);
+    if (!extensionName) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "extension-not-found",
+        error: "Extension display name is unavailable",
+      };
+    }
+
+    const t = this.now();
+    if (t - this.lastNativeTriggerAt < NATIVE_TRIGGER_COOLDOWN_MS) {
+      return {
+        ok: false,
+        triggered: false,
+        via: "ui-automation",
+        reason: "rate-limited",
+        error: "Please wait a moment before launching another extension",
+      };
+    }
+    this.lastNativeTriggerAt = t;
+
+    const delayMs =
+      typeof opts?.delayMs === "number" && Number.isFinite(opts.delayMs)
+        ? Math.max(0, Math.min(250, Math.round(opts.delayMs)))
+        : 0;
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+
+    const res = await this.deps.adapter.openExtensionPopupViaBridge(
+      extensionName,
+      shortName && shortName !== extensionName ? shortName : undefined,
+    );
+    if (res.ok) {
+      return { ok: true, triggered: true, via: "ui-automation" };
+    }
+
+    const code = res.errorCode ?? "DISPATCH_FAILED";
+    let reason: TriggerExtensionShortcutResult["reason"] = "host-error";
+    if (code === "PERMISSION_DENIED") reason = "permission-denied";
+    else if (code === "HOST_NOT_FOUND") reason = "bridge-unavailable";
+    else if (code === "UI_AUTOMATION_UNSUPPORTED" || code === "MALFORMED_REQUEST") {
+      reason = "ui-automation-unsupported";
+    } else if (code === "EXTENSION_NOT_FOUND") reason = "extension-not-found";
+    else if (code === "BROWSER_NOT_FOCUSED") reason = "browser-not-focused";
+    else if (code === "RATE_LIMITED") reason = "rate-limited";
+    else if (code === "TIMEOUT") reason = "timeout";
+
+    return {
+      ok: false,
+      triggered: false,
+      via: "ui-automation",
       reason,
       error: res.error || code,
     };

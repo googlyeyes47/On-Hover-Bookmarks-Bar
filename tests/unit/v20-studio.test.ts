@@ -85,7 +85,7 @@ import { HoverBarWasmEngine, type IndexableBookmark } from "../../src/shared/was
 const ALLOWED_SVG_TAGS = new Set(["path", "circle", "rect", "line", "polyline", "polygon"]);
 
 describe("v2.0 Chrome manifest hygiene", () => {
-  it("enforces version 2.0.0, concise description <= 132 chars, minimal permissions, and zero web_accessible_resources", () => {
+  it("enforces version 2.0.1, concise description <= 132 chars, minimal permissions, and zero web_accessible_resources", () => {
     const manifest = JSON.parse(
       readFileSync(resolve(process.cwd(), "manifests/chrome.json"), "utf8"),
     ) as {
@@ -98,7 +98,7 @@ describe("v2.0 Chrome manifest hygiene", () => {
     };
 
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("2.0.0");
+    expect(manifest.version).toBe("2.0.1");
     expect(manifest.description.length).toBeGreaterThan(0);
     expect(manifest.description.length).toBeLessThanOrEqual(132);
     expect(manifest.permissions).toEqual([
@@ -125,7 +125,7 @@ describe("v2.0 DEFAULT_SETTINGS & storage.sync budget", () => {
     expect(DEFAULT_SETTINGS.showFavicons).toBe(true);
     expect(DEFAULT_SETTINGS.folderIconStyle).toBe("chrome");
     expect(DEFAULT_SETTINGS.barBorderStyle).toBe("subtle");
-    expect(DEFAULT_SETTINGS.barBorderWidthPx).toBe(1);
+    expect(DEFAULT_SETTINGS.barBorderWidthPx).toBe(0);
     expect(DEFAULT_SETTINGS.barBorderCustomHex).toBe("");
     expect(DEFAULT_SETTINGS.showBarBottomOutline).toBe(false);
     expect(DEFAULT_SETTINGS.floatingOffsetYPx).toBe(8);
@@ -282,7 +282,7 @@ describe("v2.0 sanitizeSettings() clamping, enums, and prototype-pollution harde
     expect(high.barBorderWidthPx).toBe(4);
     expect(high.floatingOffsetYPx).toBe(24);
     expect(high.shadowIntensityPct).toBe(150);
-    expect(high.tooltipDelayMs).toBe(800);
+    expect(high.tooltipDelayMs).toBe(5000);
     expect(high.menuMaxWidthPx).toBe(420);
 
     const rounded = sanitizeSettings({
@@ -857,10 +857,10 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     );
   });
 
-  it("contains all 33 perfected primary themes (15 non-machined metals + 18 single-winner PBR surfaces) and 17 toggleable legacy themes (50 total)", () => {
-    expect(PRIMARY_THEME_PRESETS).toHaveLength(33);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
-    expect(BROWSER_THEME_PRESET_MAP.size).toBe(50);
+  it("contains all 35 perfected primary themes (15 non-machined metals + 20 single-winner PBR surfaces) and 17 toggleable legacy themes (52 total)", () => {
+    expect(PRIMARY_THEME_PRESETS).toHaveLength(35);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(52);
+    expect(BROWSER_THEME_PRESET_MAP.size).toBe(52);
 
     const byCategory = (cat: ThemePresetCategory) =>
       PRIMARY_THEME_PRESETS.filter((preset) => preset.category === cat);
@@ -881,8 +881,13 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       "winter-frost",
     ]);
 
-    expect(dark).toHaveLength(3);
-    expect(dark.map((p) => p.id)).toEqual(["dark-brushed-metal", "dark-oled", "kyoto-obsidian"]);
+    expect(dark).toHaveLength(4);
+    expect(dark.map((p) => p.id)).toEqual([
+      "dark-brushed-metal",
+      "dark-oled",
+      "kyoto-obsidian",
+      "wajima-lacquer",
+    ]);
     for (const preset of dark) {
       expect(preset.isDark).toBe(true);
     }
@@ -900,8 +905,9 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     expect(weather).toHaveLength(2);
     expect(weather.map((p) => p.id)).toEqual(["rainy-day", "sunny-day"]);
 
-    expect(classic).toHaveLength(10);
+    expect(classic).toHaveLength(11);
     expect(classic.map((p) => p.id)).toContain("aerospace-carbon");
+    expect(classic.map((p) => p.id)).toContain("carbon-cubed");
 
     expect(
       metals.length +
@@ -910,7 +916,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
         daylight.length +
         weather.length +
         classic.length,
-    ).toBe(33);
+    ).toBe(35);
 
     // Total primary presets backed by the non-machined luxury metal engine = 15 (11 in "metals" + 4 across dark/daylight/classic)
     const metalBackedPresets = PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.metalFinishId));
@@ -929,10 +935,10 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       "daylight-brushed-metal",
     ]);
 
-    // Total primary presets backed by non-metal PBR surfaces = 18 (17 original winners + standalone aerospace-carbon)
+    // Total primary presets backed by non-metal PBR surfaces = 20 (17 original winners + aerospace-carbon, carbon-cubed & wajima-lacquer)
     const primaryPbrPresets = PRIMARY_THEME_PRESETS.filter((p) => Boolean(p.pbrFinishId));
-    expect(primaryPbrPresets).toHaveLength(18);
-    expect(PBR_EDITION_PRESETS).toHaveLength(18);
+    expect(primaryPbrPresets).toHaveLength(20);
+    expect(PBR_EDITION_PRESETS).toHaveLength(20);
     expect(PBR_EDITION_PRESETS.map((p) => p.id)).toEqual(primaryPbrPresets.map((p) => p.id));
     for (const preset of PBR_EDITION_PRESETS) {
       expect(preset.metalFinishId, `${preset.id} must not have metalFinishId`).toBeUndefined();
@@ -947,7 +953,7 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(getThemeFamilyId(preset.id), `getThemeFamilyId(${preset.id})`).toBe(preset.id);
     }
 
-    // All 17 Legacy pure-CSS themes (aerospace-carbon is standalone PBR only)
+    // All 17 Legacy pure-CSS themes (aerospace-carbon, carbon-cubed & wajima-lacquer are standalone PBR only)
     expect(LEGACY_THEME_PRESETS).toHaveLength(17);
     expect(LEGACY_THEME_BY_FAMILY.size).toBe(17);
     for (const legacy of LEGACY_THEME_PRESETS) {
@@ -966,6 +972,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       "winter-frost",
       "aerospace-carbon",
       "legacy-aerospace-carbon",
+      "carbon-cubed",
+      "legacy-carbon-cubed",
       "winter-frost-e2",
       "botanical-porcelain-e3",
       "natural-titanium",
@@ -978,8 +986,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
       expect(isLegacyThemePresetId(nonLegacy), `isLegacyThemePresetId(${nonLegacy})`).toBe(false);
     }
 
-    // Total 33 primary + 17 legacy = 50 unique presets
-    expect(new Set(BROWSER_THEME_PRESETS.map((p) => p.id)).size).toBe(50);
+    // Total 35 primary + 17 legacy = 52 unique presets
+    expect(new Set(BROWSER_THEME_PRESETS.map((p) => p.id)).size).toBe(52);
 
     // Every preset must be retrievable by ID and have valid hex colors, texture, and sanitizer support
     for (const preset of BROWSER_THEME_PRESETS) {
@@ -996,8 +1004,8 @@ describe("v2.0 Bottom Edge Outline toggle, 12 new themes, and 7 new surface text
     }
   });
 
-  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 50 themes", () => {
-    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
+  it("passes WCAG 2.1 AA mathematical contrast audit (>= 4.5:1) and polarity check across ALL 52 themes", () => {
+    expect(BROWSER_THEME_PRESETS).toHaveLength(52);
 
     for (const preset of BROWSER_THEME_PRESETS) {
       const tokens = deriveSurfaceThemeTokens(preset.barHex, preset.menuHex, "", preset.isDark);
@@ -1199,13 +1207,13 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
     };
   }
 
-  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 33 primary families (165 globally unique valid IDs) and inherits cleanly across all 50 presets", () => {
+  it("defines EXACTLY 5 unique ThemeEffectOption entries for all 35 primary families (175 globally unique valid IDs) and inherits cleanly across all 52 presets", () => {
     expect(MAX_EFFECTS_PER_THEME).toBe(5);
-    expect(PRIMARY_THEME_PRESETS).toHaveLength(33);
-    expect(BROWSER_THEME_PRESETS).toHaveLength(50);
+    expect(PRIMARY_THEME_PRESETS).toHaveLength(35);
+    expect(BROWSER_THEME_PRESETS).toHaveLength(52);
 
     const catalogKeys = Object.keys(THEME_EFFECTS_BY_PRESET);
-    expect(catalogKeys).toHaveLength(33);
+    expect(catalogKeys).toHaveLength(35);
 
     const globalIds = new Set<string>();
     const hex6Re = /^#[0-9a-f]{6}$/;
@@ -1243,10 +1251,10 @@ describe("v2.0 Theme Effects catalog, sanitization, resolution, and O(1) stage r
       expect(perThemeIds.size).toBe(5);
     }
 
-    expect(globalIds.size).toBe(165);
-    expect(ALL_THEME_EFFECT_MAP.size).toBe(165);
+    expect(globalIds.size).toBe(175);
+    expect(ALL_THEME_EFFECT_MAP.size).toBe(175);
 
-    // ALL 50 presets (33 primary + 17 legacy-* variants) resolve 5 valid family effects
+    // ALL 52 presets (35 primary + 17 legacy-* variants) resolve 5 valid family effects
     for (const preset of BROWSER_THEME_PRESETS) {
       const familyId = resolvePrimaryThemePresetId(preset.id);
       expect(getThemeFamilyId(preset.id), `getThemeFamilyId(${preset.id})`).toBe(familyId);
@@ -2423,10 +2431,12 @@ describe("v2.0 Unified PBR Surface Renderer (18 Perfected Non-Metal PBR Surfaces
     }
   });
 
-  it("validates PBR_SURFACE_FINISH_IDS (18), isPbrSurfaceFinishId(), isAnyProceduralSurfaceId(), and getSurfaceFinishDescriptorForPreset()", () => {
-    expect(PBR_SURFACE_FINISH_IDS).toHaveLength(18);
-    expect(new Set(PBR_SURFACE_FINISH_IDS).size).toBe(18);
+  it("validates PBR_SURFACE_FINISH_IDS (20), isPbrSurfaceFinishId(), isAnyProceduralSurfaceId(), and getSurfaceFinishDescriptorForPreset()", () => {
+    expect(PBR_SURFACE_FINISH_IDS).toHaveLength(20);
+    expect(new Set(PBR_SURFACE_FINISH_IDS).size).toBe(20);
     expect(PBR_SURFACE_FINISH_IDS).toContain("aerospace-carbon");
+    expect(PBR_SURFACE_FINISH_IDS).toContain("carbon-cubed");
+    expect(PBR_SURFACE_FINISH_IDS).toContain("wajima-lacquer");
 
     for (const id of PBR_SURFACE_FINISH_IDS) {
       expect(isPbrSurfaceFinishId(id), `isPbrSurfaceFinishId(${id})`).toBe(true);
@@ -2983,6 +2993,7 @@ describe("v2.0 Unified PBR Surface Renderer (18 Perfected Non-Metal PBR Surfaces
       expect(BROWSER_THEME_PRESET_MAP.has(`legacy-${key}`)).toBe(true);
     }
     expect(LEGACY_THEME_BY_FAMILY.has("aerospace-carbon" as LegacyBaseThemeId)).toBe(false);
+    expect(LEGACY_THEME_BY_FAMILY.has("carbon-cubed" as LegacyBaseThemeId)).toBe(false);
 
     // Serialized DEFAULT_SETTINGS remains comfortably under 2400 chars
     const serialized = JSON.stringify(DEFAULT_SETTINGS);
@@ -3211,13 +3222,13 @@ describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/E
       id: "aerospace-carbon",
     });
 
-    expect(primaryMatch?.name).toBe("Aerospace Carbon 2");
-    expect(primaryMatch?.editionName).toBe("Autoclave 3K 2×2 Twill Carbon");
-    expect(primaryMatch?.barHex).toBe("#12151b");
+    expect(primaryMatch?.name).toBe("Aerospace Carbon");
+    expect(primaryMatch?.editionName).toBe("UD Aerospace Prepreg Carbon");
+    expect(primaryMatch?.barHex).toBe("#161b22");
     expect(primaryMatch?.category).toBe("classic");
     expect(primaryMatch?.surfaceTexture).toBe("carbon");
     expect(primaryMatch?.isDark).toBe(true);
-    expect(primaryMatch?.juryScore).toBe(98);
+    expect(primaryMatch?.juryScore).toBe(95);
     expect(primaryMatch?.pbrFinishId).toBe("aerospace-carbon");
     expect(primaryMatch?.metalFinishId).toBeUndefined();
     expect(primaryMatch?.isLegacy).toBeUndefined();
@@ -3520,5 +3531,106 @@ describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/E
       expect(Number.isFinite(surfaceSwatch.stub.width)).toBe(true);
       expect(Number.isFinite(surfaceSwatch.stub.height)).toBe(true);
     }
+  });
+
+  it("verifies v2.0.1 polish: Kyoto 24K gold veins, standalone Wajima Lacquer, spotless OLED/Fall defaults, corner resize icon & globalSearchShortcut sanitization", () => {
+    // 1. Defaults & sanitization for new v2.0.1 settings
+    expect(DEFAULT_SETTINGS.barBorderWidthPx).toBe(0);
+    expect(DEFAULT_SETTINGS.globalSearchShortcut).toBe(true);
+    expect(DEFAULT_SETTINGS.showCornerResizeIcon).toBe(true);
+    expect(DEFAULT_SETTINGS.cornerResizeStyle).toBe("bracket");
+    expect(DEFAULT_SETTINGS.cornerResizeOpacityPct).toBe(45);
+    expect(DEFAULT_SETTINGS.cornerResizeThicknessPx).toBe(1.5);
+
+    const clean = sanitizeSettings({
+      globalSearchShortcut: false,
+      showCornerResizeIcon: false,
+      cornerResizeStyle: "diagonal",
+      cornerResizeOpacityPct: 85,
+      cornerResizeThicknessPx: 2.6, // rounds to nearest 0.5 -> 2.5
+      tooltipDelayMs: 4500,
+    });
+    expect(clean.globalSearchShortcut).toBe(false);
+    expect(clean.showCornerResizeIcon).toBe(false);
+    expect(clean.cornerResizeStyle).toBe("diagonal");
+    expect(clean.cornerResizeOpacityPct).toBe(85);
+    expect(clean.cornerResizeThicknessPx).toBe(2.5);
+    expect(clean.tooltipDelayMs).toBe(4500);
+
+    const clamped = sanitizeSettings({
+      globalSearchShortcut: "no" as unknown as boolean,
+      showCornerResizeIcon: 0 as unknown as boolean,
+      cornerResizeStyle: "invalid-style",
+      cornerResizeOpacityPct: 999,
+      cornerResizeThicknessPx: 99,
+      tooltipDelayMs: 99999,
+    });
+    expect(clamped.globalSearchShortcut).toBe(true);
+    expect(clamped.showCornerResizeIcon).toBe(true);
+    expect(clamped.cornerResizeStyle).toBe("bracket");
+    expect(clamped.cornerResizeOpacityPct).toBe(100);
+    expect(clamped.cornerResizeThicknessPx).toBe(4);
+    expect(clamped.tooltipDelayMs).toBe(5000);
+
+    // 2. Dark OLED, Fall Harvest, and Warm OLED have ZERO orb/dot effects enabled by default
+    const orbPrimitives = new Set(["starfield", "embers", "pollen", "fireflies", "sparks"]);
+    for (const themeId of ["dark-oled", "autumn-ember", "warm-oled"] as const) {
+      const defaults = getDefaultThemeEffectIds(themeId);
+      expect(defaults.length).toBeGreaterThanOrEqual(1);
+      for (const fxId of defaults) {
+        const meta = ALL_THEME_EFFECT_MAP.get(fxId);
+        expect(meta).toBeDefined();
+        expect(
+          orbPrimitives.has(meta?.option.primitive ?? ""),
+          `${themeId} default effect ${fxId} must not be an orb/dot primitive`,
+        ).toBe(false);
+      }
+    }
+
+    // 3. Kyoto Ink & Gold renders measurable 24K warm gold marble vein pixels (R > G > B)
+    const puts: ImageData[] = [];
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      hidden: true,
+      dataset: {} as Record<string, string>,
+      getContext: () => ({
+        createImageData: (w: number, h: number) =>
+          ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) as unknown as ImageData,
+        putImageData: (img: ImageData) => {
+          puts.push(img);
+        },
+      }),
+    } as unknown as HTMLCanvasElement;
+
+    expect(
+      renderSurfaceBarToCanvas(
+        mockCanvas,
+        { kind: "pbr", id: "kyoto-obsidian" },
+        { widthCss: 480, heightCss: 40, dpr: 1 },
+      ),
+    ).toBe(true);
+    const kyotoImg = puts[0];
+    expect(kyotoImg).toBeDefined();
+    let goldPixels = 0;
+    let darkObsidianPixels = 0;
+    if (kyotoImg) {
+      const d = kyotoImg.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] ?? 0;
+        const g = d[i + 1] ?? 0;
+        const b = d[i + 2] ?? 0;
+        if (r > 130 && g > 95 && r - b > 45 && r > g && g > b) goldPixels++;
+        if (r < 45 && g < 45 && b < 55) darkObsidianPixels++;
+      }
+    }
+    expect(
+      goldPixels,
+      "Kyoto Ink & Gold must contain visible 24K gold marble veins",
+    ).toBeGreaterThan(250);
+    expect(
+      darkObsidianPixels,
+      "Kyoto Ink & Gold must preserve deep obsidian ink negative space",
+    ).toBeGreaterThan(5000);
   });
 });

@@ -127,6 +127,10 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "barHeightPx",
     "barMaxWidthPct",
     "allowCornerResize",
+    "showCornerResizeIcon",
+    "cornerResizeStyle",
+    "cornerResizeOpacityPct",
+    "cornerResizeThicknessPx",
     "barPaddingXPx",
     "fontSizePx",
     "fontWeight",
@@ -166,6 +170,7 @@ const SECTION_RESET_KEYS: Record<TabId, ReadonlyArray<keyof Settings>> = {
     "tooltipMode",
     "quickBookmarkMode",
     "frecencyRanking",
+    "globalSearchShortcut",
     "menuItemDensity",
     "menuMaxWidthPx",
     "showSearchButton",
@@ -3149,6 +3154,75 @@ async function initOptions(): Promise<void> {
       },
     ),
   );
+  sizingCard.appendChild(
+    makeToggleRow(
+      "appearance",
+      sizingCard,
+      "Show Corner Resize Icon",
+      "Display visual grip icons in the bottom corners. Turn off to hide the icon while keeping corner-drag resizing fully functional.",
+      "showCornerResizeIcon",
+      {
+        inputId: "hb-corner-resize-icon-toggle",
+        isDimmed: (s) => !s.allowCornerResize,
+        keywords: "corner resize icon hide show invisible handle grip drag visual toggle",
+      },
+    ),
+  );
+  sizingCard.appendChild(
+    makeSegmentedRow(
+      "appearance",
+      sizingCard,
+      "Corner Icon Style",
+      "Choose the visual shape of the bottom-left and bottom-right resize handles.",
+      "cornerResizeStyle",
+      [
+        ["bracket", "Bracket"],
+        ["diagonal", "Grip Lines"],
+        ["chevron", "Chevron"],
+        ["dots", "Dots"],
+        ["arc", "Arc"],
+      ],
+      {
+        isDimmed: (s) => !s.allowCornerResize || !s.showCornerResizeIcon,
+        keywords: "corner resize icon style bracket diagonal grip lines chevron dots arc handle",
+      },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Corner Icon Opacity",
+      "Adjust the transparency of the corner resize grip icons (0% invisible to 100% solid).",
+      "cornerResizeOpacityPct",
+      0,
+      100,
+      5,
+      "%",
+      {
+        isDimmed: (s) => !s.allowCornerResize || !s.showCornerResizeIcon,
+        keywords: "corner resize icon opacity transparency alpha visibility subtle handle",
+      },
+    ),
+  );
+  sizingCard.appendChild(
+    makeRangeRow(
+      "appearance",
+      sizingCard,
+      "Corner Icon Thickness",
+      "Adjust stroke weight and dot size of the corner resize icons.",
+      "cornerResizeThicknessPx",
+      1,
+      4,
+      0.5,
+      "px",
+      {
+        isDimmed: (s) => !s.allowCornerResize || !s.showCornerResizeIcon,
+        formatValue: (v) => `${Number(v).toFixed(v % 1 === 0 ? 0 : 1)}px`,
+        keywords: "corner resize icon thickness stroke width weight bold thin handle",
+      },
+    ),
+  );
 
   // Typography & Items Group (v2.0)
   sizingCard.appendChild(el("div", { className: "group-label", text: "Typography & Items" }));
@@ -3583,11 +3657,13 @@ async function initOptions(): Promise<void> {
       "Wait time before bookmark title and URL tooltips appear on hover.",
       "tooltipDelayMs",
       150,
-      800,
-      25,
+      5000,
+      50,
       "ms",
       {
         keywords: "tooltip hover delay timing dwell popup",
+        formatValue: (v) =>
+          v >= 1000 ? `${(v / 1000).toFixed(2).replace(/\.?0+$/, "")}s` : `${v}ms`,
         isDimmed: (s) => s.tooltipMode === "off",
         dynamicDesc: (s) =>
           s.tooltipMode === "off"
@@ -3867,6 +3943,19 @@ async function initOptions(): Promise<void> {
       { keywords: "frecency smart ranking search history boost" },
     ),
   );
+  clicksCard.appendChild(
+    makeToggleRow(
+      "bookmarks",
+      clicksCard,
+      "Open Search with Alt+/ While Hidden",
+      "Press Alt+/ on any webpage to reveal Hover Bar and jump straight into fuzzy search even when the bar is hidden. Turn off to use Alt+/ only while the bar is displayed.",
+      "globalSearchShortcut",
+      {
+        inputId: "hb-global-search-shortcut-toggle",
+        keywords: "alt+/ slash search hotkey shortcut global hidden reveal fuzzy find",
+      },
+    ),
+  );
   bookmarksPanel.appendChild(clicksCard);
 
   // 5B. Dropdown Menu Tuning Card (v2.0: menuItemDensity + menuMaxWidthPx)
@@ -4106,7 +4195,7 @@ async function initOptions(): Promise<void> {
     makeToggleRow(
       "bookmarks",
       rightIconsCard,
-      "Search (/)",
+      "Search (Alt+/)",
       "Search across all bookmarks via the Rust/WASM fuzzy engine.",
       "showSearchButton",
       {
@@ -4114,9 +4203,11 @@ async function initOptions(): Promise<void> {
         dynamicDesc: (s) =>
           s.showSearchButton
             ? "Search across all bookmarks via the Rust/WASM fuzzy engine."
-            : "Hidden on the bar — access via right-click menu or press / while the bar is open.",
+            : s.globalSearchShortcut
+              ? "Hidden on the bar — access via right-click menu or press Alt+/ anytime."
+              : "Hidden on the bar — access via right-click menu or press Alt+/ while the bar is open.",
         keywords:
-          "hide show right side bar icons toolbar buttons actions context menu right click search inline slash fuzzy find magnifying glass",
+          "hide show right side bar icons toolbar buttons actions context menu right click search inline alt+/ slash fuzzy find magnifying glass",
       },
     ),
   );
@@ -4582,6 +4673,11 @@ async function initOptions(): Promise<void> {
     renderWorkspaceGrid();
   });
 
+  const wsLocationHintEl = el("p", {
+    className: "row-desc",
+    text: "",
+  });
+
   const wsPickerCard = el(
     "section",
     { className: "card" },
@@ -4596,6 +4692,15 @@ async function initOptions(): Promise<void> {
     ),
     el(
       "div",
+      { className: "ext-bridge-explainer" },
+      el("strong", { text: "How Workspaces Work & Where to Find Them" }),
+      el("p", {
+        text: 'Workspaces let you swap the entire Hover Bar between different bookmark folders (such as Work, Dev, Research, or Personal) in one click — without modifying Chrome\'s real Bookmarks Bar. Check 1 or more folders below and a Workspace Switcher pill (e.g. "Bookmarks Bar ▾") automatically appears on the far-left edge of Hover Bar. Click that pill anytime to switch the bar to another folder.',
+      }),
+    ),
+    wsLocationHintEl,
+    el(
+      "div",
       { className: "ws-toolbar" },
       wsCountEl,
       el("div", { className: "ws-toolbar-actions" }, wsFilterInput, wsSelectedOnlyBtn, wsClearBtn),
@@ -4605,9 +4710,21 @@ async function initOptions(): Promise<void> {
   registerCard(
     "workspaces",
     wsPickerCard,
-    "workspace folders switcher picker filter selected clear",
+    "workspace folders switcher picker filter selected clear far left pill swap folder",
   );
-  syncControlFns.push(() => renderWorkspaceGrid());
+  syncControlFns.push((s) => {
+    renderWorkspaceGrid();
+    const count = s.workspaceFolderIds.length;
+    if (!s.showWorkspaceSwitcher) {
+      wsLocationHintEl.textContent =
+        'Note: "Show Workspace Switcher" is currently turned off in Bookmarks & Actions — turn it on there to display the far-left switcher pill on Hover Bar.';
+    } else if (count === 0) {
+      wsLocationHintEl.textContent =
+        "Status: No extra workspaces selected yet. Check any folder below and the Workspace Switcher pill will immediately appear on the far-left edge of Hover Bar.";
+    } else {
+      wsLocationHintEl.textContent = `Status: Active — hover to reveal Hover Bar and click the folder pill on the far-left edge to switch between your Primary Bookmarks Bar and your ${count} selected workspace folder${count === 1 ? "" : "s"}.`;
+    }
+  });
   workspacesPanel.appendChild(wsPickerCard);
 
   // ============================================================================
@@ -4869,13 +4986,13 @@ async function initOptions(): Promise<void> {
     shortcutsTable,
     el("p", {
       className: "row-desc",
-      text: "Customize global shortcuts anytime at chrome://extensions/shortcuts. While the bar is open, press / for instant fuzzy search.",
+      text: "Customize global shortcuts anytime at chrome://extensions/shortcuts. Press Alt+/ for instant fuzzy search (works even while hidden when enabled in Bookmarks & Actions).",
     }),
   );
   registerCard(
     "backup",
     shortcutsCard,
-    "keyboard shortcuts keybindings alt+b alt+shift+p commands",
+    "keyboard shortcuts keybindings alt+b alt+shift+l alt+/ commands",
   );
   backupPanel.appendChild(shortcutsCard);
 

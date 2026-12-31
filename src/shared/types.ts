@@ -9,6 +9,7 @@ export type OpenDisposition = "current" | "background" | "foreground" | "window"
 
 // v1.2–v1.4 Visual, Layout, 3D Depth, Browser Theme Matching & Sizing Types
 export type BarLayout = "edge" | "floating";
+export type CornerResizeIconStyle = "bracket" | "diagonal" | "chevron" | "dots" | "arc";
 export type ShadowPreset = "none" | "subtle" | "elevated" | "floating" | "glow";
 export type Depth3DMode = "flat" | "subtle" | "sculpted";
 export type MotionStyle = "spring" | "smooth" | "crisp" | "off";
@@ -74,7 +75,8 @@ export type LegacyBaseThemeId =
   | "anodized-rose"
   | "midnight-ink";
 
-export type BaseNonMetalThemeId = LegacyBaseThemeId | "aerospace-carbon";
+export type BaseNonMetalThemeId =
+  LegacyBaseThemeId | "aerospace-carbon" | "carbon-cubed" | "wajima-lacquer";
 
 export type PbrSurfaceFinishId = BaseNonMetalThemeId;
 
@@ -256,6 +258,10 @@ export interface Settings {
   barHeightPx: number;
   barMaxWidthPct: number;
   allowCornerResize: boolean;
+  showCornerResizeIcon: boolean;
+  cornerResizeStyle: CornerResizeIconStyle;
+  cornerResizeOpacityPct: number;
+  cornerResizeThicknessPx: number;
   barPaddingXPx: number;
   fontSizePx: number;
   iconSizePx: number;
@@ -316,6 +322,7 @@ export interface Settings {
   bulkOpenWarnThreshold: number;
   tooltipMode: TooltipMode;
   frecencyRanking: boolean;
+  globalSearchShortcut: boolean;
   quickBookmarkMode: QuickBookmarkMode;
 
   // Per-Site Rules
@@ -600,6 +607,7 @@ export interface NativeBridgePingResult {
 export interface TriggerExtensionShortcutResult {
   ok: boolean;
   triggered: boolean;
+  via?: "shortcut" | "ui-automation";
   chord?: string;
   reason?:
     | "bridge-disabled"
@@ -607,6 +615,8 @@ export interface TriggerExtensionShortcutResult {
     | "bridge-unavailable"
     | "accessibility-denied"
     | "wayland-unsupported"
+    | "ui-automation-unsupported"
+    | "extension-not-found"
     | "browser-not-focused"
     | "no-shortcut"
     | "extension-disabled"
@@ -735,6 +745,7 @@ export type BgRequest =
   | { type: "APPLY_EXTENSION_PROFILE"; profileId?: string; preset?: "minimal" | "all-on" }
   | { type: "UNDO_EXTENSION_PROFILE"; undoId: string }
   | { type: "TRIGGER_EXTENSION_SHORTCUT"; id: string; delayMs?: number }
+  | { type: "OPEN_EXTENSION_POPUP"; id: string; delayMs?: number }
   | { type: "PING_NATIVE_BRIDGE" }
   | { type: "GET_CUSTOM_PRESETS" }
   | { type: "SAVE_CUSTOM_PRESET"; preset: SaveCustomPresetInput }

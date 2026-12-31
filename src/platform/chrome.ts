@@ -901,6 +901,48 @@ export class ChromePlatformAdapter implements PlatformAdapter {
       error: errorCode,
     };
   }
+
+  async openExtensionPopupViaBridge(
+    extensionName: string,
+    shortName?: string,
+    timeoutMs = NATIVE_BRIDGE_TIMEOUT_MS,
+  ): Promise<NativeBridgeTriggerResult> {
+    const cleanName = Array.from(extensionName.trim()).slice(0, 128).join("").trim();
+    const cleanShort = shortName
+      ? Array.from(shortName.trim()).slice(0, 128).join("").trim()
+      : undefined;
+    const payload: Record<string, unknown> = {
+      op: "open_extension_popup",
+      extensionName: cleanName,
+    };
+    if (cleanShort && cleanShort.length > 0 && cleanShort !== cleanName) {
+      payload.shortName = cleanShort;
+    }
+
+    const raw = await this.sendNativeBridgeRaw(payload, timeoutMs);
+    if (!raw.ok) {
+      const lower = raw.error.toLowerCase();
+      return {
+        ok: false,
+        errorCode: lower.includes("timed out")
+          ? "TIMEOUT"
+          : lower.includes("permission")
+            ? "PERMISSION_DENIED"
+            : "HOST_NOT_FOUND",
+        error: raw.error,
+      };
+    }
+    const resp = raw.response;
+    if (resp.ok === true) {
+      return { ok: true };
+    }
+    const errorCode = typeof resp.errorCode === "string" ? resp.errorCode : "DISPATCH_FAILED";
+    return {
+      ok: false,
+      errorCode,
+      error: errorCode,
+    };
+  }
 }
 
 function pickBestExtensionIconUrl(

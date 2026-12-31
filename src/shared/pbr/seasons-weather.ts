@@ -1440,174 +1440,25 @@ export function renderSummerSolsticePlaster(
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// 3. autumn-ember — Heirloom Smoked Curly Maple (Round 4)
-//    Vertical linear interpolation on ring-following wood relief tile -> ZERO
-//    1px staircase artifacts at 2.8× loupe! Silky Cremona violin-back fiddleback
-//    chatoyance + organic growth rings + medullary ray flecks (~12 ms!)
+// ═════════════════════════════════════════════════════════════════════════════
+// 3. autumn-ember — High-Resolution Heirloom Aged Black Walnut & Autumn Cherry
+//    Per-pixel native-resolution cathedral & rift-cut growth rings with 2-tap
+//    vertical SSAA, asymmetric earlywood/latewood profile, fine longitudinal
+//    cellulose fibers, realistic recessed open-pore wood vessels, and warm
+//    hand-rubbed satin tung-oil sheen (ZERO repeating tiles, ZERO coarse blur!).
 // ═════════════════════════════════════════════════════════════════════════════
 
 const AUTUMN_MAX_Y = maxDarkYForCR(8.25);
 
-let WOOD_RELIEF_TILE: Float32Array | null = null;
-function getWoodReliefTile(): Float32Array {
-  if (WOOD_RELIEF_TILE) return WOOD_RELIEF_TILE;
-  const W = 256;
-  const H = 128;
-  const fib = new Float32Array(W * H);
-  const out = new Float32Array(W * H);
-  const aF = Math.exp(-1 / 56);
-  const gF = Math.sqrt(3 * (1 - aF * aF));
-
-  for (let y = 0; y < H; y++) {
-    let s = splitmix32(0x774422 ^ Math.imul(y + 23, 2654435761)) | 1;
-    let e = 0;
-    for (let k = 0; k < 256; k++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      e = aF * e + gF * (((s << 16) >> 16) * 3.0517578125e-5);
-    }
-    const row = y * W;
-    const first = e;
-    for (let x = 0; x < W; x++) {
-      s ^= s << 13;
-      s ^= s >>> 17;
-      s ^= s << 5;
-      e = aF * e + gF * (((s << 16) >> 16) * 3.0517578125e-5);
-      const blend = x > 224 ? (x - 224) / 32 : 0;
-      fib[row + x] = e * (1 - blend) + first * blend;
-    }
-  }
-  for (let y = 0; y < H; y++) {
-    const r0 = ((y - 1) & 127) * W;
-    const row = y * W;
-    for (let x = 0; x < W; x++) {
-      const f = fib[row + x] ?? 0;
-      const df = f - (fib[r0 + x] ?? 0);
-      const pore = f < -0.52 ? (-0.52 - f) * 1.48 : 0;
-      out[row + x] = (df * 0.68 + f * 0.3) * 12.5 - pore * 14.5;
-    }
-  }
-  WOOD_RELIEF_TILE = out;
-  return out;
-}
-
-const RING_DARK_LUT = new Float32Array(1024);
+// Asymmetric botanical wood ring profile LUT (earlywood broad warm chestnut -> sharp dark latewood)
+const WOOD_RING_PROFILE_LUT = new Float32Array(1024);
 for (let i = 0; i < 1024; i++) {
-  const a = (i / 1024) * Math.PI * 2;
-  const w =
-    0.5 + 0.32 * Math.sin(a) + 0.14 * Math.sin(a * 2.0 + 1.1) + 0.08 * Math.sin(a * 3.0 - 0.7);
-  const c = Math.max(w, 0);
-  RING_DARK_LUT[i] = c * c * c * c * 11.5;
-}
-
-interface MapleBilletCache {
-  readonly key: string;
-  readonly qw: number;
-  readonly qh: number;
-  readonly baseRC: Float32Array;
-  readonly baseGC: Float32Array;
-  readonly baseBC: Float32Array;
-  readonly ringC: Float32Array;
-}
-
-const MAPLE_BILLET_CACHE = new Map<string, MapleBilletCache>();
-
-function getMapleBillet(
-  W: number,
-  H: number,
-  scale: number,
-  isSwatch: boolean,
-  rig: RigLut,
-  seed: number,
-): MapleBilletCache {
-  const qw = (W >> 2) + 3;
-  const qh = (H >> 2) + 3;
-  const key = `v5|${qw}x${qh}|${isSwatch ? 1 : 0}|${scale.toFixed(2)}`;
-  const hit = MAPLE_BILLET_CACHE.get(key);
-  if (hit) return hit;
-
-  const baseRC = new Float32Array(qw * qh);
-  const baseGC = new Float32Array(qw * qh);
-  const baseBC = new Float32Array(qw * qh);
-  const ringC = new Float32Array(qw * qh);
-
-  const s1 = splitmix32(seed ^ 0x41424344);
-  const s2 = splitmix32(seed ^ 0x51525354);
-  const s3 = splitmix32(seed ^ 0x61626364);
-  const invS = 1 / Math.max(0.5, scale);
-  const invW = 1 / Math.max(1, W - 1);
-  const invH = 1 / Math.max(1, H - 1);
-  const uOff = isSwatch ? 0.16 : 0.0;
-  const uSpan = isSwatch ? 0.38 : 1.0;
-
-  for (let cy = 0; cy < qh; cy++) {
-    const wyPx = cy * 4;
-    const wy = wyPx * invS;
-    const v = Math.min(1, wyPx * invH);
-    const oilSheenV = 0.9 + 0.18 * fastExpNeg(((v - 0.24) / 0.38) ** 2);
-    const row = cy * qw;
-
-    for (let cx = 0; cx < qw; cx++) {
-      const wxPx = cx * 4;
-      const wx = wxPx * invS;
-      const u = uOff + Math.min(1, wxPx * invW) * uSpan;
-      const ri = Math.max(0, Math.min(511, ((u + 0.15) * 393.0769) | 0));
-      const studioL = rig.diffuse[ri] ?? 0.5;
-      const specL = rig.spec[ri] ?? 0.2;
-
-      const warp1 = fbm2(wx * 0.0036, wy * 0.016, s1);
-      const warp2 = valueNoise2D(wx * 0.0088 + 7.1, wy * 0.028 - 3.4, s2);
-      const pitchMod = 1.0 + 0.18 * valueNoise2D(wx * 0.0022 + 2.1, wy * 0.008, s3);
-      const curlAmp =
-        0.68 + 0.32 * clamp01(0.5 + 0.55 * fbm2(wx * 0.0034 + 5.2, wy * 0.011, s2 ^ 0x77));
-      const ph = wx * 0.154 * pitchMod + wy * 0.03 + warp1 * 4.5 + warp2 * 0.9;
-      const curl = (Math.sin(ph) * 0.8 + Math.sin(ph * 2.0 + 0.6) * 0.2) * curlAmp;
-
-      const cPos = Math.max(curl, 0);
-      const cNeg = curl < 0 ? -curl : 0;
-      const silkyCrest = cPos * (0.5 + 0.5 * cPos);
-      const chatoyGain = (0.62 + 0.64 * studioL) * oilSheenV;
-
-      const tone = fbm2(wx * 0.003 - 2.1, wy * 0.012 + 8.4, s2 ^ 0x444) * 0.5 + 0.5;
-      const rn = valueNoise2D(wx * 0.044, wy * 0.42, s1 ^ 0x999);
-      const ray = rn > 0.3 ? ((rn - 0.3) * 1.46) ** 1.28 * (0.54 + 0.92 * specL) : 0;
-      const oilSpec = specL * oilSheenV * 8.5;
-
-      baseRC[row + cx] =
-        38 +
-        tone * 14 +
-        studioL * 18 +
-        silkyCrest * 48.0 * chatoyGain -
-        cNeg * 14.5 +
-        ray * 23.0 +
-        oilSpec * 1.18;
-      baseGC[row + cx] =
-        22 +
-        tone * 7.8 +
-        studioL * 10 +
-        silkyCrest * 27.5 * chatoyGain -
-        cNeg * 8.6 +
-        ray * 13.8 +
-        oilSpec * 0.78;
-      baseBC[row + cx] =
-        13 +
-        tone * 4.2 +
-        studioL * 5.2 +
-        silkyCrest * 13.2 * chatoyGain -
-        cNeg * 4.8 +
-        ray * 7.0 +
-        oilSpec * 0.45;
-
-      const gWarp = fbm2(wx * 0.0017 + 4.3, wy * 0.014, s3 ^ 0x333);
-      ringC[row + cx] = wy * 0.23 + wx * 0.0038 + gWarp * 5.6;
-    }
-  }
-
-  const out: MapleBilletCache = { key, qw, qh, baseRC, baseGC, baseBC, ringC };
-  if (MAPLE_BILLET_CACHE.size > 6) MAPLE_BILLET_CACHE.clear();
-  MAPLE_BILLET_CACHE.set(key, out);
-  return out;
+  const frac = i / 1024; // 0..1 within one growth ring
+  // Sharp latewood crest near 0.78..0.95 with soft springwood ramp 0..0.72
+  const late = Math.exp(-(((frac - 0.86) / 0.085) ** 2));
+  const sub = Math.exp(-(((frac - 0.62) / 0.14) ** 2)) * 0.28;
+  const fine = Math.exp(-(((frac - 0.34) / 0.055) ** 2)) * 0.16;
+  WOOD_RING_PROFILE_LUT[i] = Math.min(1, late + sub + fine);
 }
 
 export function renderAutumnEmberMaple(
@@ -1616,81 +1467,187 @@ export function renderAutumnEmberMaple(
   H: number,
   opts: PbrModuleRenderOpts,
 ): void {
-  const seed = hashString("autumn-ember__perfected_v4") ^ 0x20261229;
+  const seed = hashString("autumn-ember__heirloom_walnut_hires_v6") ^ 0x20261231;
   const isSwatch = opts.isSwatch;
-  const dpr = Math.max(0.5, Math.min(4, Number.isFinite(opts.dpr) ? opts.dpr : 2));
-  const scale = isSwatch ? dpr * 0.68 : dpr * 0.5;
+  const dpr = Math.max(1, Math.min(3, Number.isFinite(opts.dpr) && opts.dpr > 0 ? opts.dpr : 2));
+  const invDpr = 1 / dpr;
   const alphaByte = Math.max(0, Math.min(255, Math.round(opts.alphaByte ?? 255)));
   const alphaShift = ((alphaByte & 255) << 24) >>> 0;
   const isLE = IS_LITTLE_ENDIAN;
 
-  const rig = getRigLut("autumn_maple_v4", {
-    x0: 0.33,
-    wL0: 0.17,
-    wR0: 0.24,
-    a0: 0.94,
-    x1: 0.76,
-    wL1: 0.16,
-    wR1: 0.22,
-    a1: 0.8,
-    ambient: 0.36,
-    toePow: 1.4,
-    knee: 0.29,
-    specPow: 2.0,
+  const rig = getRigLut("autumn_walnut_v6", {
+    x0: 0.31,
+    wL0: 0.19,
+    wR0: 0.26,
+    a0: 0.92,
+    x1: 0.77,
+    wL1: 0.18,
+    wR1: 0.24,
+    a1: 0.76,
+    ambient: 0.38,
+    toePow: 1.38,
+    knee: 0.28,
+    specPow: 2.2,
   });
 
-  const invS = 1 / Math.max(0.5, scale);
-  const { qw, baseRC, baseGC, baseBC, ringC } = getMapleBillet(W, H, scale, isSwatch, rig, seed);
+  const sWarpA = splitmix32(seed ^ 0x41424344);
+  const sWarpB = splitmix32(seed ^ 0x51525354);
+  const sFiber = splitmix32(seed ^ 0x61626364);
+  const sPore = splitmix32(seed ^ 0x71727374);
+  const sTone = splitmix32(seed ^ 0x81828384);
 
-  const wRelief = getWoodReliefTile();
-  const invSFix = Math.round(invS * 65536);
+  const invW = 1 / Math.max(1, W - 1);
+  const invH = 1 / Math.max(1, H - 1);
+  const uOff = isSwatch ? 0.14 : 0.0;
+  const uSpan = isSwatch ? 0.44 : 1.0;
 
+  // Precompute horizontal studio lighting per column x
+  const colDiff = new Float32Array(W);
+  const colSpec = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    const u = uOff + x * invW * uSpan;
+    const ri = Math.max(0, Math.min(511, ((u + 0.15) * 393.0769) | 0));
+    colDiff[x] = rig.diffuse[ri] ?? 0.5;
+    colSpec[x] = rig.spec[ri] ?? 0.2;
+  }
+
+  // Smooth low-frequency board macro field on a fine 4px grid (tone, cathedral warp, medullary glow)
+  // while high-frequency rings, fibers, and open pores are evaluated PER-PIXEL with 2-tap vertical SSAA!
+  const gw = (W >> 2) + 3;
+  const gh = (H >> 2) + 3;
+  const warpField = new Float32Array(gw * gh);
+  const toneField = new Float32Array(gw * gh);
+  const rayField = new Float32Array(gw * gh);
+
+  const cssScale = isSwatch ? 1.32 : 1.0;
+  for (let cy = 0; cy < gh; cy++) {
+    const yCss = cy * 4 * invDpr * cssScale;
+    const row = cy * gw;
+    for (let cx = 0; cx < gw; cx++) {
+      const xCss = cx * 4 * invDpr * cssScale;
+      // Organic sweeping cathedral & rift-cut grain distortion across the board length
+      const wSlow = fbm2(xCss * 0.0024 + 3.7, yCss * 0.015 + 1.2, sWarpA);
+      const wMed = valueNoise2D(xCss * 0.0078 - 4.1, yCss * 0.036 + 6.3, sWarpB);
+      const cathedral =
+        Math.sin(xCss * 0.0046 + 0.9 + wSlow * 1.35) * 1.65 + Math.sin(xCss * 0.0115 - 1.8) * 0.45;
+      warpField[row + cx] = wSlow * 2.65 + wMed * 0.62 + cathedral;
+
+      // Natural heartwood tonal warmth variation (golden-chestnut -> roasted walnut)
+      const tSlow = fbm2(xCss * 0.0029 - 2.3, yCss * 0.018 + 5.1, sTone);
+      const tMed = valueNoise2D(xCss * 0.009 + 8.2, yCss * 0.044 - 2.7, sTone ^ 0x333);
+      toneField[row + cx] = clamp01(0.5 + tSlow * 0.42 + tMed * 0.16);
+
+      // Subtle chatoyant medullary ray silk streaks (characteristic of quarter-sawn oak/walnut/maple)
+      const rN = valueNoise2D(xCss * 0.032 + 1.9, yCss * 0.24 - 3.1, sTone ^ 0x999);
+      rayField[row + cx] = rN > 0.28 ? ((rN - 0.28) * 1.38) ** 1.45 : 0;
+    }
+  }
+
+  // Per-pixel synthesis with 2-tap vertical SSAA for crisp anti-aliased rings, fibers & open pores
+  const dySub = 0.26 * invDpr * cssScale;
   for (let y = 0; y < H; y++) {
     const rowOff = y * W;
+    const v = y * invH;
+    const yCss = y * invDpr * cssScale;
+    // Hand-rubbed satin tung-oil clear-coat dome highlight on upper third
+    const oilSheenV = 0.88 + 0.22 * fastExpNeg(((v - 0.24) / 0.34) ** 2);
+    const botShadow = v > 0.84 ? ((v - 0.84) / 0.16) ** 2 * 0.1 : 0;
+
     const qy = y * 0.25;
     const y0 = qy | 0;
     const fy = qy - y0;
     const omfy = 1 - fy;
-    const r0 = y0 * qw;
-    const r1 = (y0 + 1) * qw;
+    const r0 = y0 * gw;
+    const r1 = (y0 + 1) * gw;
     const gRow = (y & 255) << 8;
 
     for (let bx = 0; bx < W; bx += 4) {
       const x0 = bx >> 2;
       const xEnd = Math.min(bx + 4, W);
 
-      let bR = (baseRC[r0 + x0] ?? 40) * omfy + (baseRC[r1 + x0] ?? 40) * fy;
-      const dBR =
-        ((baseRC[r0 + x0 + 1] ?? 40) * omfy + (baseRC[r1 + x0 + 1] ?? 40) * fy - bR) * 0.25;
-      let bG = (baseGC[r0 + x0] ?? 24) * omfy + (baseGC[r1 + x0] ?? 24) * fy;
-      const dBG =
-        ((baseGC[r0 + x0 + 1] ?? 24) * omfy + (baseGC[r1 + x0 + 1] ?? 24) * fy - bG) * 0.25;
-      let bB = (baseBC[r0 + x0] ?? 14) * omfy + (baseBC[r1 + x0] ?? 14) * fy;
-      const dBB =
-        ((baseBC[r0 + x0 + 1] ?? 14) * omfy + (baseBC[r1 + x0 + 1] ?? 14) * fy - bB) * 0.25;
-      let gPh = (ringC[r0 + x0] ?? 0) * omfy + (ringC[r1 + x0] ?? 0) * fy;
-      const dGPh = ((ringC[r0 + x0 + 1] ?? 0) * omfy + (ringC[r1 + x0 + 1] ?? 0) * fy - gPh) * 0.25;
+      let wVal = (warpField[r0 + x0] ?? 0) * omfy + (warpField[r1 + x0] ?? 0) * fy;
+      const dWVal =
+        ((warpField[r0 + x0 + 1] ?? 0) * omfy + (warpField[r1 + x0 + 1] ?? 0) * fy - wVal) * 0.25;
 
-      let fxFix = (bx * invSFix) | 0;
+      let tone = (toneField[r0 + x0] ?? 0.5) * omfy + (toneField[r1 + x0] ?? 0.5) * fy;
+      const dTone =
+        ((toneField[r0 + x0 + 1] ?? 0.5) * omfy + (toneField[r1 + x0 + 1] ?? 0.5) * fy - tone) *
+        0.25;
+
+      let ray = (rayField[r0 + x0] ?? 0) * omfy + (rayField[r1 + x0] ?? 0) * fy;
+      const dRay =
+        ((rayField[r0 + x0 + 1] ?? 0) * omfy + (rayField[r1 + x0 + 1] ?? 0) * fy - ray) * 0.25;
+
       for (let x = bx; x < xEnd; x++) {
-        // Silky vertical linear interpolation along curved growth-ring wood fibers (ZERO 1px staircasing!)
-        const fyF = gPh * 3.6 + 256.0;
-        const fyI = fyF | 0;
-        const fyFrac = fyF - fyI;
-        const fxI = (fxFix >>> 16) & 255;
-        fxFix = (fxFix + invSFix) | 0;
+        const xCss = x * invDpr * cssScale;
+        const studioL = colDiff[x] ?? 0.5;
+        const specL = colSpec[x] ?? 0.2;
 
-        const rowA = (fyI & 127) << 8;
-        const rowB = ((fyI + 1) & 127) << 8;
-        const relA = wRelief[rowA | fxI] ?? 0;
-        const rel = relA + ((wRelief[rowB | fxI] ?? 0) - relA) * fyFrac;
+        // 2-tap vertical SSAA on growth rings + fine longitudinal cellulose fibers + open pores
+        let ringSum = 0;
+        let fiberSum = 0;
+        let poreSum = 0;
+        for (let tap = 0; tap < 2; tap++) {
+          const ys = tap === 0 ? yCss - dySub : yCss + dySub;
+          const ringCoord = ys * 0.148 + xCss * 0.0028 + wVal;
+          const rIdx = ((ringCoord * 1024) | 0) & 1023;
+          ringSum += WOOD_RING_PROFILE_LUT[rIdx] ?? 0;
 
-        const rDark = RING_DARK_LUT[((gPh * 162.97466) | 0) & 1023] ?? 0;
+          // Fine longitudinal wood cellulose fibers following the growth ring curvature
+          const fCoordY = ys * 0.82 + wVal * 2.4;
+          const f1 = valueNoise2D(xCss * 0.038, fCoordY, sFiber);
+          const f2 = valueNoise2D(xCss * 0.115 + 17.3, fCoordY * 1.95 - 5.1, sFiber ^ 0x555);
+          fiberSum += f1 * 0.65 + f2 * 0.35;
+
+          // Photographic recessed open-pore walnut vessels (dark elongated micro-capillaries)
+          const pN = valueNoise2D(xCss * 0.13 + 3.4, ys * 1.38 + wVal * 2.0, sPore);
+          if (pN < -0.52) {
+            poreSum += (-0.52 - pN) * 2.15;
+          }
+        }
+        const latewood = ringSum * 0.5;
+        const fiber = fiberSum * 0.5;
+        const pore = Math.min(1, poreSum * 0.5);
+
+        // Warm heirloom walnut / autumn chestnut earlywood -> deep espresso-walnut latewood
+        const lightMul = (0.72 + 0.42 * studioL) * oilSheenV * (1 - botShadow);
+        const earlyR = (84 + tone * 26) * lightMul;
+        const earlyG = (47 + tone * 15.5) * lightMul;
+        const earlyB = (24 + tone * 8.5) * lightMul;
+
+        const lateR = (31 + tone * 9) * lightMul;
+        const lateG = (16 + tone * 5.2) * lightMul;
+        const lateB = (8.5 + tone * 3.0) * lightMul;
+
+        const invLate = 1 - latewood;
+        const rayBoost = ray * (0.55 + 0.85 * specL) * oilSheenV;
+        const oilSpec = specL * oilSheenV * (1 - latewood * 0.35) * 9.5;
         const dith = DITH_TILE[gRow | (x & 255)] ?? 0;
 
-        const r = bR + rel - rDark + dith;
-        const g = bG + rel * 0.6 - rDark * 0.64 + dith;
-        const b = bB + rel * 0.34 - rDark * 0.4 + dith;
+        const r =
+          earlyR * invLate +
+          lateR * latewood +
+          fiber * 11.5 -
+          pore * 25.0 +
+          rayBoost * 19.0 +
+          oilSpec * 1.15 +
+          dith;
+        const g =
+          earlyG * invLate +
+          lateG * latewood +
+          fiber * 6.8 -
+          pore * 15.5 +
+          rayBoost * 11.5 +
+          oilSpec * 0.78 +
+          dith;
+        const b =
+          earlyB * invLate +
+          lateB * latewood +
+          fiber * 3.8 -
+          pore * 9.0 +
+          rayBoost * 5.8 +
+          oilSpec * 0.44 +
+          dith;
 
         const ri = r <= 0 ? 0 : r >= 255 ? 255 : (r + 0.5) | 0;
         const gi = g <= 0 ? 0 : g >= 255 ? 255 : (g + 0.5) | 0;
@@ -1703,10 +1660,9 @@ export function renderAutumnEmberMaple(
               ? (alphaShift | (bi << 16) | (gi << 8) | ri) >>> 0
               : ((ri << 24) | (gi << 16) | (bi << 8) | alphaByte) >>> 0;
 
-        bR += dBR;
-        bG += dBG;
-        bB += dBB;
-        gPh += dGPh;
+        wVal += dWVal;
+        tone += dTone;
+        ray += dRay;
       }
     }
   }

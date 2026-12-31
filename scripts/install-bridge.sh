@@ -33,7 +33,7 @@ read_bridge_version() {
       fi
     done < "$toml"
   fi
-  printf '2.0.0'
+  printf '2.0.1'
 }
 
 BRIDGE_VERSION="$(read_bridge_version "$BRIDGE_CARGO_TOML")"

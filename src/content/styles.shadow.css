@@ -1578,7 +1578,7 @@
   border-radius: inherit;
   overflow: hidden;
   pointer-events: none;
-  z-index: 0;
+  z-index: 2;
   contain: strict;
 }
 
@@ -1610,7 +1610,7 @@
     .hb-resize-handle
   ):not(.hb-resize-hud) {
   position: relative;
-  z-index: 1;
+  z-index: 3;
 }
 
 .hb-fx-stage svg {
@@ -1658,12 +1658,14 @@
   transform-origin: 50% 50%;
 }
 
-/* Sculpted Pointer-Reactive 3D Micro-Tilt (works on both Floating and Edge-to-Edge layouts; returns to exact transform: none at rest) */
+/* Sculpted Pointer-Reactive 3D Wobble (works on both Floating and Edge-to-Edge layouts; returns cleanly to transform: none at rest) */
 .hb-root[data-depth="sculpted"]:not([data-motion="off"]):not([data-style="high-contrast"])
   .hb-bar[data-open="true"][data-tilting="true"]:not([data-has-menu="true"]) {
   transform-origin: 50% 50%;
-  transform: perspective(720px) rotateX(var(--hb-tilt-x, 0deg)) rotateY(var(--hb-tilt-y, 0deg));
-  transition: transform 95ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: perspective(640px) translate3d(var(--hb-tilt-tx, 0px), var(--hb-tilt-ty, 0px), 0)
+    rotateX(var(--hb-tilt-x, 0deg)) rotateY(var(--hb-tilt-y, 0deg)) rotateZ(var(--hb-tilt-z, 0deg));
+  transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
 }
 
 /* Invisible top hover-bridge so moving from viewport top edge to floating pill never triggers pointerleave */
@@ -1770,7 +1772,7 @@
   right: 0;
   bottom: 0;
   height: clamp(3px, calc((var(--hb-eff-height) - var(--hb-item-h)) * 0.5), 5px);
-  z-index: 2;
+  z-index: 4;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1834,36 +1836,174 @@
 
 .hb-resize-handle::after {
   content: "";
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   margin: 0 3px 3px;
-  border-bottom: 1.5px solid var(--hb-text-muted);
+  box-sizing: border-box;
+  border-bottom: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
   opacity: 0;
   pointer-events: none;
   transition:
     opacity 120ms ease,
-    border-color 120ms ease;
+    border-color 120ms ease,
+    background 120ms ease;
 }
 
 .hb-resize-handle[data-corner="sw"]::after {
-  border-left: 1.5px solid var(--hb-text-muted);
+  border-left: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
   border-bottom-left-radius: 2px;
 }
 
 .hb-resize-handle[data-corner="se"]::after {
-  border-right: 1.5px solid var(--hb-text-muted);
+  border-right: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
   border-bottom-right-radius: 2px;
 }
 
-.hb-bar:hover .hb-resize-handle::after {
-  opacity: 0.45;
+/* Style: Curved Arc */
+.hb-root[data-corner-resize-style="arc"] .hb-resize-handle::after {
+  width: 8px;
+  height: 8px;
+}
+
+.hb-root[data-corner-resize-style="arc"] .hb-resize-handle[data-corner="sw"]::after {
+  border-bottom-left-radius: 8px;
+}
+
+.hb-root[data-corner-resize-style="arc"] .hb-resize-handle[data-corner="se"]::after {
+  border-bottom-right-radius: 8px;
+}
+
+/* Style: Diagonal Grip Lines (2 crisp 45° parallel strokes) */
+.hb-root[data-corner-resize-style="diagonal"] .hb-resize-handle::after {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 0;
+  --hb-grip-c: var(--hb-text-muted);
+  --hb-grip-t: var(--hb-resize-thickness, 1.5px);
+}
+
+.hb-root[data-corner-resize-style="diagonal"] .hb-resize-handle[data-corner="se"]::after {
+  background: linear-gradient(
+    -45deg,
+    transparent 0,
+    transparent 1.5px,
+    var(--hb-grip-c) 1.5px,
+    var(--hb-grip-c) calc(1.5px + var(--hb-grip-t)),
+    transparent calc(1.5px + var(--hb-grip-t)),
+    transparent calc(4px + var(--hb-grip-t)),
+    var(--hb-grip-c) calc(4px + var(--hb-grip-t)),
+    var(--hb-grip-c) calc(4px + var(--hb-grip-t) * 2),
+    transparent calc(4px + var(--hb-grip-t) * 2)
+  );
+}
+
+.hb-root[data-corner-resize-style="diagonal"] .hb-resize-handle[data-corner="sw"]::after {
+  background: linear-gradient(
+    45deg,
+    transparent 0,
+    transparent 1.5px,
+    var(--hb-grip-c) 1.5px,
+    var(--hb-grip-c) calc(1.5px + var(--hb-grip-t)),
+    transparent calc(1.5px + var(--hb-grip-t)),
+    transparent calc(4px + var(--hb-grip-t)),
+    var(--hb-grip-c) calc(4px + var(--hb-grip-t)),
+    var(--hb-grip-c) calc(4px + var(--hb-grip-t) * 2),
+    transparent calc(4px + var(--hb-grip-t) * 2)
+  );
+}
+
+/* Style: Outward Corner Chevron */
+.hb-root[data-corner-resize-style="chevron"] .hb-resize-handle::after {
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 4px;
+  border-radius: 1px;
+}
+
+.hb-root[data-corner-resize-style="chevron"] .hb-resize-handle[data-corner="sw"]::after {
+  border-left: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
+  border-bottom: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
+  box-shadow: inset 2px -2px 0 -1px transparent;
+  transform: rotate(0deg) skew(-6deg, 6deg);
+}
+
+.hb-root[data-corner-resize-style="chevron"] .hb-resize-handle[data-corner="se"]::after {
+  border-right: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
+  border-bottom: var(--hb-resize-thickness, 1.5px) solid var(--hb-text-muted);
+  transform: rotate(0deg) skew(6deg, -6deg);
+}
+
+/* Style: Corner Grip Dots (3 precision dots in an L-triangle) */
+.hb-root[data-corner-resize-style="dots"] .hb-resize-handle::after {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 0;
+  --hb-grip-c: var(--hb-text-muted);
+  --hb-dot-r: clamp(0.85px, calc(var(--hb-resize-thickness, 1.5px) * 0.62), 2.1px);
+}
+
+.hb-root[data-corner-resize-style="dots"] .hb-resize-handle[data-corner="se"]::after {
+  background:
+    radial-gradient(
+      circle at 7px 7px,
+      var(--hb-grip-c) var(--hb-dot-r),
+      transparent calc(var(--hb-dot-r) + 0.5px)
+    ),
+    radial-gradient(
+      circle at 2.5px 7px,
+      var(--hb-grip-c) var(--hb-dot-r),
+      transparent calc(var(--hb-dot-r) + 0.5px)
+    ),
+    radial-gradient(
+      circle at 7px 2.5px,
+      var(--hb-grip-c) var(--hb-dot-r),
+      transparent calc(var(--hb-dot-r) + 0.5px)
+    );
+}
+
+.hb-root[data-corner-resize-style="dots"] .hb-resize-handle[data-corner="sw"]::after {
+  background:
+    radial-gradient(
+      circle at 2px 7px,
+      var(--hb-grip-c) var(--hb-dot-r),
+      transparent calc(var(--hb-dot-r) + 0.5px)
+    ),
+    radial-gradient(
+      circle at 6.5px 7px,
+      var(--hb-grip-c) var(--hb-dot-r),
+      transparent calc(var(--hb-dot-r) + 0.5px)
+    ),
+    radial-gradient(
+      circle at 2px 2.5px,
+      var(--hb-grip-c) var(--hb-dot-r),
+      transparent calc(var(--hb-dot-r) + 0.5px)
+    );
+}
+
+.hb-bar[data-open="true"] .hb-resize-handle::after {
+  opacity: calc(var(--hb-resize-opacity, 0.45) * 0.78);
+}
+
+.hb-bar:hover .hb-resize-handle::after,
+.hb-root[data-preview="true"] .hb-resize-handle[data-preview-handle="true"]::after {
+  opacity: var(--hb-resize-opacity, 0.45);
 }
 
 .hb-bar .hb-resize-handle:hover::after,
 .hb-bar .hb-resize-handle:focus-visible::after,
 .hb-bar[data-resizing="true"] .hb-resize-handle::after {
-  opacity: 0.95;
+  opacity: var(--hb-resize-hover-opacity, 0.85);
   border-color: var(--hb-accent);
+  --hb-grip-c: var(--hb-accent);
+}
+
+/* Visual-only hide: icon disappears cleanly while the 18x18px drag hit area & resize cursor remain 100% functional */
+.hb-root[data-corner-resize-icon="false"] .hb-bar .hb-resize-handle::after,
+.hb-root[data-corner-resize-icon="false"][data-preview="true"]
+  .hb-resize-handle[data-preview-handle="true"]::after {
+  opacity: 0;
 }
 
 .hb-resize-handle:focus-visible {
@@ -1874,8 +2014,13 @@
 
 .hb-resize-handle[hidden],
 .hb-root[data-corner-resize="false"] .hb-resize-handle,
-.hb-root[data-preview="true"] .hb-resize-handle {
+.hb-root[data-preview="true"] .hb-resize-handle:not([data-preview-handle="true"]) {
   display: none;
+}
+
+.hb-root[data-preview="true"] .hb-resize-handle[data-preview-handle="true"] {
+  pointer-events: none;
+  cursor: default;
 }
 
 .hb-resize-hud {

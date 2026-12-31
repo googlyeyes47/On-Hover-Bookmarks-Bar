@@ -1195,6 +1195,25 @@ async function initPopup(): Promise<void> {
         return;
       }
 
+      if (
+        ext.enabled &&
+        !ext.isSelf &&
+        !ext.shortcut &&
+        currentSettings.nativeBridgeEnabled &&
+        extensionsNativeBridgePermissionGranted &&
+        /Windows/i.test(navigator.userAgent)
+      ) {
+        if (closingForShortcut) return;
+        closingForShortcut = true;
+        void sendBg<TriggerExtensionShortcutResult>({
+          type: "OPEN_EXTENSION_POPUP",
+          id: ext.id,
+          delayMs: 120,
+        }).catch(() => {});
+        window.setTimeout(() => window.close(), 25);
+        return;
+      }
+
       if (ext.enabled && ext.hasOptions) {
         void sendBg({ type: "OPEN_EXTENSION_OPTIONS", id: ext.id })
           .then(() => window.close())

@@ -41,7 +41,7 @@ function Get-BridgeVersion {
             }
         }
     }
-    return "2.0.0"
+    return "2.0.1"
 }
 
 $BridgeVersion = Get-BridgeVersion -CargoTomlPath $BridgeCargoToml

@@ -234,6 +234,11 @@ fn all_dispatch_errors_map_to_expected_wire_codes() {
         (DispatchError::AccessibilityDenied, "ACCESSIBILITY_DENIED"),
         (DispatchError::BrowserNotFocused, "BROWSER_NOT_FOCUSED"),
         (DispatchError::DispatchFailed, "DISPATCH_FAILED"),
+        (
+            DispatchError::UiAutomationUnsupported,
+            "UI_AUTOMATION_UNSUPPORTED",
+        ),
+        (DispatchError::ExtensionNotFound, "EXTENSION_NOT_FOUND"),
     ];
 
     for (err, expected_code) in cases {
@@ -250,4 +255,82 @@ fn all_dispatch_errors_map_to_expected_wire_codes() {
             resps[0]
         );
     }
+}
+
+#[test]
+fn open_extension_popup_dispatches_and_shares_rate_limit() {
+    struct PopupMock {
+        status: HostStatus,
+        calls: Vec<(String, Option<String>)>,
+        next_error: Option<DispatchError>,
+    }
+
+    impl ShortcutDispatcher for PopupMock {
+        fn status(&self) -> HostStatus {
+            self.status
+        }
+        fn dispatch(&mut self, _chord: &ShortcutChord) -> Result<(), DispatchError> {
+            Ok(())
+        }
+        fn open_extension_popup(
+            &mut self,
+            extension_name: &str,
+            short_name: Option<&str>,
+        ) -> Result<(), DispatchError> {
+            if let Some(err) = self.next_error {
+                return Err(err);
+            }
+            self.calls
+                .push((extension_name.to_string(), short_name.map(str::to_string)));
+            Ok(())
+        }
+    }
+
+    let mut input = Vec::new();
+    input.extend_from_slice(&frame(
+        br#"{"op":"open_extension_popup","extensionName":"uBlock Origin","shortName":"uBO"}"#,
+    ));
+    // Immediate second popup request must share the 150ms cooldown.
+    input.extend_from_slice(&frame(
+        br#"{"op":"open_extension_popup","extensionName":"Bitwarden"}"#,
+    ));
+
+    let mut output = Vec::new();
+    let mut mock = PopupMock {
+        status: HostStatus {
+            platform: HostPlatform::Windows,
+            display_server: DisplayServer::Win32,
+            accessibility_granted: true,
+        },
+        calls: Vec::new(),
+        next_error: None,
+    };
+    run_loop(Cursor::new(input), &mut output, &mut mock).expect("run_loop ok");
+    let resps = decode_all_frames(&output);
+    assert_eq!(resps.len(), 2);
+    assert!(resps[0].contains(r#""ok":true"#));
+    assert!(resps[1].contains(r#""errorCode":"RATE_LIMITED""#));
+    assert_eq!(
+        mock.calls,
+        vec![("uBlock Origin".to_string(), Some("uBO".to_string()))]
+    );
+
+    // Error propagation check (EXTENSION_NOT_FOUND).
+    let mut err_mock = PopupMock {
+        status: mock.status,
+        calls: Vec::new(),
+        next_error: Some(DispatchError::ExtensionNotFound),
+    };
+    let mut err_out = Vec::new();
+    run_loop(
+        Cursor::new(frame(
+            br#"{"op":"open_extension_popup","extensionName":"Missing Ext"}"#,
+        )),
+        &mut err_out,
+        &mut err_mock,
+    )
+    .expect("run_loop ok");
+    let err_resps = decode_all_frames(&err_out);
+    assert_eq!(err_resps.len(), 1);
+    assert!(err_resps[0].contains(r#""errorCode":"EXTENSION_NOT_FOUND""#));
 }

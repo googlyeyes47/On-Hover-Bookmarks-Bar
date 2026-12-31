@@ -2380,6 +2380,28 @@ async function handleRequest(
       });
     }
 
+    case "OPEN_EXTENSION_POPUP": {
+      if (!isExtPage) {
+        try {
+          await assertActiveFocusedTabSender(sender, true);
+        } catch (err) {
+          return {
+            ok: false,
+            triggered: false,
+            via: "ui-automation",
+            reason: "browser-not-focused",
+            error:
+              err instanceof Error
+                ? err.message
+                : "Extension popups can only be launched from the active tab or extension UI",
+          };
+        }
+      }
+      return await extPower.openExtensionPopup(request.id, {
+        delayMs: isExtPage ? request.delayMs : 0,
+      });
+    }
+
     case "PING_NATIVE_BRIDGE":
       if (!isExtPage) {
         throw new Error("PING_NATIVE_BRIDGE is restricted to extension pages");

@@ -28,7 +28,9 @@ function makeMockAdapter(initialExtensions: RawInstalledExtension[]) {
   let mgmtGranted = true;
   let nativeGranted = false;
   let triggerResult: { ok: boolean; errorCode?: string; error?: string } = { ok: true };
+  let popupResult: { ok: boolean; errorCode?: string; error?: string } = { ok: true };
   const triggeredChords: string[] = [];
+  const openedPopups: Array<{ extensionName: string; shortName?: string }> = [];
 
   const adapter = {
     target: "chrome" as const,
@@ -58,7 +60,7 @@ function makeMockAdapter(initialExtensions: RawInstalledExtension[]) {
     pingNativeBridge: vi.fn(async () => ({
       connected: nativeGranted,
       permissionGranted: nativeGranted,
-      hostVersion: nativeGranted ? "1.7.0" : undefined,
+      hostVersion: nativeGranted ? "2.0.1" : undefined,
       platform: "linux" as const,
       displayServer: "x11" as const,
       accessibilityGranted: true,
@@ -67,12 +69,17 @@ function makeMockAdapter(initialExtensions: RawInstalledExtension[]) {
       triggeredChords.push(chord.canonical);
       return triggerResult;
     }),
+    openExtensionPopupViaBridge: vi.fn(async (extensionName: string, shortName?: string) => {
+      openedPopups.push({ extensionName, shortName });
+      return popupResult;
+    }),
   } as unknown as PlatformAdapter;
 
   return {
     adapter,
     extensions,
     triggeredChords,
+    openedPopups,
     setMgmtGranted: (v: boolean) => {
       mgmtGranted = v;
     },
@@ -81,6 +88,9 @@ function makeMockAdapter(initialExtensions: RawInstalledExtension[]) {
     },
     setTriggerResult: (v: { ok: boolean; errorCode?: string; error?: string }) => {
       triggerResult = v;
+    },
+    setPopupResult: (v: { ok: boolean; errorCode?: string; error?: string }) => {
+      popupResult = v;
     },
   };
 }
@@ -347,5 +357,95 @@ describe("v1.7 ExtensionPowerController & sanitizeExtensionPowerState", () => {
     await expect(
       ctrl.saveExtensionProfile([] as unknown as Parameters<typeof ctrl.saveExtensionProfile>[0]),
     ).rejects.toThrow(/invalid extension profile payload/i);
+  });
+
+  it("enforces fail-closed checks, server-side name resolution, shared cooldown, and error mapping on openExtensionPopup", async () => {
+    const fixtures = makeFixtures();
+    const alphaFixture = fixtures[1];
+    if (alphaFixture) {
+      fixtures[1] = {
+        ...alphaFixture,
+        name: "Alpha\u0007\nExt",
+        shortName: "Alpha",
+      };
+    }
+    const mock = makeMockAdapter(fixtures);
+    const settings: Settings = { ...DEFAULT_SETTINGS, nativeBridgeEnabled: false };
+    let clock = 20_000;
+    const ctrl = new ExtensionPowerController({
+      adapter: mock.adapter,
+      getSelfId: () => SELF_ID,
+      getSettings: async () => settings,
+      onStateChanged: vi.fn(),
+      now: () => clock,
+    });
+
+    // Rejects invalid / self IDs
+    const badId = await ctrl.openExtensionPopup("not-an-id");
+    expect(badId.ok).toBe(false);
+    expect(badId.reason).toBe("extension-not-found");
+
+    const selfRes = await ctrl.openExtensionPopup(SELF_ID);
+    expect(selfRes.ok).toBe(false);
+    expect(selfRes.reason).toBe("extension-not-found");
+
+    // Disabled bridge -> bridge-disabled
+    const disabledRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(disabledRes.ok).toBe(false);
+    expect(disabledRes.reason).toBe("bridge-disabled");
+
+    // Bridge enabled without nativeMessaging permission -> permission-denied
+    settings.nativeBridgeEnabled = true;
+    const noNativeRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(noNativeRes.ok).toBe(false);
+    expect(noNativeRes.reason).toBe("permission-denied");
+
+    // Management permission revoked -> permission-denied
+    mock.setNativeGranted(true);
+    mock.setMgmtGranted(false);
+    const noMgmtRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(noMgmtRes.ok).toBe(false);
+    expect(noMgmtRes.reason).toBe("permission-denied");
+    mock.setMgmtGranted(true);
+
+    // Disabled extension -> extension-disabled
+    const beta = mock.extensions.get(BETA_ID);
+    if (beta) beta.enabled = false;
+    const disabledExtRes = await ctrl.openExtensionPopup(BETA_ID);
+    expect(disabledExtRes.ok).toBe(false);
+    expect(disabledExtRes.reason).toBe("extension-disabled");
+
+    // Valid call -> server-side sanitized name lookup & via: "ui-automation"
+    const okRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(okRes).toEqual({ ok: true, triggered: true, via: "ui-automation" });
+    expect(mock.openedPopups).toEqual([{ extensionName: "Alpha Ext", shortName: "Alpha" }]);
+
+    // Shared cooldown blocks immediate follow-up shortcut OR UIA trigger
+    clock += 100;
+    const rateRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(rateRes.ok).toBe(false);
+    expect(rateRes.reason).toBe("rate-limited");
+
+    // Maps host error codes accurately (including MALFORMED_REQUEST from pre-2.0.1 bridges)
+    clock += 400;
+    mock.setPopupResult({ ok: false, errorCode: "MALFORMED_REQUEST", error: "legacy host" });
+    const legacyRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(legacyRes.ok).toBe(false);
+    expect(legacyRes.reason).toBe("ui-automation-unsupported");
+
+    clock += 400;
+    mock.setPopupResult({ ok: false, errorCode: "UI_AUTOMATION_UNSUPPORTED" });
+    const unsupRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(unsupRes.reason).toBe("ui-automation-unsupported");
+
+    clock += 400;
+    mock.setPopupResult({ ok: false, errorCode: "EXTENSION_NOT_FOUND" });
+    const notFoundRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(notFoundRes.reason).toBe("extension-not-found");
+
+    clock += 400;
+    mock.setPopupResult({ ok: false, errorCode: "BROWSER_NOT_FOCUSED" });
+    const notFocusedRes = await ctrl.openExtensionPopup(ALPHA_ID);
+    expect(notFocusedRes.reason).toBe("browser-not-focused");
   });
 });
