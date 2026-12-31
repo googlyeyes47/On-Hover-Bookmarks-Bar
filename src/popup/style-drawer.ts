@@ -723,7 +723,9 @@ export function createStyleDrawer(options: StyleDrawerOptions): StyleDrawerContr
       materialRow.row.title = hintCopy;
       pbrNativeHint.title = hintCopy;
     } else if (isOverriddenPbr && activePreset) {
-      const restoreCopy = `Pure-CSS material override active — click Restore PBR to return to ${activePreset.name}`;
+      const overrideKind =
+        s.surfaceTexture === "brushed-metal" ? "PBR Metal override" : "Pure-CSS material override";
+      const restoreCopy = `${overrideKind} active — click Restore PBR to return to ${activePreset.name}`;
       materialRow.row.title = restoreCopy;
       restorePbrBtn.title = `Restore native PBR surface for ${activePreset.name}`;
       restorePbrBtn.setAttribute(

@@ -111,6 +111,8 @@
   min-width: 0;
   overflow: hidden;
   gap: min(var(--hb-item-gap, 4px), 3px);
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
 }
 .hb-root[data-preview="true"] .hb-item {
   padding-left: min(var(--hb-item-pad-x, 6px), 6px);

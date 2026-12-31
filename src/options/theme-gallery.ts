@@ -2159,10 +2159,16 @@ export function createThemeGallerySection(ctx: ThemeGalleryContext): ThemeGaller
           const cur = getSettings();
           const pbrPreset = getActivePbrPreset(cur);
           if (!pbrPreset) return;
+          const hadFocus = document.activeElement === restorePbrBtn;
           void patch(
             { surfaceTexture: pbrPreset.surfaceTexture },
             `Restored "${pbrPreset.name}" PBR finish`,
           );
+          if (hadFocus) {
+            (
+              texturePillBtns.get(pbrPreset.surfaceTexture) ?? texturePillBtns.get("smooth")
+            )?.focus();
+          }
         },
       },
     },
@@ -2284,19 +2290,22 @@ export function createThemeGallerySection(ctx: ThemeGalleryContext): ThemeGaller
       if (firstBtn) firstBtn.tabIndex = 0;
     }
 
+    const isMetalOverride = overrideActive && s.surfaceTexture === "brushed-metal";
     const nextDesc = isHc
       ? "Disabled while High-Contrast visual style is active."
       : pbrPreset
         ? overrideActive
-          ? `Pure-CSS "${TEXTURE_STAGE_LABELS[s.surfaceTexture]}" is overriding ${pbrPreset.name}'s native PBR surface.`
-          : `${pbrPreset.name} renders its native procedural PBR surface. Selecting a different pure-CSS texture below overrides it.`
+          ? isMetalOverride
+            ? `PBR Metal ("${TEXTURE_STAGE_LABELS[s.surfaceTexture]}") is overriding ${pbrPreset.name}'s native PBR surface.`
+            : `Pure-CSS "${TEXTURE_STAGE_LABELS[s.surfaceTexture]}" is overriding ${pbrPreset.name}'s native PBR surface.`
+          : `${pbrPreset.name} renders its native procedural PBR surface. Selecting a different finish below overrides it.`
         : textureDefaultDesc;
     textureSearchEntry.originalDesc = nextDesc;
     if (!getSearchQuery().trim()) {
       textureDescEl.textContent = nextDesc;
     }
 
-    // Update collapsible card header status & auto-expand when Custom or Pure-CSS override becomes active
+    // Update collapsible card header status & auto-expand when Custom or texture override becomes active
     const shouldAutoOpen = shouldAutoExpandCustomSurface(s);
     if (shouldAutoOpen && !prevAutoExpand) {
       customSurfaceDisclosure.open = true;
@@ -2307,7 +2316,10 @@ export function createThemeGallerySection(ctx: ThemeGalleryContext): ThemeGaller
       setUiLabelText(customSurfaceStatusPill, "Custom color active");
       customSurfaceStatusPill.dataset.active = "true";
     } else if (overrideActive) {
-      setUiLabelText(customSurfaceStatusPill, "Pure-CSS override");
+      setUiLabelText(
+        customSurfaceStatusPill,
+        isMetalOverride ? "PBR Metal override" : "Pure-CSS override",
+      );
       customSurfaceStatusPill.dataset.active = "true";
     } else {
       setUiLabelText(customSurfaceStatusPill, "Optional");

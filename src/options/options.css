@@ -6346,6 +6346,12 @@ kbd {
     background: HighlightText;
   }
 
+  .theme-cat-divider {
+    forced-color-adjust: none;
+    background: CanvasText;
+    opacity: 0.55;
+  }
+
   .pill,
   .contrast-badge,
   .status,
