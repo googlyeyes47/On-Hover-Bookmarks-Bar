@@ -3211,13 +3211,13 @@ describe("v2.0 Perfected Catalog Guards: Zero Machined Metals, Seamless Preset/E
       id: "aerospace-carbon",
     });
 
-    expect(primaryMatch?.name).toBe("Aerospace Carbon 2");
-    expect(primaryMatch?.editionName).toBe("Autoclave 3K 2×2 Twill Carbon");
-    expect(primaryMatch?.barHex).toBe("#12151b");
+    expect(primaryMatch?.name).toBe("Aerospace Carbon");
+    expect(primaryMatch?.editionName).toBe("UD Aerospace Prepreg Carbon");
+    expect(primaryMatch?.barHex).toBe("#161b22");
     expect(primaryMatch?.category).toBe("classic");
     expect(primaryMatch?.surfaceTexture).toBe("carbon");
     expect(primaryMatch?.isDark).toBe(true);
-    expect(primaryMatch?.juryScore).toBe(98);
+    expect(primaryMatch?.juryScore).toBe(95);
     expect(primaryMatch?.pbrFinishId).toBe("aerospace-carbon");
     expect(primaryMatch?.metalFinishId).toBeUndefined();
     expect(primaryMatch?.isLegacy).toBeUndefined();
