@@ -157,8 +157,8 @@ pnpm run build:chrome
 4. Press `Ctrl+Shift+B` (`Cmd+Shift+B` on macOS) to hide the built-in bookmarks bar.
 5. Move your cursor to the top edge of any webpage (or the Welcome playground tab that opens on install) to try **Hover Bar**!
 
-### Download the latest zip from `Testing/`
-The latest repository zip is committed at [`Testing/On-Hover-Bookmarks-Bar-main.zip`](./Testing/On-Hover-Bookmarks-Bar-main.zip). Download that file directly from GitHub. It is the `main` source archive: extract it, run `pnpm install` and `pnpm run package:chrome`, then Load unpacked from `dist/chrome`.
+### Download the Chrome extension zip from `Testing/`
+The packaged Chrome extension zip is committed at [`Testing/hover-bar-v2.0.2-chrome-unpacked.zip`](./Testing/hover-bar-v2.0.2-chrome-unpacked.zip). Extract it, then Load unpacked and select the extracted folder that contains `manifest.json`.
 
 ---
 
@@ -227,7 +227,7 @@ Hover Bar works 100% standalone without installing anything extra. If you want c
 │   ├── install-bridge.sh     # macOS/Linux per-user Native Messaging installer/uninstaller with live ping self-test
 │   └── install-bridge.ps1    # Windows HKCU Native Messaging installer/uninstaller with live ping self-test
 ├── Testing/
-│   └── On-Hover-Bookmarks-Bar-main.zip # Latest downloadable main source zip
+│   └── hover-bar-v2.0.2-chrome-unpacked.zip # Packaged Chrome MV3 extension zip
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # MV3 service worker, RPC router, favicon & extension icon caches, frecency, Undo
