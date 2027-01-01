@@ -157,6 +157,15 @@ pnpm run build:chrome
 4. Press `Ctrl+Shift+B` (`Cmd+Shift+B` on macOS) to hide the built-in bookmarks bar.
 5. Move your cursor to the top edge of any webpage (or the Welcome playground tab that opens on install) to try **Hover Bar**!
 
+### Download the latest zip into `Testing/`
+This repository currently has no GitHub Release zip. To fetch the latest archive locally (no GitHub CI):
+
+```bash
+pnpm run download:latest-zip
+```
+
+On Windows you can also double-click [`Testing/Download-Latest-Zip.cmd`](./Testing/Download-Latest-Zip.cmd). The zip, checksum, and extracted files land in [`Testing/`](./Testing/README.md). The GitHub `main.zip` is source: run `pnpm install` and `pnpm run package:chrome` inside the extracted folder, then Load unpacked from `dist/chrome`.
+
 ---
 
 ## Architecture
@@ -222,7 +231,9 @@ Hover Bar works 100% standalone without installing anything extra. If you want c
 │   ├── Install-HoverBar-Bridge.cmd     # Double-clickable Windows launcher (bypasses PowerShell ExecutionPolicy)
 │   ├── Install-HoverBar-Bridge.command # Double-clickable macOS Finder launcher (with Accessibility hint)
 │   ├── install-bridge.sh     # macOS/Linux per-user Native Messaging installer/uninstaller with live ping self-test
-│   └── install-bridge.ps1    # Windows HKCU Native Messaging installer/uninstaller with live ping self-test
+│   ├── install-bridge.ps1    # Windows HKCU Native Messaging installer/uninstaller with live ping self-test
+│   └── download-latest-zip.mjs # Downloads the latest GitHub zip into Testing/ (no CI)
+├── Testing/                  # Local latest-zip download, checksum, and extract folder
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # MV3 service worker, RPC router, favicon & extension icon caches, frecency, Undo
