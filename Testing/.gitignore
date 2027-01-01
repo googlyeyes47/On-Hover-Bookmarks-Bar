@@ -1,5 +1,0 @@
-# Downloaded archives and generated metadata stay local.
-*.zip
-*.sha256.txt
-latest-download.json
-extracted/

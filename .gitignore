@@ -7,6 +7,7 @@ public/wasm/
 public/icons/
 *.zip
 !orchestration/*.zip
+!Testing/*.zip
 *.crx
 
 # Rust build artifacts

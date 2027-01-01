@@ -10,7 +10,6 @@
     "build:icons": "node scripts/generate-icons.mjs",
     "build:chrome": "node scripts/build-wasm.mjs && node scripts/generate-icons.mjs && node scripts/build-extension.mjs --target=chrome",
     "package:chrome": "pnpm run build:chrome && node scripts/package-chrome.mjs",
-    "download:latest-zip": "node scripts/download-latest-zip.mjs --extract",
     "build": "pnpm run build:chrome",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src scripts tests",
